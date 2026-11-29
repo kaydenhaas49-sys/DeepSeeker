@@ -6,6 +6,7 @@ on:
       - work/remove-level-run-20261017
       - research/spider-locomotion-20261128
       - research/procedural-spider-gait-20261129
+      - fix/spider-surface-gait-20261129
   workflow_dispatch:
 
 permissions:
