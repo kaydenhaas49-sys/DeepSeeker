@@ -9793,38 +9793,24 @@ function updateAdminBackroomsTestMapCrawler(dt){
   // Move one foot at a time: front legs first, then rear legs, repeating as
   // the body crawls. The body never waits for a whole staged wall-reach cycle.
   if(crawler.activeLegIndex<0&&crawler.elapsed>=crawler.nextStepAt){
-    const count=crawler.legs.length;
-    for(let offset=0;offset<count;offset++){
-      const index=(crawler.stepCursor+offset)%count;
-      const leg=crawler.legs[index];
-      const root=roots[index];
-      const home=homes[index];
-      const reachRatio=root.distanceTo(leg.plant)/leg.solver.maxReach;
-      const plantError=leg.plant.distanceTo(home);
-      if(plantError<timing.plantThreshold&&reachRatio<timing.reachThreshold)continue;
+    const index=crawler.stepCursor;
+    const leg=crawler.legs[index];
+    const root=roots[index];
+    const home=homes[index];
+    const desired=home.clone().addScaledVector(pose.forward,timing.stride);
+    const nextPlant=projectWallFootTargetToReach(
+      new THREE.Vector3(),desired,root,crawler.wallZ,
+      leg.solver.maxReach,timing.reachRatio
+    );
 
-      const desired=home.clone().addScaledVector(pose.forward,timing.stride);
-      const nextPlant=projectWallFootTargetToReach(
-        new THREE.Vector3(),desired,root,crawler.wallZ,
-        leg.solver.maxReach,timing.reachRatio
-      );
-      if(nextPlant.distanceTo(leg.plant)<.22){
-        nextPlant.copy(projectWallFootTargetToReach(
-          new THREE.Vector3(),home,root,crawler.wallZ,
-          leg.solver.maxReach,timing.reachRatio
-        ));
-      }
-
-      leg.from.copy(leg.plant);
-      leg.to.copy(nextPlant);
-      leg.target.copy(leg.plant);
-      leg.stepElapsed=0;
-      leg.stepping=true;
-      crawler.activeLegIndex=index;
-      crawler.stepCursor=(index+1)%count;
-      steppingLeg=leg;
-      break;
-    }
+    leg.from.copy(leg.plant);
+    leg.to.copy(nextPlant);
+    leg.target.copy(leg.plant);
+    leg.stepElapsed=0;
+    leg.stepping=true;
+    crawler.activeLegIndex=index;
+    crawler.stepCursor=(index+1)%crawler.legs.length;
+    steppingLeg=leg;
   }
 
   // Keep every original five-bone chain solved against its planted or swinging
