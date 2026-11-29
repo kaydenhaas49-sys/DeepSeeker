@@ -9619,9 +9619,9 @@ function createAdminBackroomsTestMapCrawler(){
 
   const wallFront=ADMIN_BACKROOMS_TEST_MAP_ORIGIN.z-16*ADMIN_BACKROOMS_TEST_MAP_SCALE;
   const wallZ=wallFront+.12;
+  const timing=SPIDER_WALL_CRAWL_TIMING;
   const centerX=ADMIN_BACKROOMS_TEST_MAP_ORIGIN.x;
   const centerY=ADMIN_BACKROOMS_TEST_MAP_ORIGIN.y+timing.bodyCenterHeight;
-  const timing=SPIDER_WALL_CRAWL_TIMING;
   const initialPose=getWallCrawlPathPose(0,{
     centerX,centerY,radiusX:timing.radiusX,radiusY:timing.radiusY,
     angularSpeed:timing.angularSpeed
