@@ -17,7 +17,7 @@ import { NavigationSystem } from "./navigation.js?v=20261030-finish-pass7";
 import { ComputerSystem } from "./computer.js?v=20261030-finish-pass7";
 import { SecurityCameraSystem } from "./securityCameras.js?v=20261030-finish-pass7";
 import { createFunnyDuckEntity, getArachnophobiaMode, setArachnophobiaMode, preloadBiscuitTexture } from "./entityMode.js?v=20261030-finish-pass7";
-import { SpiderHunter } from "./spiderHunter.js?v=20261030-finish-pass7";
+import { SpiderHunter, shouldStartSpiderSurfaceAmbush } from "./spiderHunter.js?v=20261030-finish-pass7";
 import { SpiderSurfaceController } from "./spiderSurface.js?v=20261102-hand-beam-qte-fix";
 import { SpiderLegIK, SpiderGroundGait, SPIDER_WALL_REACH_LEG_LAYOUT, SPIDER_WALL_CRAWL_TIMING, getWallCrawlPathPose, projectWallFootTargetToReach, sortWallReachLegsFrontToBack, applyProceduralFootSwingTarget } from "./spiderLegIK.js";
 import { selectSpiderTarget } from "./multiplayerPolicy.js";
@@ -2004,6 +2004,7 @@ async function enterPoolroomsLevel({broadcast=true}={}){
   hideSpiderDodgeQTE();
   spiderDodgeQTEResult=null;
   spiderAmbushAttempted=false;
+  spiderChaseStartedAt=null;
   spiderEncounterWasTriggered=false;
   spiderAfterDodge=false;
   spiderJumpscareTimer=0;
@@ -5622,6 +5623,7 @@ let spiderBehaviorTime=0;
 let spiderAttackPlayed=false;
 let spiderActive=false;
 let spiderAmbushAttempted=false;
+let spiderChaseStartedAt=null;
 let spiderEncounterWasTriggered=false;
 let spiderAfterDodge=false;
 let spiderDodgeQTEActive=false;
@@ -5882,6 +5884,8 @@ const SPIDER_PATH_TARGET_SHIFT=LOW_END_PERFORMANCE?3.6:2.4;
 const SPIDER_STALK_MIN_SPAWN_DISTANCE=18;
 const SPIDER_STALK_MAX_SPAWN_DISTANCE=34;
 const SPIDER_NORMAL_ENCOUNTER_MAX_TIME=72;
+// Let the real Backrooms enemy demonstrate its ground chase before wall ambush.
+const SPIDER_SURFACE_AMBUSH_DELAY=4.25;
 
 const SPIDER_POST_DODGE_CHASE_MIN=24;
 const SPIDER_POST_DODGE_CHASE_MAX=32;
@@ -6088,7 +6092,7 @@ function finishSpiderSurfaceRetreat(){
   spiderSurfaceController.reset();spiderActive=false;
   activeSpiderTarget=null;spiderSelectedTargetId=null;spiderPounceTargetId=null;spiderCatchCandidateId=null;
   spiderPerceptionCache.clear();spiderNoiseClues.clear();
-  spiderAmbushAttempted=false;spiderEncounterWasTriggered=false;spiderAfterDodge=false;
+  spiderAmbushAttempted=false;spiderChaseStartedAt=null;spiderEncounterWasTriggered=false;spiderAfterDodge=false;
   spiderDodgeQTEResult=null;hideSpiderDodgeQTE();player.movementFrozen=false;
   spiderCaughtFreezeTimer=0;spiderBehaviorState="idle";
   spiderRevealLight.visible=false;spiderRevealLight.intensity=0;normalSpiderHunter.hide();
@@ -7125,6 +7129,7 @@ function startBackroomsStalker(){
   spiderActive=true;
   spiderBehaviorTime=0;
   spiderAmbushAttempted=false;
+  spiderChaseStartedAt=null;
   spiderEncounterWasTriggered=false;
   spiderAfterDodge=false;
   activeSpiderTarget=null;spiderSelectedTargetId=null;spiderPounceTargetId=null;spiderCatchCandidateId=null;
@@ -7207,6 +7212,7 @@ function startTutorialStyleBackroomsSpider(minDistance=9,maxDistance=15,requireV
   spiderActive=true;
   spiderBehaviorState="peek";
   spiderBehaviorTime=0;
+  spiderChaseStartedAt=null;
   spiderScareRevealTimer=0;
   spiderStuckTime=0;
   spiderJumpscareTimer=0;
@@ -10716,6 +10722,7 @@ function restoreSpiderAuthoritySnapshot(snapshot){
   spiderBehaviorTime=snapshot.behaviorTime;
   spiderEncounterWasTriggered=snapshot.encounterWasTriggered;
   spiderAmbushAttempted=snapshot.ambushAttempted;
+  spiderChaseStartedAt=null;
   spiderAfterDodge=snapshot.afterDodge;
   spiderChaseDuration=Math.max(SPIDER_CHASE_MIN_TIME,snapshot.chaseDuration||SPIDER_CHASE_MIN_TIME);
   spiderSelectedTargetId=snapshot.targetId;
@@ -11675,13 +11682,24 @@ function animate(){
             }
             if(normalSpiderHunter.mode==="hunt"||normalSpiderHunter.mode==="enrage"){
               spiderEncounterWasTriggered=true;
-              if(!spiderAmbushAttempted){
+              if(!Number.isFinite(spiderChaseStartedAt))spiderChaseStartedAt=t;
+              const chaseElapsed=Math.max(0,t-spiderChaseStartedAt);
+              if(shouldStartSpiderSurfaceAmbush({
+                mode:normalSpiderHunter.mode,
+                elapsed:chaseElapsed,
+                delay:SPIDER_SURFACE_AMBUSH_DELAY,
+                alreadyAttempted:spiderAmbushAttempted
+              })){
                 spiderAmbushAttempted=true;
                 if(spiderSurfaceController.startAmbush()){
                   spiderBehaviorTime=0;spiderBehaviorState="climbing";
                   spiderRevealLight.visible=false;spiderRevealLight.intensity=0;setSpiderAnimation("walk");
                 }
               }
+            }else if(!spiderAmbushAttempted){
+              // Losing sight breaks the continuous chase; start the delay afresh
+              // when the hunter reacquires the player.
+              spiderChaseStartedAt=null;
             }
             const caughtX=huntInfo.target.pos.x,caughtZ=huntInfo.target.pos.z;
             const caughtDistance=normalSpiderHunter.distanceToHitbox(caughtX,caughtZ);
