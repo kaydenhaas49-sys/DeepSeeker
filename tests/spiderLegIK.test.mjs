@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
-import { SpiderLegIK, isSpiderLegIKTestSurface, getSpiderLegIKStrideLength } from "../spiderLegIK.js";
+import { SpiderLegIK, SPIDER_WALL_REACH_LEG_LAYOUT, SPIDER_WALL_REACH_TIMING, getSequentialWallReachState } from "../spiderLegIK.js";
 
 function makeChain(){
   const rig=new THREE.Group();
@@ -74,18 +74,33 @@ test("rejectsNonFiniteTargetsWithoutChangingThePose",()=>{
   }
 });
 
-test("keepsTheIKTestMapSolverOnTheFlatFloorOnly",()=>{
-  assert.equal(isSpiderLegIKTestSurface(false,1),false);
-  assert.equal(isSpiderLegIKTestSurface(true,0),false);
-  assert.equal(isSpiderLegIKTestSurface(true,.92),false);
-  assert.equal(isSpiderLegIKTestSurface(true,.984),false);
-  assert.equal(isSpiderLegIKTestSurface(true,.985),true);
-  assert.equal(isSpiderLegIKTestSurface(true,NaN),false);
+
+test("mapsAllEightAuthoredLegChainsToTheirFootLocators",()=>{
+  assert.equal(SPIDER_WALL_REACH_LEG_LAYOUT.length,8);
+  assert.deepEqual(
+    SPIDER_WALL_REACH_LEG_LAYOUT.map(leg=>leg.id),
+    ["L1","R2","L3","R4","R1","L2","R3","L4"]
+  );
+  for(const leg of SPIDER_WALL_REACH_LEG_LAYOUT){
+    assert.equal(leg.chain.length,5);
+    assert.equal(leg.chain[4],leg.chain[0].replace(/(\\d+)$/,"$1")+"4");
+    assert.ok(leg.wallHeight>3&&leg.wallHeight<8);
+  }
 });
 
-test("matchesTheTestMapStepLengthToItsFlatGroundTravelSpeed",()=>{
-  const stride=getSpiderLegIKStrideLength(.87,.62,4.5+.87*.72);
-  assert.ok(stride>.60&&stride<.72, `stride ${stride}`);
-  assert.equal(getSpiderLegIKStrideLength(NaN,.62,5),0);
-  assert.equal(getSpiderLegIKStrideLength(.87,1,5),0);
+test("wallReachMovesOneLegAtATimeAndReleasesInReverseOrder",()=>{
+  const count=SPIDER_WALL_REACH_LEG_LAYOUT.length;
+  const {stepInterval,moveDuration,pauseDuration}=SPIDER_WALL_REACH_TIMING;
+  const climbSequence=(count-1)*stepInterval+moveDuration;
+
+  assert.equal(getSequentialWallReachState(.2,0,count).phase,"climbing");
+  assert.equal(getSequentialWallReachState(.2,1,count).phase,"floor");
+  assert.equal(getSequentialWallReachState(moveDuration+.1,0,count).phase,"wall");
+  assert.equal(getSequentialWallReachState(moveDuration+.1,1,count).phase,"floor");
+  assert.equal(getSequentialWallReachState(stepInterval+.2,1,count).phase,"climbing");
+
+  const releaseBase=climbSequence+pauseDuration;
+  assert.equal(getSequentialWallReachState(releaseBase+.1,count-1,count).phase,"releasing");
+  assert.equal(getSequentialWallReachState(releaseBase+.1,0,count).phase,"wall");
+  assert.equal(getSequentialWallReachState(releaseBase+(count-1)*stepInterval+moveDuration+.2,0,count).phase,"floor");
 });

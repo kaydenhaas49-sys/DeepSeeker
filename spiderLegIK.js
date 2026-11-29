@@ -1,27 +1,55 @@
 import * as THREE from "three";
 
-export const SPIDER_IK_TEST_FLOOR_NORMAL_Y=.985;
+export const SPIDER_WALL_REACH_LEG_LAYOUT=Object.freeze([
+  Object.freeze({id:"L1",side:"left",chain:["L_Leg1","L_Leg11","L_Leg12","L_Leg13","L_Leg14"],wallHeight:7.3}),
+  Object.freeze({id:"R2",side:"right",chain:["R_Leg2","R_Leg21","R_Leg22","R_Leg23","R_Leg24"],wallHeight:5.5}),
+  Object.freeze({id:"L3",side:"left",chain:["L_Leg3","L_Leg31","L_Leg32","L_Leg33","L_Leg34"],wallHeight:5.7}),
+  Object.freeze({id:"R4",side:"right",chain:["R_Leg4","R_Leg41","R_Leg42","R_Leg43","R_Leg44"],wallHeight:4.8}),
+  Object.freeze({id:"R1",side:"right",chain:["R_Leg1","R_Leg11","R_Leg12","R_Leg13","R_Leg14"],wallHeight:6.3}),
+  Object.freeze({id:"L2",side:"left",chain:["L_Leg2","L_Leg21","L_Leg22","L_Leg23","L_Leg24"],wallHeight:6.6}),
+  Object.freeze({id:"R3",side:"right",chain:["R_Leg3","R_Leg31","R_Leg32","R_Leg33","R_Leg34"],wallHeight:4.7}),
+  Object.freeze({id:"L4",side:"left",chain:["L_Leg4","L_Leg41","L_Leg42","L_Leg43","L_Leg44"],wallHeight:6.4})
+]);
 
-export function isSpiderLegIKTestSurface(testMapActive,normalY){
-  return testMapActive===true&&
-    Number.isFinite(normalY)&&
-    normalY>=SPIDER_IK_TEST_FLOOR_NORMAL_Y;
+export const SPIDER_WALL_REACH_TIMING=Object.freeze({
+  stepInterval:1.25,
+  moveDuration:.95,
+  pauseDuration:1.8
+});
+
+export function getSequentialWallReachState(
+  elapsed,
+  legIndex,
+  legCount=SPIDER_WALL_REACH_LEG_LAYOUT.length
+){
+  const time=Number(elapsed),index=Math.floor(Number(legIndex)),count=Math.floor(Number(legCount));
+  if(!Number.isFinite(time)||time<0||!Number.isInteger(index)||!Number.isInteger(count)||count<1||index<0||index>=count){
+    return {phase:"floor",progress:0};
+  }
+  const {stepInterval,moveDuration,pauseDuration}=SPIDER_WALL_REACH_TIMING;
+  const sequenceDuration=(count-1)*stepInterval+moveDuration;
+  const releaseStart=sequenceDuration+pauseDuration;
+  const cycleDuration=releaseStart+sequenceDuration+pauseDuration;
+  const phase=((time%cycleDuration)+cycleDuration)%cycleDuration;
+  const climbStart=index*stepInterval;
+  if(phase<sequenceDuration){
+    if(phase<climbStart)return {phase:"floor",progress:0};
+    if(phase<climbStart+moveDuration){
+      return {phase:"climbing",progress:(phase-climbStart)/moveDuration};
+    }
+    return {phase:"wall",progress:1};
+  }
+  if(phase<releaseStart)return {phase:"wall",progress:1};
+  const lowerStart=releaseStart+(count-1-index)*stepInterval;
+  if(phase<lowerStart)return {phase:"wall",progress:1};
+  if(phase<lowerStart+moveDuration){
+    return {phase:"releasing",progress:(phase-lowerStart)/moveDuration};
+  }
+  if(phase<releaseStart+sequenceDuration)return {phase:"floor",progress:0};
+  return {phase:"floor",progress:0};
 }
 
-export function getSpiderLegIKStrideLength(speed,stance,cycleRate){
-  const velocity=Number(speed);
-  const duty=Number(stance);
-  const rate=Number(cycleRate);
-  if(
-    !Number.isFinite(velocity)||velocity<=0||
-    !Number.isFinite(duty)||duty<=0||duty>=1||
-    !Number.isFinite(rate)||rate<=0
-  )return 0;
-  const expectedStanceTravel=velocity*((Math.PI*2)/rate)*duty;
-  return THREE.MathUtils.clamp(expectedStanceTravel,.32,.72);
-}
-
-function finiteVector3(value){
+function finiteVector3(value){function finiteVector3(value){
   return value&&Number.isFinite(value.x)&&Number.isFinite(value.y)&&Number.isFinite(value.z);
 }
 

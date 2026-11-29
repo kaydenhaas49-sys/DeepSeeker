@@ -19,7 +19,7 @@ import { SecurityCameraSystem } from "./securityCameras.js?v=20261030-finish-pas
 import { createFunnyDuckEntity, getArachnophobiaMode, setArachnophobiaMode, preloadBiscuitTexture } from "./entityMode.js?v=20261030-finish-pass7";
 import { SpiderHunter } from "./spiderHunter.js?v=20261030-finish-pass7";
 import { SpiderSurfaceController } from "./spiderSurface.js?v=20261102-hand-beam-qte-fix";
-import { SpiderLegIK, isSpiderLegIKTestSurface, getSpiderLegIKStrideLength } from "./spiderLegIK.js";
+import { SpiderLegIK, SPIDER_WALL_REACH_LEG_LAYOUT, getSequentialWallReachState } from "./spiderLegIK.js";
 import { selectSpiderTarget } from "./multiplayerPolicy.js";
 import {
   SpiderCatchGate,
@@ -5722,9 +5722,9 @@ let spiderTargetRefreshElapsed=0;
 const spiderPerceptionCache=new Map();
 const spiderNoiseClues=new Map();
 
-function setupSpiderLegIKPrototype(model,{force=false}={}){
+function setupSpiderLegIKPrototype(model){
   spiderLegIKPrototype=null;
-  if(!SPIDER_IK_PROTOTYPE_ENABLED&&!force&&!adminBackroomsTestMapActive)return false;
+  if(!SPIDER_IK_PROTOTYPE_ENABLED)return false;
   const skinnedMeshes=[];
   model.traverse(object=>{
     if(object.isSkinnedMesh&&object.skeleton)skinnedMeshes.push(object);
@@ -5778,29 +5778,10 @@ function setupSpiderLegIKPrototype(model,{force=false}={}){
   }
 }
 
-function updateSpiderLegIKPrototype(dt,{
-  testMap=false,
-  surfaceNormalY=NaN,
-  speed:speedOverride=null,
-  forward=null
-}={}){
+function updateSpiderLegIKPrototype(dt){
   const prototype=spiderLegIKPrototype;
   if(!prototype)return;
-
-  // The normal frame update must not reset or overwrite the isolated test-map
-  // solver. The map invokes this explicitly after its own animation mixer.
-  if(adminBackroomsTestMapActive&&!testMap)return;
-
-  if(testMap){
-    if(
-      !adminBackroomsTestMapActive||
-      !isSpiderLegIKTestSurface(true,surfaceNormalY)
-    ){
-      prototype.initialized=false;
-      prototype.testMapNoticeShown=false;
-      return;
-    }
-  }else if(
+  if(
     !SPIDER_IK_PROTOTYPE_ENABLED||
     !spiderActive||
     !multiplayer.isWorldAuthority()||
@@ -5814,52 +5795,22 @@ function updateSpiderLegIKPrototype(dt,{
     prototype.initialized=false;
     return;
   }
-
-  const movingMode=testMap||
-    ["roam","investigate","hunt","enrage"].includes(normalSpiderHunter.mode);
-  const speed=testMap?Number(speedOverride):normalSpiderHunter.speed;
+  const movingMode=["roam","investigate","hunt","enrage"].includes(normalSpiderHunter.mode);
+  const speed=normalSpiderHunter.speed;
   if(!movingMode||!Number.isFinite(speed)||speed<.25){
     prototype.initialized=false;
-    if(testMap)prototype.testMapNoticeShown=false;
     return;
   }
-
   const step=THREE.MathUtils.clamp(Number(dt)||0,0,.05);
   if(step<=0)return;
 
-  const cycleRate=4.5+Math.min(speed,7)*.72;
-  const cycleDuration=(Math.PI*2)/cycleRate;
-  const stanceDuration=cycleDuration*prototype.stance;
-  const strideLength=testMap
-    ? getSpiderLegIKStrideLength(speed,prototype.stance,cycleRate)
-    : prototype.strideLength;
-  if(!Number.isFinite(strideLength)||strideLength<=0){
-    prototype.initialized=false;
-    return;
-  }
-
-  if(testMap&&!prototype.testMapNoticeShown){
-    setAdminStatus("IK FLOOR PASS ACTIVE · LEFT FRONT LEG");
-    prototype.testMapNoticeShown=true;
-  }
-
-  prototype.phase=(prototype.phase+step*cycleRate)%(Math.PI*2);
+  prototype.phase=(prototype.phase+step*(4.5+Math.min(speed,7)*.72))%(Math.PI*2);
   const cycle=prototype.phase/(Math.PI*2);
   const isSwing=cycle>=prototype.stance;
   prototype.locator.getWorldPosition(prototype.locatorPosition);
-
-  if(testMap&&forward&&
-     Number.isFinite(forward.x)&&Number.isFinite(forward.z)){
-    // The test course supplies its path tangent; keep the foot trajectory
-    // horizontal because this prototype is intentionally floor-only.
-    prototype.forward.set(forward.x,0,forward.z).normalize();
-  }else{
-    // Normal spider yaw faces local +Z (atan2(targetX, targetZ)); Three.js
-    // getWorldDirection() returns -Z and would step backward here.
-    prototype.forward.set(
-      Math.sin(spiderEntity.rotation.y),0,Math.cos(spiderEntity.rotation.y)
-    ).normalize();
-  }
+  prototype.forward.set(
+    Math.sin(spiderEntity.rotation.y),0,Math.cos(spiderEntity.rotation.y)
+  ).normalize();
 
   if(!prototype.initialized){
     prototype.stanceAnchor.copy(prototype.locatorPosition);
@@ -5874,7 +5825,7 @@ function updateSpiderLegIKPrototype(dt,{
     }else if(!wasSwing&&isSwing){
       prototype.swingStart.copy(prototype.stanceAnchor);
       prototype.swingEnd.copy(prototype.locatorPosition)
-        .addScaledVector(prototype.forward,strideLength);
+        .addScaledVector(prototype.forward,prototype.strideLength);
       prototype.swingEnd.y=prototype.locatorPosition.y;
     }
   }
@@ -5893,8 +5844,7 @@ function updateSpiderLegIKPrototype(dt,{
   prototype.lastResult=prototype.solver.solve(prototype.target);
   prototype.previousCycle=cycle;
 }
-
-const SPIDER_PATH_CELL_SIZE=LOW_END_PERFORMANCE?1.8:1.35;
+const SPIDER_PATH_CELL_SIZE=const SPIDER_PATH_CELL_SIZE=LOW_END_PERFORMANCE?1.8:1.35;
 const SPIDER_PATH_GRID_SIZE=LOW_END_PERFORMANCE?19:31;
 const SPIDER_PATH_REPATH_TIME=LOW_END_PERFORMANCE?1.05:.55;
 const SPIDER_PATH_WAYPOINT_REACH=LOW_END_PERFORMANCE?.9:.72;
@@ -9653,125 +9603,114 @@ function projectAdminBackroomsSpiderBounds(localBounds,quaternion,targetBounds,c
 }
 
 function createAdminBackroomsTestMapCrawler(){
-  if(!spiderModel || spiderModel.parent!==spiderEntity)return null;
+  if(!spiderModel||spiderModel.parent!==spiderEntity)return null;
 
-  // Use only the real gameplay rig and its authored walk animation.
-  // No bones are edited by the test-map controller.
+  // Hold a stable authored pose. The wall-reach IK now owns each leg separately.
   setSpiderAnimation("walk",true);
-  const walkAction=spiderActions.get(spiderAnimationState);
-  if(walkAction)walkAction.setEffectiveTimeScale(.48);
   spiderMixer?.update(0);
-  spiderOverlapMixer?.update(0);
-
-  // Start with the exact bounds of the current animated pose. They are
-  // refreshed during the crawl because the walk cycle changes the support edge.
-  const localBounds=measureAdminBackroomsSpiderLocalBounds(new THREE.Box3());
-  const minimumSupport=Number.isFinite(localBounds.min.y)
-    ? localBounds.min.y
-    : 0;
-  // Leave a visible safety gap rather than letting the feet skim the surface.
-  const surfaceClearance=Math.max(.45,.45-minimumSupport);
-
-  const surfacePoint=(x,y,z,nx,ny,nz)=>({
-    position:new THREE.Vector3(x,y,z),
-    normal:new THREE.Vector3(nx,ny,nz).normalize()
-  });
-
-  // The route is drawn on the visible faces of the sample geometry.
-  // Rounded corner control points take the whole body around each edge rather
-  // than rotating it through the wall or roof.
-  const route=[
-    // Climb the left wall.
-    surfacePoint(-5.2,.8,-16.0,0,0,1),
-    surfacePoint(-5.2,3.2,-16.0,0,0,1),
-    surfacePoint(-5.2,6.2,-16.0,0,0,1),
-    surfacePoint(-5.2,8.2,-16.0,0,0,1),
-
-    // Wrap the upper-left corner onto the underside of the ceiling.
-    surfacePoint(-5.2,8.52,-15.94,0,-.38,.92),
-    surfacePoint(-5.2,8.77,-15.77,0,-.71,.71),
-    surfacePoint(-5.2,8.94,-15.52,0,-.92,.38),
-    surfacePoint(-5.2,9.0,-15.2,0,-1,0),
-
-    // Cross the ceiling.
-    surfacePoint(-2.8,9.0,-14.0,0,-1,0),
-    surfacePoint(0,9.0,-14.0,0,-1,0),
-    surfacePoint(2.8,9.0,-14.0,0,-1,0),
-    surfacePoint(5.2,9.0,-15.2,0,-1,0),
-
-    // Wrap over the upper-right corner and descend.
-    surfacePoint(5.2,8.94,-15.52,0,-.92,.38),
-    surfacePoint(5.2,8.77,-15.77,0,-.71,.71),
-    surfacePoint(5.2,8.52,-15.94,0,-.38,.92),
-    surfacePoint(5.2,8.2,-16.0,0,0,1),
-    surfacePoint(5.2,6.2,-16.0,0,0,1),
-    surfacePoint(5.2,3.2,-16.0,0,0,1),
-    surfacePoint(5.2,.8,-16.0,0,0,1),
-
-    // Round the bottom edge onto the floor.
-    surfacePoint(5.2,.52,-15.94,0,.38,.92),
-    surfacePoint(5.2,.23,-15.77,0,.71,.71),
-    surfacePoint(5.2,.06,-15.52,0,.92,.38),
-    surfacePoint(5.2,0,-15.2,0,1,0),
-
-    // Return along the floor to the starting wall.
-    surfacePoint(2.8,0,-14.0,0,1,0),
-    surfacePoint(0,0,-14.0,0,1,0),
-    surfacePoint(-2.8,0,-14.0,0,1,0),
-    surfacePoint(-5.2,0,-15.2,0,1,0),
-
-    // Round back onto the starting wall.
-    surfacePoint(-5.2,.06,-15.52,0,.92,.38),
-    surfacePoint(-5.2,.23,-15.77,0,.71,.71),
-    surfacePoint(-5.2,.52,-15.94,0,.38,.92)
-  ];
-
-  const curve=new THREE.CatmullRomCurve3(
-    route.map(point=>point.position),
-    true,
-    "centripetal",
-    .5
-  );
-  const normalCurve=new THREE.CatmullRomCurve3(
-    route.map(point=>point.normal),
-    true,
-    "centripetal",
-    .5
-  );
+  spiderMixer?.stopAllAction();
+  spiderOverlapMixer?.stopAllAction();
 
   spiderEntity.scale.setScalar(1);
-  spiderModel.visible=true;
+  spiderEntity.position.set(
+    ADMIN_BACKROOMS_TEST_MAP_ORIGIN.x,
+    ADMIN_BACKROOMS_TEST_MAP_ORIGIN.y,
+    ADMIN_BACKROOMS_TEST_MAP_ORIGIN.z-16*ADMIN_BACKROOMS_TEST_MAP_SCALE+5.0
+  );
+  // The FBX's authored +Z legs are the front legs; face them toward the wall.
+  spiderEntity.rotation.set(0,Math.PI,0);
   spiderEntity.visible=true;
+  spiderModel.visible=true;
   spiderRevealLight.visible=false;
   spiderRevealLight.intensity=0;
+  spiderEntity.updateMatrixWorld(true);
+
+  const skinnedMeshes=[];
+  spiderModel.traverse(object=>{
+    if(object.isSkinnedMesh&&object.skeleton)skinnedMeshes.push(object);
+  });
+  if(skinnedMeshes.length!==1){
+    console.warn("[DeepSeeker] Wall-reach test requires exactly one skinned spider mesh",skinnedMeshes.length);
+    return null;
+  }
+  const skeleton=skinnedMeshes[0].skeleton;
+  const wallFront=ADMIN_BACKROOMS_TEST_MAP_ORIGIN.z-16*ADMIN_BACKROOMS_TEST_MAP_SCALE;
+  const wallZ=wallFront+.12;
+  const floorY=ADMIN_BACKROOMS_TEST_MAP_ORIGIN.y+.08;
+  const legs=[];
+
+  for(const definition of SPIDER_WALL_REACH_LEG_LAYOUT){
+    const chain=definition.chain.map(name=>skeleton.bones.find(bone=>bone.name===name)||null);
+    if(chain.some(bone=>!bone)||chain.some((bone,index)=>index>0&&bone.parent!==chain[index-1])){
+      console.warn("[DeepSeeker] Wall-reach test could not validate leg chain",{
+        leg:definition.id,expected:definition.chain,found:chain.map(bone=>bone?.name||null)
+      });
+      return null;
+    }
+    const locator=spiderModel.getObjectByName(definition.id);
+    if(!locator||locator.isBone){
+      console.warn("[DeepSeeker] Wall-reach test could not find foot locator",definition.id);
+      return null;
+    }
+
+    const solver=new SpiderLegIK(chain,{
+      iterations:16,maxStepAngle:.42,tolerance:.075,maxReachRatio:.96
+    });
+    const rootPosition=chain[0].getWorldPosition(new THREE.Vector3());
+    const footPosition=locator.getWorldPosition(new THREE.Vector3());
+    const floorAnchor=new THREE.Vector3(
+      footPosition.x,
+      floorY,
+      Math.max(footPosition.z,wallZ+.48)
+    );
+    const horizontalSq=
+      (footPosition.x-rootPosition.x)**2+
+      (wallZ-rootPosition.z)**2;
+    const maximumVertical=Math.sqrt(Math.max(
+      .04,
+      (solver.maxReach*.96)**2-horizontalSq
+    ));
+    const desiredDelta=definition.wallHeight-rootPosition.y;
+    const wallTarget=new THREE.Vector3(
+      footPosition.x,
+      rootPosition.y+THREE.MathUtils.clamp(desiredDelta,-maximumVertical,maximumVertical),
+      wallZ
+    );
+
+    const targetDistance=rootPosition.distanceTo(wallTarget);
+    if(!Number.isFinite(targetDistance)||targetDistance>solver.maxReach*.961){
+      console.warn("[DeepSeeker] Wall-reach target exceeded the safe leg reach",{
+        leg:definition.id,targetDistance,maxReach:solver.maxReach
+      });
+      return null;
+    }
+
+    legs.push({
+      id:definition.id,
+      solver,
+      locator,
+      floorAnchor,
+      wallTarget,
+      target:new THREE.Vector3(),
+      result:null
+    });
+  }
+
+  // The body remains on the floor; only the leg chains change pose.
+  for(const leg of legs){
+    leg.result=leg.solver.solve(leg.floorAnchor);
+  }
 
   return {
-    curve,
-    normalCurve,
-    totalLength:Math.max(.001,curve.getLength()*ADMIN_BACKROOMS_TEST_MAP_SCALE),
-    distance:0,
+    legs,
     elapsed:0,
-    speed:.58,
-    surfaceClearance,
-    localBounds,
-    sampledBounds:new THREE.Box3(),
-    projectedBounds:new THREE.Box3(),
-    boundsCorner:new THREE.Vector3(),
-    boundsRefreshElapsed:0,
-    surfacePosition:new THREE.Vector3(),
-    normal:new THREE.Vector3(),
-    forward:new THREE.Vector3(),
-    right:new THREE.Vector3(),
-    normalWorld:new THREE.Vector3(),
-    targetQuaternion:new THREE.Quaternion(),
-    basis:new THREE.Matrix4(),
-    localUp:new THREE.Vector3(0,1,0),
-    bodyBob:0
+    currentMovingLeg:"",
+    currentMode:""
   };
 }
 
 function updateAdminBackroomsTestMapCrawler(dt){
-  if(!adminBackroomsTestMapActive || !adminBackroomsTestMapRoot)return;
+  if(!adminBackroomsTestMapActive||!adminBackroomsTestMapRoot)return;
   if(!adminBackroomsTestMapCrawler){
     adminBackroomsTestMapCrawler=createAdminBackroomsTestMapCrawler();
   }
@@ -9781,135 +9720,58 @@ function updateAdminBackroomsTestMapCrawler(dt){
   const delta=Math.max(0,Math.min(Number(dt)||0,.05));
   crawler.elapsed+=delta;
 
-  // Only the original gameplay mixers run. Their authored leg motion remains
-  // intact while the complete spider entity is moved around the test surface.
-  if(spiderMixer){
-    spiderMixer.timeScale=1;
-    spiderMixer.update(delta);
-    if(spiderOverlapMixer){
-      spiderOverlapMixer.timeScale=1;
-      spiderOverlapMixer.update(delta);
-    }
-  }
-
-  // Sample less often, then grow a conservative bounds envelope. The
-  // animated legs change the exact bounds every pose; shrinking the box on
-  // each sample made the whole spider bob as the walk cycle advanced.
-  // The envelope only expands, so the surface clearance and projected bounds
-  // stay stable once the walk animation has visited its full range.
-  crawler.boundsRefreshElapsed+=delta;
-  if(crawler.boundsRefreshElapsed>=.25){
-    crawler.boundsRefreshElapsed-=.25;
-    measureAdminBackroomsSpiderLocalBounds(crawler.sampledBounds);
-    if(!crawler.sampledBounds.isEmpty() &&
-       Number.isFinite(crawler.sampledBounds.min.y)){
-      crawler.localBounds.union(crawler.sampledBounds);
-      crawler.surfaceClearance=Math.max(.45,.45-crawler.localBounds.min.y);
-    }
-  }
-
-  // Arc-length traversal keeps speed even between control points. A very slow
-  // pulse and tiny whole-body movement make the crawl feel deliberate.
-  const speedPulse=.84+.16*(.5+.5*Math.sin(crawler.elapsed*.48));
-  crawler.distance=(
-    crawler.distance+delta*crawler.speed*speedPulse
-  )%crawler.totalLength;
-  const progress=crawler.distance/crawler.totalLength;
-
-  crawler.surfacePosition.copy(crawler.curve.getPointAt(progress));
-  crawler.normal.copy(crawler.normalCurve.getPointAt(progress)).normalize();
-  crawler.forward.copy(crawler.curve.getTangentAt(progress)).normalize();
-  crawler.forward.addScaledVector(
-    crawler.normal,
-    -crawler.forward.dot(crawler.normal)
-  ).normalize();
-
-  if(crawler.forward.lengthSq()<1e-6){
-    crawler.forward.set(0,0,1);
-    crawler.forward.addScaledVector(
-      crawler.normal,
-      -crawler.forward.dot(crawler.normal)
-    ).normalize();
-  }
-
-  crawler.right.crossVectors(crawler.normal,crawler.forward).normalize();
-  crawler.forward.crossVectors(crawler.right,crawler.normal).normalize();
-  crawler.basis.makeBasis(
-    crawler.right,
-    crawler.normal,
-    crawler.forward
-  );
-  crawler.targetQuaternion.setFromRotationMatrix(crawler.basis);
-
-  // Rotate and translate the entire entity; the rig's bones are untouched.
-  spiderEntity.quaternion.slerp(
-    crawler.targetQuaternion,
-    1-Math.exp(-5.2*delta)
-  );
-  crawler.normalWorld.copy(crawler.localUp)
-    .applyQuaternion(spiderEntity.quaternion)
-    .normalize();
-
-  const slowBodyPulse=.012*Math.sin(crawler.elapsed*1.3);
-  spiderEntity.position.copy(crawler.surfacePosition)
-    .multiplyScalar(ADMIN_BACKROOMS_TEST_MAP_SCALE)
-    .add(ADMIN_BACKROOMS_TEST_MAP_ORIGIN)
-    .addScaledVector(
-      crawler.normalWorld,
-      crawler.surfaceClearance+slowBodyPulse
+  let movingLeg="";
+  let movingMode="";
+  for(let index=0;index<crawler.legs.length;index++){
+    const leg=crawler.legs[index];
+    const state=getSequentialWallReachState(
+      crawler.elapsed,index,crawler.legs.length
     );
 
-  // The route turns around a hard 90-degree wall/ceiling edge. A single
-  // surface-normal offset cannot protect the far side of a long rigid model
-  // while it is diagonal, so project the complete animated bounds and keep
-  // every part outside the wall, above the floor, and below the ceiling.
-  projectAdminBackroomsSpiderBounds(
-    crawler.localBounds,
-    spiderEntity.quaternion,
-    crawler.projectedBounds,
-    crawler.boundsCorner
-  );
-  if(!crawler.projectedBounds.isEmpty()){
-    const safeGap=Math.max(.45,crawler.surfaceClearance);
-    const floorTop=ADMIN_BACKROOMS_TEST_MAP_ORIGIN.y;
-    const ceilingUnderside=floorTop+9*ADMIN_BACKROOMS_TEST_MAP_SCALE;
-    const wallFront=ADMIN_BACKROOMS_TEST_MAP_ORIGIN.z-16*ADMIN_BACKROOMS_TEST_MAP_SCALE;
-
-    const lowestAllowedRootY=floorTop+safeGap-crawler.projectedBounds.min.y;
-    const highestAllowedRootY=ceilingUnderside-safeGap-crawler.projectedBounds.max.y;
-    if(lowestAllowedRootY<=highestAllowedRootY){
-      spiderEntity.position.y=THREE.MathUtils.clamp(
-        spiderEntity.position.y,
-        lowestAllowedRootY,
-        highestAllowedRootY
-      );
+    if(state.phase==="climbing"){
+      leg.target.lerpVectors(leg.floorAnchor,leg.wallTarget,state.progress);
+      const arc=Math.sin(Math.PI*state.progress);
+      leg.target.y+=arc*.42;
+      leg.target.z+=arc*.32;
+      movingLeg=leg.id;
+      movingMode="REACHING";
+    }else if(state.phase==="releasing"){
+      leg.target.lerpVectors(leg.wallTarget,leg.floorAnchor,state.progress);
+      const arc=Math.sin(Math.PI*state.progress);
+      leg.target.y+=arc*.38;
+      leg.target.z+=arc*.26;
+      movingLeg=leg.id;
+      movingMode="RELEASING";
+    }else if(state.phase==="wall"){
+      leg.target.copy(leg.wallTarget);
     }else{
-      // If a diagonal pose temporarily fills the room height, centre it in
-      // the available space instead of biasing the whole rig through one face.
-      spiderEntity.position.y=(
-        lowestAllowedRootY+highestAllowedRootY
-      )*.5;
+      leg.target.copy(leg.floorAnchor);
     }
 
-    const lowestAllowedRootZ=wallFront+safeGap-crawler.projectedBounds.min.z;
-    if(spiderEntity.position.z<lowestAllowedRootZ){
-      spiderEntity.position.z=lowestAllowedRootZ;
+    leg.result=leg.solver.solve(leg.target);
+  }
+
+  if(movingLeg!==crawler.currentMovingLeg||movingMode!==crawler.currentMode){
+    crawler.currentMovingLeg=movingLeg;
+    crawler.currentMode=movingMode;
+    if(movingLeg){
+      setAdminStatus("WALL REACH · "+movingLeg+" "+movingMode);
+    }else{
+      const allOnWall=crawler.legs.every(leg=>
+        leg.solver.effector.getWorldPosition(new THREE.Vector3()).distanceTo(leg.wallTarget)<.35
+      );
+      setAdminStatus(allOnWall
+        ?"ALL EIGHT LEGS PLANTED ON THE WALL"
+        :"WALL REACH TEST · BODY STAYS ON FLOOR");
     }
   }
 
   spiderEntity.visible=true;
   spiderModel.visible=true;
   spiderEntity.updateMatrixWorld(true);
-  updateSpiderLegIKPrototype(delta,{
-    testMap:true,
-    surfaceNormalY:crawler.normalWorld.y,
-    speed:crawler.speed*ADMIN_BACKROOMS_TEST_MAP_SCALE*speedPulse,
-    forward:crawler.forward
-  });
 }
 
-
-function buildAdminBackroomsTestMap(){
+function buildAdminBackroomsTestMap(){function buildAdminBackroomsTestMap(){
   const root=new THREE.Group();
   root.name="AdminBackroomsTestMap";
   root.position.copy(ADMIN_BACKROOMS_TEST_MAP_ORIGIN);
@@ -10122,14 +9984,8 @@ function enterAdminBackroomsTestMap(){
   player.extraCollisionTests.push(adminBackroomsTestMapWallCollision);
 
   adminBackroomsTestMapActive=true;
-  if(spiderModel){
-    if(!spiderLegIKPrototype)setupSpiderLegIKPrototype(spiderModel,{force:true});
-  }else{
+  if(!spiderModel){
     ensureSpiderLoading(true);
-  }
-  if(spiderLegIKPrototype){
-    spiderLegIKPrototype.initialized=false;
-    spiderLegIKPrototype.testMapNoticeShown=false;
   }
   world.root.visible=false;
   tutorialOpenRoomRoot.visible=false;
@@ -10157,9 +10013,7 @@ function enterAdminBackroomsTestMap(){
   );
   camera.rotation.set(0,0,0);
 
-  setAdminStatus(spiderLegIKPrototype
-    ? "TEST MAP LOADED · IK RUNS ON THE FLAT FLOOR SECTION"
-    : "TEST MAP LOADED · WAITING FOR SPIDER RIG");
+  setAdminStatus("WALL REACH TEST · SPIDER WILL PLANT ITS LEGS ONE AT A TIME");
   return true;
 }
 
@@ -10411,7 +10265,7 @@ function runAdminCommand(){
     return;
   }
   if(command==="help"||command==="?"){
-    adminPanelStatus.textContent="AVAILABLE: GLITCH [HEADLINE | MESSAGE] · TESTMAP · HELP";
+    adminPanelStatus.textContent="AVAILABLE: GLITCH [HEADLINE | MESSAGE] · TESTMAP (8-LEG WALL REACH) · HELP";
     return;
   }
   if(["testmap","test map","backrooms test"].includes(command)){
