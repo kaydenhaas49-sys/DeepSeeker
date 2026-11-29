@@ -1,5 +1,5 @@
 import test from "node:test";
-import { shouldStartSpiderLunge, shouldStartSpiderSurfaceAmbush } from "../spiderHunter.js";
+import { SpiderHunter, shouldStartSpiderLunge, shouldStartSpiderSurfaceAmbush } from "../spiderHunter.js";
 import { SpiderSurfaceController } from "../spiderSurface.js";
 import assert from "node:assert/strict";
 import * as THREE from "three";
@@ -349,6 +349,57 @@ test("spiderLungeOnlyStartsForVisibleTargetsInsideItsCloseRangeAndOffCooldown",(
   assert.equal(shouldStartSpiderLunge({...ready,mode:"roam"}),false);
 });
 
+
+test("surfaceAmbushDoesNotPretendToClimbWhenNoWallRouteExists",()=>{
+  const entity=new THREE.Group();
+  const controller=new SpiderSurfaceController({
+    entity,
+    getWallMeshes:()=>[],
+    isBlocked:()=>false,
+    groundY:.08,
+    bodyRadius:1.0
+  });
+  assert.equal(controller.startAmbush(),false);
+  assert.equal(controller.phase,"idle");
+  assert.equal(controller.active,false);
+});
+
+test("surfaceAmbushSearchesFartherThanTheOldThirteenMetreLimit",()=>{
+  const entity=new THREE.Group();
+  entity.position.set(0,.08,0);
+  const wall=new THREE.Mesh(
+    new THREE.BoxGeometry(.2,4.25,12),
+    new THREE.MeshBasicMaterial()
+  );
+  wall.position.set(19,2.125,0);
+  wall.updateMatrixWorld(true);
+  const controller=new SpiderSurfaceController({
+    entity,
+    getWallMeshes:()=>[wall],
+    isBlocked:()=>false,
+    groundY:.08,
+    bodyRadius:1.0
+  });
+  const route=controller._findClimbRoute(24);
+  assert.ok(route,"a wall beyond the old 13m scan should still be found");
+  assert.ok(route.distance>13&&route.distance<24);
+});
+
+test("beginChaseSynchronizesFacingAfterSurfaceApproachChangesBodyYaw",()=>{
+  const group=new THREE.Group();
+  const visualRig={
+    root:new THREE.Group(),
+    setFrozen(){},
+    update(){},
+    distanceToHitbox(){return 0;}
+  };
+  const hunter=new SpiderHunter({group,visualRig});
+  group.rotation.y=2.35;
+  hunter.facing=-1.2;
+  hunter.beginChase();
+  assert.ok(Math.abs(hunter.facing-2.35)<1e-10,
+    "the hunter must resume from the visible body's current yaw");
+});
 
 test("actualSurfaceControllerFindsAClimbableWallFromTheBackroomsWallMeshes",()=>{
   const entity=new THREE.Group();
