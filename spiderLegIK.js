@@ -13,17 +13,21 @@ export const SPIDER_WALL_REACH_LEG_LAYOUT=Object.freeze([
 ]);
 
 export const SPIDER_WALL_CRAWL_TIMING=Object.freeze({
-  angularSpeed:.18,
+  angularSpeed:.30,
   radiusX:3.2,
   radiusY:2.2,
-  bodyClearance:1.35,
-  stride:.82,
-  stepDuration:.42,
-  stepCooldown:.08,
+  bodyCenterHeight:5.9,
+  bodyClearance:.98,
+  legSpreadX:1.22,
+  legSpreadZ:1.18,
+  stride:1.35,
+  stepDuration:.28,
+  stepCooldown:.025,
   plantThreshold:.68,
   reachThreshold:.78,
-  reachRatio:.88,
-  swingLift:.46
+  reachRatio:.9,
+  swingLift:.46,
+  activeJointCount:3
 });
 
 export function sortWallReachLegsFrontToBack(legs){
@@ -121,16 +125,23 @@ export class SpiderLegIK{
     maxStepAngle=.24,
     tolerance=.025,
     maxReachRatio=.985,
+    activeJointCount=chain?.length-1,
   }={}){
     if(!Array.isArray(chain)||chain.length<3)throw new TypeError("SpiderLegIK requires at least three connected bones");
     if(new Set(chain).size!==chain.length)throw new TypeError("SpiderLegIK chain cannot contain duplicate bones");
     for(let index=1;index<chain.length;index++){
       if(chain[index].parent!==chain[index-1])throw new TypeError("SpiderLegIK bones must be supplied in parent-to-child order");
     }
+    if(!Number.isInteger(activeJointCount)||activeJointCount<1||activeJointCount>chain.length-1){
+      throw new RangeError("SpiderLegIK activeJointCount must select one or more joints before the effector");
+    }
     this.chain=chain.slice();
     this.root=this.chain[0];
     this.effector=this.chain.at(-1);
-    this.links=this.chain.slice(0,-1).reverse();
+    this.activeJointCount=activeJointCount;
+    // Only the proximal joints participate in CCD. Distal joints retain their
+    // authored local quaternions, so the lower leg stays a rigid assembly.
+    this.links=this.chain.slice(0,activeJointCount).reverse();
     this.iterations=THREE.MathUtils.clamp(Math.floor(iterations)||5,1,24);
     this.maxStepAngle=THREE.MathUtils.clamp(Number(maxStepAngle)||.24,.01,Math.PI);
     this.tolerance=THREE.MathUtils.clamp(Number(tolerance)||.025,.0001,1);
