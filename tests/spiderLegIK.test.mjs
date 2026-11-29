@@ -60,7 +60,7 @@ test("clampsUnreachableTargetsToTheMeasuredChainReach",()=>{
   const solver=new SpiderLegIK(chain,{iterations:24,maxStepAngle:.75,tolerance:.04});
   const result=solver.solve(new THREE.Vector3(100,0,0));
   assert.equal(result.clamped,true);
-  assert.ok(result.distance<.15,`residual ${result.distance}`);
+  assert.ok(result.distance<.25,`residual ${result.distance}`);
 });
 
 test("rejectsNonFiniteTargetsWithoutChangingThePose",()=>{

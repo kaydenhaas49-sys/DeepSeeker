@@ -42,6 +42,16 @@ function depthOf(object) {
 }
 
 function inspect(root, source) {
+  // Match fitSpiderModel() in main.js: gameplay scales the imported model to
+  // SPIDER_TARGET_SPAN = 8.2 * 1.5 world units.
+  const unscaledBounds = new THREE.Box3().setFromObject(root);
+  const unscaledSize = unscaledBounds.getSize(new THREE.Vector3());
+  const maxDimension = Math.max(unscaledSize.x, unscaledSize.y, unscaledSize.z);
+  if (!Number.isFinite(maxDimension) || maxDimension <= 1e-6) {
+    throw new Error("Invalid FBX bounds for " + source);
+  }
+  const gameplayScale = 12.3 / maxDimension;
+  root.scale.multiplyScalar(gameplayScale);
   root.updateMatrixWorld(true);
   const all = [];
   root.traverse(object => all.push(object));
@@ -143,6 +153,7 @@ function inspect(root, source) {
   }));
   return {
     source,
+    gameplayScale,
     objectCount: all.length,
     boneCount: bones.length,
     skinnedMeshCount: skinnedMeshes.length,

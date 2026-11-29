@@ -5807,10 +5807,11 @@ function updateSpiderLegIKPrototype(dt){
   const cycle=prototype.phase/(Math.PI*2);
   const isSwing=cycle>=prototype.stance;
   prototype.locator.getWorldPosition(prototype.locatorPosition);
-  spiderEntity.getWorldDirection(prototype.forward);
-  prototype.forward.y=0;
-  if(prototype.forward.lengthSq()<1e-6)prototype.forward.set(0,0,1);
-  else prototype.forward.normalize();
+  // Normal spider yaw faces local +Z (atan2(targetX, targetZ));
+  // getWorldDirection() returns -Z and would step backward here.
+  prototype.forward.set(
+    Math.sin(spiderEntity.rotation.y),0,Math.cos(spiderEntity.rotation.y)
+  ).normalize();
 
   if(!prototype.initialized){
     prototype.stanceAnchor.copy(prototype.locatorPosition);
