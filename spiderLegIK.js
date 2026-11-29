@@ -12,37 +12,19 @@ export const SPIDER_WALL_REACH_LEG_LAYOUT=Object.freeze([
   Object.freeze({id:"L4",side:"left",chain:["L_Leg4","L_Leg41","L_Leg42","L_Leg43","L_Leg44"],wallHeight:6.4})
 ]);
 
-export const SPIDER_WALL_REACH_TIMING=Object.freeze({
-  stepInterval:1.25,
-  moveDuration:.95,
-  pauseDuration:1.8,
-  groupTransitionDuration:1.6
+export const SPIDER_WALL_CRAWL_TIMING=Object.freeze({
+  angularSpeed:.18,
+  radiusX:3.2,
+  radiusY:2.2,
+  bodyClearance:1.35,
+  stride:.82,
+  stepDuration:.42,
+  stepCooldown:.08,
+  plantThreshold:.68,
+  reachThreshold:.78,
+  reachRatio:.88,
+  swingLift:.46
 });
-
-function getWallReachSchedule(legCount){
-  const count=Math.floor(Number(legCount));
-  if(!Number.isInteger(count)||count<1)return null;
-  const frontCount=Math.ceil(count/2);
-  const backCount=count-frontCount;
-  const {stepInterval,moveDuration,pauseDuration,groupTransitionDuration}=SPIDER_WALL_REACH_TIMING;
-  const frontSequenceDuration=(frontCount-1)*stepInterval+moveDuration;
-  const backSequenceDuration=backCount>0
-    ? (backCount-1)*stepInterval+moveDuration
-    : 0;
-  const transitionDuration=backCount>0 ? groupTransitionDuration : 0;
-  const sequenceDuration=frontSequenceDuration+transitionDuration+backSequenceDuration;
-  const releaseStart=sequenceDuration+pauseDuration;
-  const releaseBackEnd=releaseStart+backSequenceDuration;
-  const releaseFrontStart=releaseBackEnd+transitionDuration;
-  const releaseEnd=releaseFrontStart+frontSequenceDuration;
-  const cycleDuration=releaseEnd+pauseDuration;
-  return {
-    count,frontCount,backCount,stepInterval,moveDuration,pauseDuration,
-    frontSequenceDuration,backSequenceDuration,transitionDuration,
-    sequenceDuration,releaseStart,releaseBackEnd,releaseFrontStart,
-    releaseEnd,cycleDuration
-  };
-}
 
 export function sortWallReachLegsFrontToBack(legs){
   if(!Array.isArray(legs))return [];
@@ -52,61 +34,61 @@ export function sortWallReachLegsFrontToBack(legs){
   return legs.slice().sort((a,b)=>Number(b.frontness)-Number(a.frontness));
 }
 
-export function getWallReachBodyProgress(elapsed,legCount=SPIDER_WALL_REACH_LEG_LAYOUT.length){
-  const time=Number(elapsed),schedule=getWallReachSchedule(legCount);
-  if(!Number.isFinite(time)||time<0||!schedule)return 0;
-  const phase=((time%schedule.cycleDuration)+schedule.cycleDuration)%schedule.cycleDuration;
-  if(schedule.transitionDuration<=0)return 0;
-  if(phase<schedule.frontSequenceDuration)return 0;
-  if(phase<schedule.frontSequenceDuration+schedule.transitionDuration){
-    const progress=(phase-schedule.frontSequenceDuration)/schedule.transitionDuration;
-    return referenceFootfallSmooth(THREE.MathUtils.clamp(progress,0,1));
+/** A bounded oval path that keeps the spider on the vertical wall plane. */
+export function getWallCrawlPathPose(elapsed,{
+  centerX=0,
+  centerY=0,
+  radiusX=SPIDER_WALL_CRAWL_TIMING.radiusX,
+  radiusY=SPIDER_WALL_CRAWL_TIMING.radiusY,
+  angularSpeed=SPIDER_WALL_CRAWL_TIMING.angularSpeed
+}={}){
+  const time=Number(elapsed);
+  if(!Number.isFinite(time)||time<0)throw new TypeError("Wall-crawl elapsed time must be a finite non-negative number");
+  if(![centerX,centerY,radiusX,radiusY,angularSpeed].every(Number.isFinite)||radiusX<=0||radiusY<=0||angularSpeed<=0){
+    throw new TypeError("Wall-crawl path dimensions and speed must be finite and positive");
   }
-  if(phase<schedule.releaseBackEnd)return 1;
-  if(phase<schedule.releaseFrontStart){
-    const progress=(phase-schedule.releaseBackEnd)/schedule.transitionDuration;
-    return 1-referenceFootfallSmooth(THREE.MathUtils.clamp(progress,0,1));
-  }
-  return 0;
+  const angle=time*angularSpeed;
+  const position=new THREE.Vector3(
+    centerX+radiusX*Math.cos(angle),
+    centerY+radiusY*Math.sin(angle),
+    0
+  );
+  const forward=new THREE.Vector3(
+    -radiusX*Math.sin(angle),
+    radiusY*Math.cos(angle),
+    0
+  ).normalize();
+  return {position,forward,angle};
 }
 
-export function getSequentialWallReachState(
-  elapsed,
-  legIndex,
-  legCount=SPIDER_WALL_REACH_LEG_LAYOUT.length
+/**
+ * Projects a desired foot contact onto a flat wall and keeps it inside the
+ * measured five-bone chain reach, leaving a little flex for the CCD solver.
+ */
+export function projectWallFootTargetToReach(
+  out,
+  desired,
+  root,
+  wallZ,
+  maxReach,
+  reachRatio=SPIDER_WALL_CRAWL_TIMING.reachRatio
 ){
-  const time=Number(elapsed),index=Math.floor(Number(legIndex));
-  const schedule=getWallReachSchedule(legCount);
-  if(!Number.isFinite(time)||time<0||!schedule||!Number.isInteger(index)||index<0||index>=schedule.count){
-    return {phase:"floor",progress:0};
+  if(!out?.isVector3||!finiteVector3(desired)||!finiteVector3(root)||
+     ![wallZ,maxReach,reachRatio].every(Number.isFinite)||maxReach<=0||reachRatio<=0||reachRatio>1){
+    throw new TypeError("Invalid wall foot target projection arguments");
   }
-  const {
-    frontCount,stepInterval,moveDuration,sequenceDuration,releaseStart,
-    backSequenceDuration,releaseFrontStart,releaseEnd,cycleDuration
-  }=schedule;
-  const phase=((time%cycleDuration)+cycleDuration)%cycleDuration;
-  const climbStart=index<frontCount
-    ? index*stepInterval
-    : schedule.frontSequenceDuration+schedule.transitionDuration+(index-frontCount)*stepInterval;
-
-  if(phase<sequenceDuration){
-    if(phase<climbStart)return {phase:"floor",progress:0};
-    if(phase<climbStart+moveDuration){
-      return {phase:"climbing",progress:THREE.MathUtils.clamp((phase-climbStart)/moveDuration,0,1)};
-    }
-    return {phase:"wall",progress:1};
+  out.set(desired.x,desired.y,wallZ);
+  const allowed=maxReach*reachRatio;
+  const normalDistance=root.z-wallZ;
+  const tangentReach=Math.sqrt(Math.max(0,allowed*allowed-normalDistance*normalDistance));
+  const dx=out.x-root.x,dy=out.y-root.y;
+  const tangentDistance=Math.hypot(dx,dy);
+  if(tangentDistance>tangentReach&&tangentDistance>1e-8){
+    const scale=tangentReach/tangentDistance;
+    out.x=root.x+dx*scale;
+    out.y=root.y+dy*scale;
   }
-  if(phase<releaseStart)return {phase:"wall",progress:1};
-
-  const lowerStart=index>=frontCount
-    ? releaseStart+(schedule.backCount-1-(index-frontCount))*stepInterval
-    : releaseFrontStart+(frontCount-1-index)*stepInterval;
-  if(phase<lowerStart)return {phase:"wall",progress:1};
-  if(phase<lowerStart+moveDuration){
-    return {phase:"releasing",progress:THREE.MathUtils.clamp((phase-lowerStart)/moveDuration,0,1)};
-  }
-  if(phase<releaseEnd)return {phase:"floor",progress:0};
-  return {phase:"floor",progress:0};
+  return out;
 }
 
 export function applyProceduralFootSwingTarget(
