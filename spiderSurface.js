@@ -142,35 +142,59 @@ export class SpiderSurfaceController {
   _findClimbRoute(maxDistance){
     const meshes=this.getWallMeshes().filter(mesh=>mesh?.isMesh&&mesh.visible);
     if(!meshes.length)return null;
-    this.rayOrigin.copy(this.entity.position);this.rayOrigin.y+=1.15;
-    this.raycaster.near=.05;this.raycaster.far=maxDistance;
+    const rayHeights=[.68,1.18,1.72];
+    const candidateOffsets=[
+      this.bodyRadius+.48,
+      this.bodyRadius+.88,
+      this.bodyRadius+1.28
+    ];
     let best=null;
-    for(let i=0;i<16;i++){
-      const angle=i/16*Math.PI*2;
-      this.rayDirection.set(Math.cos(angle),0,Math.sin(angle));
-      this.raycaster.set(this.rayOrigin,this.rayDirection);
-      for(const hit of this.raycaster.intersectObjects(meshes,false)){
-        if(!hit.face||!hit.object)continue;
-        hit.object.updateWorldMatrix?.(true,false);
-        this.normalMatrix.getNormalMatrix(hit.object.matrixWorld);
-        const normal=hit.face.normal.clone().applyMatrix3(this.normalMatrix).normalize();
-        if(Math.abs(normal.y)>.22)continue;
-        if(normal.dot(this.rayDirection)>0)normal.negate();
-        if(normal.dot(this.rayDirection)>-.35)continue;
-        const bounds=new THREE.Box3().setFromObject(hit.object),ceilingY=bounds.max.y;
-        if(!Number.isFinite(ceilingY)||ceilingY<3.45||ceilingY>10.5)continue;
-        if(hit.point.y<.25||hit.point.y>ceilingY-.35)continue;
-        const approach=hit.point.clone().addScaledVector(normal,this.bodyRadius+.48);
-        approach.y=this.groundY;
-        if(this.isBlocked(approach.x,approach.z))continue;
-        const distance=Math.hypot(approach.x-this.entity.position.x,approach.z-this.entity.position.z);
-        if(distance>maxDistance)continue;
-        if(!best||distance<best.distance)best={approach,normal,ceilingY,distance};
+    this.raycaster.near=.05;
+    this.raycaster.far=maxDistance;
+
+    // Probe at several body heights and angles. A single waist-height ray
+    // frequently misses the narrow wall segments between streamed room props.
+    for(const height of rayHeights){
+      this.rayOrigin.copy(this.entity.position);
+      this.rayOrigin.y+=height;
+      for(let i=0;i<24;i++){
+        const angle=i/24*Math.PI*2;
+        this.rayDirection.set(Math.cos(angle),0,Math.sin(angle));
+        this.raycaster.set(this.rayOrigin,this.rayDirection);
+        const hits=this.raycaster.intersectObjects(meshes,false);
+        for(const hit of hits){
+          if(!hit.face||!hit.object)continue;
+          hit.object.updateWorldMatrix?.(true,false);
+          this.normalMatrix.getNormalMatrix(hit.object.matrixWorld);
+          const normal=hit.face.normal.clone()
+            .applyMatrix3(this.normalMatrix).normalize();
+          const incidence=-normal.dot(this.rayDirection);
+          if(Math.abs(normal.y)>.22||incidence<.35)continue;
+
+          const bounds=new THREE.Box3().setFromObject(hit.object);
+          const ceilingY=bounds.max.y;
+          if(!Number.isFinite(ceilingY)||ceilingY<3.45||ceilingY>10.5)continue;
+          if(hit.point.y<.25||hit.point.y>ceilingY-.35)continue;
+
+          for(const offset of candidateOffsets){
+            const approach=hit.point.clone().addScaledVector(normal,offset);
+            approach.y=this.groundY;
+            if(this.isBlocked(approach.x,approach.z))continue;
+            const distance=Math.hypot(
+              approach.x-this.entity.position.x,
+              approach.z-this.entity.position.z
+            );
+            if(distance>maxDistance)continue;
+            if(!best||distance<best.distance){
+              best={approach,normal,ceilingY,distance};
+            }
+            break;
+          }
+        }
       }
     }
     return best;
   }
-
   startAmbush(){
     if(this.active)return false;
     const route=this._findClimbRoute(13);
@@ -300,7 +324,8 @@ export class SpiderSurfaceController {
       }
     }else if(this.phase==="wall"){
       this.entity.position.x=this.wallApproach.x;this.entity.position.z=this.wallApproach.z;
-      this.entity.position.y=Math.min(this.ceilingY-.08,this.entity.position.y+step*3.25);
+      // A deliberate climb gives the eight feet time to replant between steps.
+      this.entity.position.y=Math.min(this.ceilingY-.08,this.entity.position.y+step*1.45);
       this._applyOrientation(this.wallNormal,this.up,step);
       if(this.entity.position.y>=this.ceilingY-.1)this._beginCorner();
     }else if(this.phase==="corner"){

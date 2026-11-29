@@ -1,8 +1,9 @@
 import test from "node:test";
 import { shouldStartSpiderLunge, shouldStartSpiderSurfaceAmbush } from "../spiderHunter.js";
+import { SpiderSurfaceController } from "../spiderSurface.js";
 import assert from "node:assert/strict";
 import * as THREE from "three";
-import { SpiderLegIK, SpiderGroundGait, SPIDER_WALL_REACH_LEG_LAYOUT, SPIDER_WALL_CRAWL_TIMING, getWallCrawlPathPose, projectWallFootTargetToReach, projectGroundFootTargetToReach, sortWallReachLegsFrontToBack, applyProceduralFootSwingTarget } from "../spiderLegIK.js";
+import { SpiderLegIK, SpiderGroundGait, SpiderSurfaceGait, SPIDER_WALL_REACH_LEG_LAYOUT, SPIDER_WALL_CRAWL_TIMING, getWallCrawlPathPose, projectWallFootTargetToReach, projectGroundFootTargetToReach, projectSurfaceFootTargetToReach, sortWallReachLegsFrontToBack, applyProceduralFootSwingTarget } from "../spiderLegIK.js";
 
 function makeChain(){
   const rig=new THREE.Group();
@@ -248,10 +249,13 @@ test("groundGaitUsesAllEightAuthoredChainsAndAlternatesFourLegGroups",()=>{
   const gait=new SpiderGroundGait(entity,model,{iterations:8});
   assert.equal(gait.legs.length,8);
   assert.ok(gait.legs.every(leg=>leg.solver.activeJointCount===3));
-  const result=gait.update(.05,{
-    speed:6,
-    forward:new THREE.Vector3(0,0,1)
-  });
+  let result;
+  for(let frame=0;frame<2;frame++){
+    result=gait.update(.05,{
+      speed:6,
+      forward:new THREE.Vector3(0,0,1)
+    });
+  }
   assert.equal(result.active,true);
   assert.equal(result.running,true);
   assert.ok(entity.position.y<.02,"the spider body should crouch while moving");
@@ -284,6 +288,55 @@ test("groundGaitKeepsDistalLowerLegJointsRigidDuringWalking",()=>{
 });
 
 
+test("projectsSurfaceContactsOntoAnArbitraryWallPlaneInsideLegReach",()=>{
+  const normal=new THREE.Vector3(0,0,1);
+  const planePoint=new THREE.Vector3(0,0,0);
+  const root=new THREE.Vector3(0,0,2);
+  const desired=new THREE.Vector3(10,4,9);
+  const target=projectSurfaceFootTargetToReach(
+    new THREE.Vector3(),desired,root,normal,planePoint,4,.9
+  );
+  assert.ok(Math.abs(target.z)<1e-10,"contact must lie on the wall plane");
+  assert.ok(target.x>0&&target.x<3);
+  assert.ok(target.distanceTo(root)<=3.6+1e-10);
+});
+
+test("surfaceGaitUsesAllEightAuthoredChainsAndAlternatesFourWallContacts",()=>{
+  const {entity,model}=makeEightLegGroundRig();
+  entity.position.z=.2;
+  const gait=new SpiderSurfaceGait(entity,model,{
+    iterations:10,stanceRatio:.58,cycleDistance:1.8
+  });
+  const distalBefore=gait.legs.map(leg=>leg.solver.chain.slice(3).map(
+    bone=>bone.quaternion.clone()
+  ));
+  let result;
+  for(let frame=0;frame<3;frame++){
+    result=gait.update(.05,{
+      speed:1.8,
+      cycleDistance:1.8,
+      normal:new THREE.Vector3(0,0,1),
+      planePoint:new THREE.Vector3(0,0,0),
+      forward:new THREE.Vector3(0,1,0)
+    });
+  }
+  assert.equal(result.active,true);
+  assert.equal(gait.legs.length,8);
+  assert.equal(result.stepping,4);
+  for(let legIndex=0;legIndex<gait.legs.length;legIndex++){
+    const leg=gait.legs[legIndex];
+    assert.ok(Number.isFinite(leg.result.distance));
+    for(let jointIndex=0;jointIndex<2;jointIndex++){
+      assert.ok(
+        leg.solver.chain[jointIndex+3].quaternion.angleTo(
+          distalBefore[legIndex][jointIndex]
+        )<1e-12,
+        leg.id+" distal joint "+jointIndex+" should remain rigid on walls"
+      );
+    }
+  }
+});
+
 test("spiderLungeOnlyStartsForVisibleTargetsInsideItsCloseRangeAndOffCooldown",()=>{
   const ready={
     mode:"enrage",distance:6.2,targetVisible:true,cooldown:0
@@ -296,6 +349,49 @@ test("spiderLungeOnlyStartsForVisibleTargetsInsideItsCloseRangeAndOffCooldown",(
   assert.equal(shouldStartSpiderLunge({...ready,mode:"roam"}),false);
 });
 
+
+test("actualSurfaceControllerFindsAClimbableWallFromTheBackroomsWallMeshes",()=>{
+  const entity=new THREE.Group();
+  entity.position.set(0,.08,0);
+  const scene=new THREE.Group();
+  const wall=new THREE.Mesh(
+    new THREE.BoxGeometry(12,4.25,.2),
+    new THREE.MeshBasicMaterial()
+  );
+  wall.position.set(0,2.125,-3);
+  scene.add(wall);
+  scene.updateMatrixWorld(true);
+  const controller=new SpiderSurfaceController({
+    entity,
+    getWallMeshes:()=>[wall],
+    isBlocked:()=>false,
+    groundY:.08,
+    bodyRadius:1.0
+  });
+  const route=controller._findClimbRoute(13);
+  assert.ok(route,"a real vertical Backrooms wall should produce a climb route");
+  assert.ok(route.normal.z>.9,"the route normal should point from the wall toward the spider");
+  assert.ok(route.approach.z>-2.9,"the approach point should be offset from the wall face");
+  assert.ok(Math.abs(route.ceilingY-4.25)<1e-8);
+});
+
+test("surfaceWallClimbMovesAtTheSlowerEightLegClimbPace",()=>{
+  const entity=new THREE.Group();
+  entity.position.set(0,.08,0);
+  const controller=new SpiderSurfaceController({
+    entity,
+    getWallMeshes:()=>[],
+    groundY:.08,
+    bodyRadius:1.0
+  });
+  controller.phase="wall";
+  controller.wallApproach.set(0,.08,0);
+  controller.wallNormal.set(0,0,1);
+  controller.ceilingY=4.25;
+  controller.update(.1,{pos:new THREE.Vector3(0,0,5)});
+  assert.ok(Math.abs(entity.position.y-.1525)<1e-8,
+    "the controller's 0.05 second frame cap should limit the climb to 0.0725m");
+});
 
 test("backroomsGroundChaseRunsBeforeTheSurfaceAmbushCanStart",()=>{
   const ready={mode:"hunt",elapsed:4.25,delay:4.25,alreadyAttempted:false};

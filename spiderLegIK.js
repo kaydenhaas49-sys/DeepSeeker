@@ -282,12 +282,12 @@ export class SpiderGroundGait {
     maxStepAngle=.40,
     tolerance=.06,
     reachRatio=.92,
-    stanceRatio=.62,
-    walkStride=1.55,
-    runStride=2.15,
-    walkLift=.17,
-    runLift=.30,
-    lungeLift=.42,
+    stanceRatio=.58,
+    walkStride=3.0,
+    runStride=4.0,
+    walkLift=.12,
+    runLift=.20,
+    lungeLift=.28,
     bodyDrop=.16,
     bodyBob=.025,
   }={}){
@@ -437,6 +437,208 @@ export class SpiderGroundGait {
       leg.result=leg.solver.solve(leg.target);
     }
     return {active:true,running,stepping,phase:this.phase};
+  }
+}
+
+/**
+ * Eight-leg IK for vertical walls and ceilings in the real Backrooms.
+ * The feet are projected onto one shared surface plane, then alternate in
+ * four-leg groups. The entity controller owns body motion/orientation; this
+ * class only owns the eight articulated foot contacts.
+ */
+export function projectSurfaceFootTargetToReach(
+  out,desired,root,normal,planePoint,maxReach,reachRatio=.9
+){
+  if(!out?.isVector3||!finiteVector3(desired)||!finiteVector3(root)||
+     !finiteVector3(normal)||!finiteVector3(planePoint)||
+     ![maxReach,reachRatio].every(Number.isFinite)||
+     maxReach<=0||reachRatio<=0||reachRatio>1||normal.lengthSq()<1e-8){
+    throw new TypeError("Invalid surface foot target projection arguments");
+  }
+  const unitNormal=normal.clone().normalize();
+  const allowed=maxReach*reachRatio;
+  const normalDistance=root.clone().sub(planePoint).dot(unitNormal);
+  const tangentReach=Math.sqrt(Math.max(0,allowed*allowed-normalDistance*normalDistance));
+  const projectedRoot=root.clone().addScaledVector(unitNormal,-normalDistance);
+  out.copy(desired).addScaledVector(
+    unitNormal,-desired.clone().sub(planePoint).dot(unitNormal)
+  );
+  const tangent=out.clone().sub(projectedRoot);
+  tangent.addScaledVector(unitNormal,-tangent.dot(unitNormal));
+  const tangentDistance=tangent.length();
+  if(tangentDistance>tangentReach&&tangentDistance>1e-8){
+    tangent.multiplyScalar(tangentReach/tangentDistance);
+  }
+  return out.copy(projectedRoot).add(tangent);
+}
+
+export class SpiderSurfaceGait{
+  constructor(entity,model,{
+    activeJointCount=3,
+    iterations=12,
+    maxStepAngle=.40,
+    tolerance=.06,
+    reachRatio=.9,
+    stanceRatio=.58,
+    cycleDistance=1.8,
+    stepLift=.16,
+  }={}){
+    if(!entity?.isObject3D||!model?.isObject3D){
+      throw new TypeError("SpiderSurfaceGait requires an entity and model Object3D");
+    }
+    if(![reachRatio,stanceRatio,cycleDistance,stepLift].every(Number.isFinite)||
+       reachRatio<=0||reachRatio>1||stanceRatio<=0||stanceRatio>=1||
+       cycleDistance<=0||stepLift<0){
+      throw new TypeError("SpiderSurfaceGait tuning values are invalid");
+    }
+    this.entity=entity;
+    this.model=model;
+    this.reachRatio=reachRatio;
+    this.stanceRatio=stanceRatio;
+    this.cycleDistance=cycleDistance;
+    this.stepLift=stepLift;
+    this.phase=0;
+    this.initialized=false;
+    this.legs=[];
+    this.normal=new THREE.Vector3();
+    this.planePoint=new THREE.Vector3();
+    this.forward=new THREE.Vector3();
+    this._home=new THREE.Vector3();
+    this._root=new THREE.Vector3();
+    this._desired=new THREE.Vector3();
+    this._smooth=0;
+    entity.updateWorldMatrix(true,true);
+    model.updateWorldMatrix(true,true);
+
+    for(const definition of SPIDER_WALL_REACH_LEG_LAYOUT){
+      const chain=definition.chain.map(name=>model.getObjectByName(name)||null);
+      if(chain.some(bone=>!bone?.isBone)||
+         chain.some((bone,index)=>index>0&&bone.parent!==chain[index-1])){
+        throw new TypeError("SpiderSurfaceGait could not validate leg chain "+definition.id);
+      }
+      const locator=model.getObjectByName(definition.id);
+      if(!locator||locator.isBone){
+        throw new TypeError("SpiderSurfaceGait could not find foot locator "+definition.id);
+      }
+      const solver=new SpiderLegIK(chain,{
+        iterations,maxStepAngle,tolerance,maxReachRatio:.97,activeJointCount
+      });
+      const ordinal=Number(definition.id.slice(-1))-1;
+      const phaseGroup=(ordinal+(definition.side==="right"?1:0))%2;
+      this.legs.push({
+        id:definition.id,
+        locator,
+        solver,
+        homeLocal:new THREE.Vector3(),
+        plant:new THREE.Vector3(),
+        from:new THREE.Vector3(),
+        to:new THREE.Vector3(),
+        target:new THREE.Vector3(),
+        stepping:false,
+        phaseOffset:phaseGroup*.5,
+        result:null
+      });
+    }
+  }
+
+  _initializeContacts(normal,planePoint){
+    this.entity.updateWorldMatrix(true,true);
+    this.model.updateWorldMatrix(true,true);
+    for(const leg of this.legs){
+      const root=leg.solver.root.getWorldPosition(new THREE.Vector3());
+      const foot=leg.locator.getWorldPosition(new THREE.Vector3());
+      leg.homeLocal.copy(this.entity.worldToLocal(foot.clone()));
+      const contact=projectSurfaceFootTargetToReach(
+        new THREE.Vector3(),foot,root,normal,planePoint,
+        leg.solver.maxReach,this.reachRatio
+      );
+      leg.plant.copy(contact);
+      leg.from.copy(contact);
+      leg.to.copy(contact);
+      leg.target.copy(contact);
+      leg.stepping=false;
+    }
+    this.phase=0;
+    this.initialized=true;
+  }
+
+  reset(){
+    this.initialized=false;
+    this.phase=0;
+    for(const leg of this.legs)leg.stepping=false;
+  }
+
+  update(dt,{
+    speed=0,
+    forward=null,
+    normal=null,
+    planePoint=null,
+    cycleDistance=this.cycleDistance,
+    lift=this.stepLift,
+  }={}){
+    const delta=THREE.MathUtils.clamp(Number(dt)||0,0,.05);
+    const moveSpeed=Number(speed);
+    if(!Number.isFinite(moveSpeed)||moveSpeed<.08||delta<=0||
+       !finiteVector3(normal)||!finiteVector3(planePoint)||
+       !Number.isFinite(cycleDistance)||cycleDistance<=0||
+       !Number.isFinite(lift)||lift<0){
+      this.reset();
+      return {active:false,stepping:0};
+    }
+    this.normal.copy(normal).normalize();
+    this.planePoint.copy(planePoint);
+    this.forward.copy(forward?.isVector3?forward:new THREE.Vector3(0,1,0));
+    this.forward.addScaledVector(this.normal,-this.forward.dot(this.normal));
+    if(this.forward.lengthSq()<1e-8){
+      this.forward.set(0,1,0).addScaledVector(
+        this.normal,-this.normal.y
+      );
+    }
+    if(this.forward.lengthSq()<1e-8)this.forward.set(0,0,1);
+    this.forward.normalize();
+
+    if(!this.initialized)this._initializeContacts(this.normal,this.planePoint);
+    this.phase=(this.phase+delta*moveSpeed/cycleDistance)%1;
+    this.entity.updateMatrixWorld(true);
+    this.model.updateMatrixWorld(true);
+
+    let stepping=0;
+    for(const leg of this.legs){
+      const phase=(this.phase+leg.phaseOffset)%1;
+      const inSwing=phase>=this.stanceRatio;
+      if(inSwing&&!leg.stepping){
+        leg.from.copy(leg.plant);
+        leg.solver.root.getWorldPosition(this._root);
+        this._home.copy(this.entity.localToWorld(leg.homeLocal.clone()));
+        this._desired.copy(this._home).addScaledVector(
+          this.forward,cycleDistance*(1-this.stanceRatio)
+        );
+        projectSurfaceFootTargetToReach(
+          leg.to,this._desired,this._root,this.normal,this.planePoint,
+          leg.solver.maxReach,this.reachRatio
+        );
+        leg.stepping=true;
+      }else if(!inSwing&&leg.stepping){
+        leg.plant.copy(leg.to);
+        leg.stepping=false;
+      }
+
+      if(leg.stepping){
+        stepping++;
+        const progress=THREE.MathUtils.clamp(
+          (phase-this.stanceRatio)/(1-this.stanceRatio),0,1
+        );
+        leg.target.lerpVectors(leg.from,leg.to,referenceFootfallSmooth(progress));
+        leg.target.addScaledVector(
+          this.normal,
+          Math.sin(Math.PI*Math.pow(progress,.82))*lift
+        );
+      }else{
+        leg.target.copy(leg.plant);
+      }
+      leg.result=leg.solver.solve(leg.target);
+    }
+    return {active:true,stepping,phase:this.phase};
   }
 }
 
