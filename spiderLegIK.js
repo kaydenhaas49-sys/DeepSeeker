@@ -35,7 +35,7 @@ export function getSequentialWallReachState(
   if(phase<sequenceDuration){
     if(phase<climbStart)return {phase:"floor",progress:0};
     if(phase<climbStart+moveDuration){
-      return {phase:"climbing",progress:(phase-climbStart)/moveDuration};
+      return {phase:"climbing",progress:easeWallReachProgress((phase-climbStart)/moveDuration)};
     }
     return {phase:"wall",progress:1};
   }
@@ -43,10 +43,18 @@ export function getSequentialWallReachState(
   const lowerStart=releaseStart+(count-1-index)*stepInterval;
   if(phase<lowerStart)return {phase:"wall",progress:1};
   if(phase<lowerStart+moveDuration){
-    return {phase:"releasing",progress:(phase-lowerStart)/moveDuration};
+    return {phase:"releasing",progress:easeWallReachProgress((phase-lowerStart)/moveDuration)};
   }
   if(phase<releaseStart+sequenceDuration)return {phase:"floor",progress:0};
   return {phase:"floor",progress:0};
+}
+
+// Match the reference project's smooth footfall timing: feet ease into and out of
+// a step instead of moving at a constant speed. The wall-reach test keeps its
+// deliberate one-leg-at-a-time sequence and world-space contact anchors.
+function easeWallReachProgress(value){
+  const t=THREE.MathUtils.clamp(Number(value)||0,0,1);
+  return t*t*(3-2*t);
 }
 
 function finiteVector3(value){
