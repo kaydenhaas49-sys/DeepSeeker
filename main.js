@@ -18,7 +18,7 @@ import { ComputerSystem } from "./computer.js?v=20261030-finish-pass7";
 import { SecurityCameraSystem } from "./securityCameras.js?v=20261030-finish-pass7";
 import { createFunnyDuckEntity, getArachnophobiaMode, setArachnophobiaMode, preloadBiscuitTexture } from "./entityMode.js?v=20261030-finish-pass7";
 import { SpiderHunter, shouldStartSpiderSurfaceAmbush } from "./spiderHunter.js?v=20261129-real-backrooms-ground-chase";
-import { SpiderSurfaceController } from "./spiderSurface.js?v=20261102-hand-beam-qte-fix";
+import { SpiderSurfaceController } from "./spiderSurface.js?v=20261129-surface-gait-route";
 import { SpiderLegIK, SpiderGroundGait, SpiderSurfaceGait, SPIDER_WALL_REACH_LEG_LAYOUT, SPIDER_WALL_CRAWL_TIMING, getWallCrawlPathPose, projectWallFootTargetToReach, sortWallReachLegsFrontToBack, applyProceduralFootSwingTarget } from "./spiderLegIK.js?v=20261129-real-backrooms-surface-gait";
 import { selectSpiderTarget } from "./multiplayerPolicy.js";
 import {
@@ -11675,6 +11675,13 @@ function animate(){
             if(spiderSurfaceGait&&!arachnophobiaMode&&spiderCaughtFreezeTimer<=0&&
                !spiderRemoteCatchState&&surfacePhase==="wall"){
               const normal=spiderSurfaceController.wallNormal.clone().normalize();
+              spiderEntity.updateWorldMatrix(true,true);
+              const bodyUp=new THREE.Vector3(0,1,0)
+                .applyQuaternion(spiderEntity.quaternion).normalize();
+              if(bodyUp.dot(normal)<.92){
+                spiderSurfaceGait.reset();
+                spiderGroundGait?.reset();
+              }else{
               const planePoint=spiderEntity.position.clone().addScaledVector(
                 normal,-(SPIDER_RADIUS+.48)
               );
@@ -11688,6 +11695,7 @@ function animate(){
               });
               spiderGroundGait?.reset();
               setSpiderAnimation("chase");
+              }
             }else if(spiderSurfaceGait&&!arachnophobiaMode&&
                spiderCaughtFreezeTimer<=0&&!spiderRemoteCatchState&&
                (surfacePhase==="ceiling-approach"||surfacePhase==="ceiling-retreat")){
