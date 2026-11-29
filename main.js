@@ -19,6 +19,8 @@ import { SecurityCameraSystem } from "./securityCameras.js?v=20261030-finish-pas
 import { createFunnyDuckEntity, getArachnophobiaMode, setArachnophobiaMode, preloadBiscuitTexture } from "./entityMode.js?v=20261030-finish-pass7";
 import { SpiderHunter } from "./spiderHunter.js?v=20261030-finish-pass7";
 import { SpiderSurfaceController } from "./spiderSurface.js?v=20261102-hand-beam-qte-fix";
+import { selectSpiderTarget } from "./multiplayerPolicy.js";
+import { clampNoisePosition, normalizePlayerNoiseEvent } from "./multiplayerEvents.js";
 import { StoryMissionWorld } from "./storyMission.js?v=20261125-beta-exit-wall-fix";
 
 let arachnophobiaMode=getArachnophobiaMode();
@@ -3666,6 +3668,25 @@ const multiplayer=new Multiplayer({
     startBackroomsFall(startedAt,false);
   },
   onWorldEvent:(event)=>{
+    if(event?.type==="player_noise"){
+      if(!multiplayer.isWorldAuthority()||!gameStarted||!spiderActive||houseMode||poolroomsActive||tutorialOpenRoomActive)return;
+      const sender=String(event.playerId||"");
+      if(!sender||String(event.id||"")!==sender)return;
+      const snapshot=multiplayer.getPlayerSnapshots().find(candidate=>candidate.id===sender);
+      const noise=normalizePlayerNoiseEvent(event.payload,"backrooms");
+      const boundedNoise=clampNoisePosition(noise,snapshot,6);
+      if(!boundedNoise)return;
+      spiderNoiseClues.set(sender,{
+        x:boundedNoise.x,z:boundedNoise.z,heardAt:clock.elapsedTime,
+      });
+      normalSpiderHunter.hearNoise(boundedNoise.x,boundedNoise.z,{
+        time:clock.elapsedTime,
+        intensity:boundedNoise.intensity,
+        running:boundedNoise.running,
+        crouched:boundedNoise.crouched,
+      });
+      return;
+    }
     if(event?.type==="maintenance_puzzle_select"){
       if(event.playerId!==multiplayer.getWorldAuthorityId())return;
       const payload=event.payload||{};
@@ -3868,6 +3889,24 @@ const computerSystem=new ComputerSystem({
 
 storyMissionWorld=new StoryMissionWorld({scene,world,loader:gltfLoader});
 
+function emitBackroomsSpiderNoise(kind,intensity,running=false,crouched=false){
+  if(!gameStarted||houseMode||poolroomsActive||tutorialOpenRoomActive)return false;
+  const x=player.pos.x,z=player.pos.z;
+  if(!Number.isFinite(x)||!Number.isFinite(z))return false;
+  const boundedIntensity=THREE.MathUtils.clamp(Number(intensity)||0,0,1);
+  if(multiplayer.isWorldAuthority()){
+    if(!spiderActive)return false;
+    return normalSpiderHunter.hearNoise(x,z,{
+      time:clock.elapsedTime,intensity:boundedIntensity,running:Boolean(running),crouched:Boolean(crouched),
+    });
+  }
+  if(!multiplayer.isConnected()||!multiplayer.playerId)return false;
+  return Boolean(multiplayer.broadcastWorldEvent("player_noise",String(multiplayer.playerId),{
+    level:"backrooms",x,z,timeMs:Date.now(),intensity:boundedIntensity,
+    running:Boolean(running),crouched:Boolean(crouched),kind,
+  }));
+}
+
 const interaction=new InteractionSystem({
   camera,
   domElement:renderer.domElement,
@@ -3876,6 +3915,7 @@ const interaction=new InteractionSystem({
       : houseMode||tutorialOpenRoomActive
         ? []
         : [...world.getInteractables(),...(storyMissionWorld?.getInteractables()||[])],
+  onNoise:()=>emitBackroomsSpiderNoise("interaction",.64,player.isRunning,player.crouched),
   onInteract:(target)=>{
     if(!gameStarted || houseMode) return false;
     if(target.type==="computer"){
@@ -5656,6 +5696,13 @@ const SPIDER_GROUND_OFFSET=.08;
 const SPIDER_BASE_TARGET_SPAN=8.2;
 const SPIDER_SCALE_MULTIPLIER=1.5;
 const SPIDER_TARGET_SPAN=SPIDER_BASE_TARGET_SPAN*SPIDER_SCALE_MULTIPLIER;
+let activeSpiderTarget=null;
+let spiderSelectedTargetId=null;
+let spiderPounceTargetId=null;
+let spiderCatchCandidateId=null;
+let spiderTargetRefreshElapsed=0;
+const spiderPerceptionCache=new Map();
+const spiderNoiseClues=new Map();
 
 const SPIDER_PATH_CELL_SIZE=LOW_END_PERFORMANCE?1.8:1.35;
 const SPIDER_PATH_GRID_SIZE=LOW_END_PERFORMANCE?19:31;
@@ -5672,7 +5719,7 @@ const SPIDER_DODGE_QTE_WINDOW=1.45;
 
 const spiderSurfaceController=new SpiderSurfaceController({
   entity:spiderEntity,getWallMeshes:()=>world.wallOccluders,
-  isBlocked:(x,z)=>isSpiderBlocked(x,z),getPlayerPosition:()=>player.pos,
+  isBlocked:(x,z)=>isSpiderBlocked(x,z),getPlayerPosition:()=>activeSpiderTarget?.pos||player.pos,
   canPlayerSee:()=>playerHasLineOfSightToSpider(spiderEntity),
   setAnimation:name=>setSpiderAnimation(name),groundY:SPIDER_GROUND_OFFSET,bodyRadius:SPIDER_RADIUS,
   moveOnPlane:(dt,targetX,targetZ,speed)=>{
@@ -5763,8 +5810,105 @@ function applySuccessfulSpiderDodge(){
   return trySide(sideSign)||trySide(-sideSign);
 }
 
-function startSpiderSurfaceRetreat(){
-  if(!spiderSurfaceController.startRetreat())return false;
+function isLocalSpiderTarget(playerId){
+  const id=String(playerId||"");
+  return (!multiplayer.server&&id==="local-solo") ||
+    (Boolean(multiplayer.playerId)&&id===String(multiplayer.playerId));
+}
+
+const spiderTargetPosition=new THREE.Vector3();
+function updateSpiderTargetPerception(dt=0){
+  spiderTargetRefreshElapsed+=Math.max(0,Number(dt)||0);
+  const updateInterval=LOW_END_PERFORMANCE?.16:.10;
+  if(spiderTargetRefreshElapsed<updateInterval)return activeSpiderTarget;
+  spiderTargetRefreshElapsed=Math.max(0,spiderTargetRefreshElapsed-updateInterval);
+  const nowMs=performance.now();
+  const snapshots=multiplayer.getPlayerSnapshots(nowMs);
+  const liveIds=new Set(snapshots.map(snapshot=>snapshot.id));
+  for(const id of spiderPerceptionCache.keys())if(!liveIds.has(id))spiderPerceptionCache.delete(id);
+  for(const id of spiderNoiseClues.keys()){
+    const clue=spiderNoiseClues.get(id);
+    if(!liveIds.has(id)||clock.elapsedTime-clue.heardAt>8)spiderNoiseClues.delete(id);
+  }
+
+  const refreshMs=LOW_END_PERFORMANCE?300:180;
+  const candidates=[];
+  for(const snapshot of snapshots){
+    if(snapshot.level!=="backrooms")continue;
+    let perception=spiderPerceptionCache.get(snapshot.id);
+    if(!perception){
+      perception={visible:false,checkedAtMs:-Infinity,checkedX:NaN,checkedZ:NaN,lastSeenAt:-Infinity,lastSeenX:NaN,lastSeenZ:NaN};
+      spiderPerceptionCache.set(snapshot.id,perception);
+    }
+    const movedSinceCheck=Math.hypot(snapshot.x-perception.checkedX,snapshot.z-perception.checkedZ);
+    if(nowMs-perception.checkedAtMs>=refreshMs||movedSinceCheck>1.5){
+      perception.visible=normalSpiderHunter.canSeeTarget(
+        {x:snapshot.x,y:snapshot.crouched?1.0:1.55,z:snapshot.z},
+        snapshot.crouched?1.0:1.55,
+        snapshot.flashlight,
+        snapshot.crouched
+      );
+      perception.checkedAtMs=nowMs;
+      perception.checkedX=snapshot.x;
+      perception.checkedZ=snapshot.z;
+      if(perception.visible){
+        perception.lastSeenAt=clock.elapsedTime;
+        perception.lastSeenX=snapshot.x;
+        perception.lastSeenZ=snapshot.z;
+      }
+    }
+    const clue=spiderNoiseClues.get(snapshot.id);
+    candidates.push({
+      ...snapshot,
+      distance:normalSpiderHunter.distanceToHitbox(snapshot.x,snapshot.z),
+      visible:perception.visible,
+      fresh:true,
+      heardAt:clue?.heardAt??-Infinity,
+      lastSeenAt:perception.lastSeenAt,
+      lastSeenX:perception.lastSeenX,
+      lastSeenZ:perception.lastSeenZ,
+      heardX:clue?.x,
+      heardZ:clue?.z,
+    });
+  }
+
+  const selected=selectSpiderTarget(candidates,spiderSelectedTargetId,{
+    level:"backrooms",
+    now:clock.elapsedTime,
+    soundMemorySeconds:6,
+    currentTargetHoldSeconds:1.25,
+    switchMargin:2.4,
+  });
+  if(!selected){
+    spiderSelectedTargetId=null;
+    activeSpiderTarget=null;
+    return null;
+  }
+
+  spiderSelectedTargetId=selected.id;
+  let targetX=selected.x,targetZ=selected.z;
+  if(!selected.visible){
+    if(selected.heardAt>selected.lastSeenAt&&Number.isFinite(selected.heardX)&&Number.isFinite(selected.heardZ)){
+      targetX=selected.heardX;targetZ=selected.heardZ;
+    }else if(Number.isFinite(selected.lastSeenX)&&Number.isFinite(selected.lastSeenZ)){
+      targetX=selected.lastSeenX;targetZ=selected.lastSeenZ;
+    }
+  }
+  spiderTargetPosition.set(targetX,0,targetZ);
+  if(!activeSpiderTarget)activeSpiderTarget={pos:spiderTargetPosition};
+  activeSpiderTarget.id=selected.id;
+  activeSpiderTarget.pos=spiderTargetPosition;
+  activeSpiderTarget.visible=selected.visible;
+  activeSpiderTarget.eyeY=selected.crouched?1.0:1.55;
+  activeSpiderTarget.crouched=selected.crouched;
+  activeSpiderTarget.sprinting=selected.running;
+  activeSpiderTarget.flashlightOn=selected.flashlight;
+  activeSpiderTarget.snapshot=selected;
+  return activeSpiderTarget;
+}
+
+function startSpiderSurfaceRetreat(target=activeSpiderTarget){
+  if(!spiderSurfaceController.startRetreat(target))return false;
   hideSpiderDodgeQTE();spiderDodgeQTEResult=null;player.movementFrozen=false;
   spiderBehaviorState="retreating";spiderRevealLight.visible=false;spiderRevealLight.intensity=0;
   setSpiderAnimation("walk");return true;
@@ -5772,6 +5916,8 @@ function startSpiderSurfaceRetreat(){
 
 function finishSpiderSurfaceRetreat(){
   spiderSurfaceController.reset();spiderActive=false;
+  activeSpiderTarget=null;spiderSelectedTargetId=null;spiderPounceTargetId=null;spiderCatchCandidateId=null;
+  spiderPerceptionCache.clear();spiderNoiseClues.clear();
   spiderAmbushAttempted=false;spiderEncounterWasTriggered=false;spiderAfterDodge=false;
   spiderDodgeQTEResult=null;hideSpiderDodgeQTE();player.movementFrozen=false;
   spiderCaughtFreezeTimer=0;spiderBehaviorState="idle";
@@ -5785,12 +5931,30 @@ function finishSpiderSurfaceRetreat(){
 
 function resolveSpiderSurfaceEvent(surfaceEvent){
   if(surfaceEvent.pounceStarted){
+    spiderPounceTargetId=activeSpiderTarget?.id||null;
     spiderBehaviorState="pounce";
-    showSpiderDodgeQTE();
-    eventText.textContent="DODGE!  A = LEFT  ·  D = RIGHT";
-    eventText.style.opacity="1";
+    if(isLocalSpiderTarget(spiderPounceTargetId)){
+      showSpiderDodgeQTE();
+      eventText.textContent="DODGE!  A = LEFT  ·  D = RIGHT";
+      eventText.style.opacity="1";
+    }else{
+      hideSpiderDodgeQTE();
+    }
   }
   if(surfaceEvent.pounceLanded){
+    if(!isLocalSpiderTarget(spiderPounceTargetId)){
+      hideSpiderDodgeQTE();
+      spiderSurfaceController.completePounce();
+      normalSpiderHunter.beginChase();
+      if(activeSpiderTarget?.pos){
+        normalSpiderHunter.lastKnownTarget.set(activeSpiderTarget.pos.x,0,activeSpiderTarget.pos.z);
+      }
+      spiderPounceTargetId=null;
+      spiderAfterDodge=false;spiderEncounterWasTriggered=true;spiderBehaviorTime=0;
+      spiderBehaviorState="chase";spiderRevealLight.visible=false;spiderRevealLight.intensity=0;
+      setSpiderAnimation("chase");
+      return;
+    }
     // Resolve on landing even if the countdown callback was delayed by a
     // low frame rate; never leave the player frozen with an active prompt.
     if(!spiderDodgeQTEResult)spiderDodgeQTEResult="failed";
@@ -5808,6 +5972,7 @@ function resolveSpiderSurfaceEvent(surfaceEvent){
     }else{
       spiderDodgeQTEResult="failed";player.movementFrozen=true;startSpiderCatchFreeze();
     }
+    spiderPounceTargetId=null;
   }
   if(surfaceEvent.failed&&spiderSurfaceController.kind==="ambush"){
     spiderSurfaceController.reset();player.movementFrozen=false;normalSpiderHunter.beginChase();
@@ -6775,6 +6940,9 @@ function startBackroomsStalker(){
   spiderAmbushAttempted=false;
   spiderEncounterWasTriggered=false;
   spiderAfterDodge=false;
+  activeSpiderTarget=null;spiderSelectedTargetId=null;spiderPounceTargetId=null;spiderCatchCandidateId=null;
+  spiderTargetRefreshElapsed=.10;
+  spiderPerceptionCache.clear();spiderNoiseClues.clear();
   spiderSurfaceController.reset();
   hideSpiderDodgeQTE();
   spiderDodgeQTEResult=null;
@@ -7364,6 +7532,7 @@ function findSpiderCaughtHeadBone(){
 }
 
 function startSpiderCatchFreeze(){
+  spiderCatchCandidateId=null;
   spiderCaughtFreezeTimer=SPIDER_CAUGHT_FREEZE_TIME;
   spiderCaughtFlashlightWasOn=flashlightOn;
   spiderCaughtPreviousTool=equippedTool;
@@ -8317,11 +8486,7 @@ function ensureSpiderLoading(immediate=false){
 
 player.onStep=({intensity,running,crouched})=>{
   audio.step(intensity);
-  if(gameStarted&&spiderActive&&!houseMode&&!tutorialOpenRoomActive&&multiplayer.isWorldAuthority()){
-    normalSpiderHunter.hearNoise(player.pos.x,player.pos.z,{
-      time:clock.elapsedTime,intensity,running,crouched
-    });
-  }
+  emitBackroomsSpiderNoise("footstep",intensity,running,crouched);
 };
 
 const BACKROOMS_FALL_DURATION=1.8;
@@ -10762,6 +10927,7 @@ function animate(){
 
   if(!tutorialOpenRoomActive&&!adminBackroomsTestMapActive){
     if(multiplayer.isWorldAuthority() && !houseMode){
+      const selectedSpiderTarget=spiderActive?updateSpiderTargetPerception(dt):null;
       if(spiderActive){
         spiderBehaviorTime+=dt;
 
@@ -10963,15 +11129,27 @@ function animate(){
           }
         }else{
           updateSpiderDodgeQTE(dt);
-          const huntInfo={target:player,sprinting:player.isRunning,flashlightOn,crouched:player.crouched};
+          const huntTarget=selectedSpiderTarget||{
+            id:null,pos:normalSpiderHunter.lastKnownTarget,visible:false,
+            sprinting:false,flashlightOn:false,crouched:false,eyeY:1.5,
+          };
+          const huntInfo={
+            target:huntTarget,
+            sprinting:huntTarget.sprinting,
+            flashlightOn:huntTarget.flashlightOn,
+            crouched:huntTarget.crouched,
+            targetVisible:huntTarget.visible,
+          };
           if(spiderSurfaceController.active){
+            spiderCatchCandidateId=null;
             const surfaceEvent=spiderSurfaceController.update(dt,huntInfo.target);
             spiderBehaviorState=surfaceEvent.behavior;
             spiderRevealLight.visible=false;spiderRevealLight.intensity=0;
             resolveSpiderSurfaceEvent(surfaceEvent);
           }else{
             normalSpiderHunter.updateHunter(dt,t,huntInfo.target,{
-              sprinting:huntInfo.sprinting,flashlightOn:huntInfo.flashlightOn,crouched:huntInfo.crouched
+              sprinting:huntInfo.sprinting,flashlightOn:huntInfo.flashlightOn,
+              crouched:huntInfo.crouched,targetVisible:huntInfo.targetVisible
             });
             normalSpiderHunter.step(dt);
             if(normalSpiderHunter.mode==="hunt"||normalSpiderHunter.mode==="enrage"){
@@ -10985,16 +11163,21 @@ function animate(){
               }
             }
             const caughtX=huntInfo.target.pos.x,caughtZ=huntInfo.target.pos.z;
+            const caughtDistance=normalSpiderHunter.distanceToHitbox(caughtX,caughtZ);
             if(spiderSurfaceController.active){
               spiderBehaviorState=spiderSurfaceController.behavior;
-            }else if(normalSpiderHunter.distanceToHitbox(caughtX,caughtZ)<=.06){
-              startSpiderCatchFreeze();
+            }else if(huntInfo.target.id&&caughtDistance<=.06){
+              spiderCatchCandidateId=huntInfo.target.id;
+              if(isLocalSpiderTarget(huntInfo.target.id))startSpiderCatchFreeze();
             }else if(
               (spiderEncounterWasTriggered&&normalSpiderHunter.mode==="roam")||
               (spiderAfterDodge&&spiderBehaviorTime>=spiderChaseDuration)||
               spiderBehaviorTime>=SPIDER_NORMAL_ENCOUNTER_MAX_TIME
             ){
-              startSpiderSurfaceRetreat();
+              spiderCatchCandidateId=null;
+              startSpiderSurfaceRetreat(huntInfo.target);
+            }else{
+              spiderCatchCandidateId=null;
             }
           }
           if(spiderSurfaceController.active&&spiderCaughtFreezeTimer<=0)spiderBehaviorState=spiderSurfaceController.behavior;

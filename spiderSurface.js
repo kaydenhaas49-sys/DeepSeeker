@@ -103,11 +103,11 @@ export class SpiderSurfaceController {
     return true;
   }
 
-  startRetreat(){
+  startRetreat(targetPosition=null){
     if(this.active)return false;
     const route=this._findClimbRoute(15);
     this.kind="retreat";this.elapsed=0;this.entity.scale.setScalar(1);
-    const player=this.getPlayerPosition();
+    const player=targetPosition?.pos||targetPosition||this.getPlayerPosition();
     this.retreatDirection.set(this.entity.position.x-player.x,0,this.entity.position.z-player.z);
     if(this.retreatDirection.lengthSq()<1e-4)this.retreatDirection.set(Math.cos(this.entity.rotation.y),0,Math.sin(this.entity.rotation.y));
     this.retreatDirection.normalize();

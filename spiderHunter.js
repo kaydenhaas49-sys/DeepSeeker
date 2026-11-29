@@ -301,13 +301,21 @@ export class SpiderHunter {
     return { triggered: false, finished: false };
   }
 
-  updateHunter(dt,time,target,{sprinting=false,flashlightOn=false,crouched=false}={}) {
+  updateHunter(dt,time,target,{sprinting=false,flashlightOn=false,crouched=false,targetVisible}={}) {
     if(this.mode==="hidden") return;
+    if(!target?.pos || !Number.isFinite(target.pos.x) || !Number.isFinite(target.pos.z)){
+      target={pos:this.lastKnownTarget,eyeY:1.5};
+    }
     const distance=Math.hypot(this.position.x-target.pos.x,this.position.z-target.pos.z);
-    this.sightRefreshTimer-=dt;
-    if(this.sightRefreshTimer<=0){
+    if(typeof targetVisible==="boolean"){
+      this.targetVisible=targetVisible;
       this.sightRefreshTimer=.10;
-      this.targetVisible=this.canSeeTarget(target.pos,target.eyeY??1.5,flashlightOn,crouched);
+    }else{
+      this.sightRefreshTimer-=dt;
+      if(this.sightRefreshTimer<=0){
+        this.sightRefreshTimer=.10;
+        this.targetVisible=this.canSeeTarget(target.pos,target.eyeY??1.5,flashlightOn,crouched);
+      }
     }
     const visible=this.targetVisible;
 

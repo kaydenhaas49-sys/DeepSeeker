@@ -76,13 +76,13 @@
 
 **Interfaces:** consume Task 1 target selector and Task 2 normalized roster/level policy.
 
-- [ ] Write `rejectsMalformedOrWrongLevelNoise`, `clampsNoiseFieldsToAllowedRanges`, `rejectsDuplicateOrOlderSenderSequence`, `rateLimitsNoisePerSender`, and `selectsGuestWhenHostIsIneligible` before implementation.
-- [ ] Run tests and observe the expected missing/incorrect policy failures.
-- [ ] Implement pure `normalizePlayerNoiseEvent(payload, expectedLevel)` and `RemoteEventGate.accept(senderId, sequence, nowMs)` in `multiplayerEvents.js`; return normalized data or `null`/`false`, never mutate game state.
-- [ ] Broadcast local footsteps (with stronger running volume), relevant interaction noise and level/time/position metadata only when connected. The host continues to feed its own noise directly to the local hunter.
-- [ ] On the authority, accept only fresh guest noise from an eligible remote state, clamp position to a plausible radius around that player's latest position, validate same level, and feed `hearNoise` with sender stance/running/intensity.
-- [ ] Build local-plus-remote target candidates and cache visibility checks at a bounded cadence. Use the selected target adapter for hunter update, surface controller target position, chase/ambush/pounce and catch distance. Preserve investigation at last-known position when no live candidate is visible.
-- [ ] Re-run focused and full unit tests, then syntax/interface checks.
+- [x] Write `rejectsMalformedOrWrongLevelNoise`, `clampsNoiseFieldsToAllowedRanges`, `rejectsDuplicateOrOlderSenderSequence`, `rateLimitsNoisePerSender`, and `selectsGuestWhenHostIsIneligible` before implementation.
+- [x] Run tests and observe the expected missing-module/export failures.
+- [x] Implement pure `normalizePlayerNoiseEvent(payload, expectedLevel)`, `clampNoisePosition(...)` and `RemoteEventGate.accept(senderId, sequence, nowMs)` in `multiplayerEvents.js`; the helpers do not mutate game state. Only noise events use the rate gate, so it cannot suppress unrelated mission events.
+- [x] Broadcast local footsteps, successful interaction noise and level/time/position metadata only when connected. The host continues to feed its own noise directly to the local hunter.
+- [x] On the authority, accept only fresh guest noise from an eligible remote state, clamp position to a 6 m radius around that player's latest position, validate same level, and feed `hearNoise` with sender stance/running/intensity.
+- [x] Build local-plus-remote target candidates and cache visibility checks at a bounded cadence. Use the selected target adapter for hunter update, surface controller target position, chase/ambush/pounce, retreat and catch detection. Preserve investigation at last-known/noise positions when no live candidate is visible.
+- [x] Re-run focused and full unit tests, then syntax/interface checks.
 - [ ] Commit `feat: target and hear every eligible multiplayer player`.
 
 ### Task 4: Target-specific catch events and resumable client snapshot

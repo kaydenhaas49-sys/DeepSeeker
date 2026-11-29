@@ -1,11 +1,12 @@
 import * as THREE from "three";
 
 export class InteractionSystem {
-  constructor({camera, domElement, getCandidates, onInteract}){
+  constructor({camera, domElement, getCandidates, onInteract, onNoise}){
     this.camera=camera;
     this.dom=domElement;
     this.getCandidates=getCandidates||(()=>[]);
     this.onInteract=onInteract||(()=>false);
+    this.onNoise=onNoise||(()=>{});
     this.raycaster=new THREE.Raycaster();
     this.raycaster.far=3.2;
     this.active=null;
@@ -88,7 +89,10 @@ export class InteractionSystem {
 
   interact(){
     if(!this.active) return false;
-    return Boolean(this.onInteract(this.active));
+    const target=this.active;
+    const succeeded=Boolean(this.onInteract(target));
+    if(succeeded)this.onNoise(target);
+    return succeeded;
   }
 
   clear(){

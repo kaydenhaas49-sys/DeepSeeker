@@ -99,3 +99,12 @@ test("breaksEqualTargetScoresById", () => {
   ], null, options);
   assert.equal(selected?.id, "guest-a");
 });
+
+test("selectsGuestWhenHostIsIneligible", () => {
+  const selectSpiderTarget = requirePolicy("selectSpiderTarget");
+  const selected = selectSpiderTarget([
+    candidate("host", { caught: true, distance: 1, visible: true }),
+    candidate("guest", { distance: 6, visible: true }),
+  ], null, options);
+  assert.equal(selected?.id, "guest");
+});

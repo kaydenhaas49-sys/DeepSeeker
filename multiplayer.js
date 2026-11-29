@@ -7,6 +7,7 @@ import {
   selectConnectedAuthority,
   serializeGameLevel,
 } from "./multiplayerPolicy.js";
+import { RemoteEventGate } from "./multiplayerEvents.js";
 import {
   createHazmatCharacter,
   createRemoteFlashlight,
@@ -108,6 +109,7 @@ export class Multiplayer {
     this.worldEvent = null;
     this.lastRemoteWorldEventSequence = 0; // Legacy diagnostic value.
     this.lastRemoteWorldEventSequences = new Map();
+    this.remoteEventGate = new RemoteEventGate();
     this.chatSequence = 0;
     this.chatMessage = "";
     this.chatSender = "";
@@ -133,17 +135,20 @@ export class Multiplayer {
     return selectConnectedAuthority(this.roomPlayerOrder, connected);
   }
 
-  isWorldAuthority() {
-    const multiplayerConfigured = Boolean(this.server);
-    const socketOpen = Boolean(
+  isConnected() {
+    return Boolean(
       this.socket &&
       typeof WebSocket !== "undefined" &&
       this.socket.readyState === WebSocket.OPEN
     );
+  }
+
+  isWorldAuthority() {
+    const multiplayerConfigured = Boolean(this.server);
     return isLocalWorldAuthority({
       solo: !multiplayerConfigured,
       multiplayerConfigured,
-      socketOpen,
+      socketOpen: this.isConnected(),
       localId: this.playerId,
       authorityId: this.getWorldAuthorityId(),
     });
@@ -173,7 +178,7 @@ export class Multiplayer {
     }
 
     for (const remote of this.players.values()) {
-      const state = remote.current || remote.target;
+      const state = remote.target || remote.current;
       if (!state) continue;
       records.push({
         id: remote.id,
@@ -280,6 +285,7 @@ export class Multiplayer {
       this.roomPlayerOrder = [];
       this.playerId = null;
       this.lastRemoteWorldEventSequences.clear();
+      this.remoteEventGate.clear();
       this.lastRemoteWorldEventSequence = 0;
       this.onCount(0, 10);
       this.onRoster([]);
@@ -344,7 +350,7 @@ export class Multiplayer {
   checkRemoteWorldEvent(state, playerId) {
     const sender=String(playerId||"");
     const sequence=Number(state?.worldEventSequence);
-    if(!sender || !Number.isFinite(sequence) || sequence<=0) return;
+    if(!sender || !Number.isSafeInteger(sequence) || sequence<=0) return;
     const previous=this.lastRemoteWorldEventSequences.get(sender)||0;
     if(sequence<=previous) return;
     this.lastRemoteWorldEventSequences.set(sender,sequence);
@@ -354,8 +360,10 @@ export class Multiplayer {
     if(typeof payload==="string"){
       try{ payload=JSON.parse(payload); }catch{ payload={}; }
     }
+    const type=this.sanitizeMessage(state?.worldEventType||"");
+    if(type==="player_noise"&&!this.remoteEventGate.accept(sender,sequence,performance.now()))return;
     this.onWorldEvent({
-      type:this.sanitizeMessage(state?.worldEventType||""),
+      type,
       id:this.sanitizeMessage(state?.worldEventId||""),
       payload:payload && typeof payload==="object" ? payload : {},
       sequence,
@@ -937,6 +945,7 @@ export class Multiplayer {
     this.roomPlayerOrder = [];
     this.playerId = null;
     this.lastRemoteWorldEventSequences.clear();
+    this.remoteEventGate.clear();
     this.lastRemoteWorldEventSequence = 0;
     this.onCount(0, 10);
     this.onRoster([]);
