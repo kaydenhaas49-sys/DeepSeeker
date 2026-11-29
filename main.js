@@ -5844,7 +5844,7 @@ function updateSpiderLegIKPrototype(dt){
   prototype.lastResult=prototype.solver.solve(prototype.target);
   prototype.previousCycle=cycle;
 }
-const SPIDER_PATH_CELL_SIZE=const SPIDER_PATH_CELL_SIZE=LOW_END_PERFORMANCE?1.8:1.35;
+const SPIDER_PATH_CELL_SIZE=LOW_END_PERFORMANCE?1.8:1.35;
 const SPIDER_PATH_GRID_SIZE=LOW_END_PERFORMANCE?19:31;
 const SPIDER_PATH_REPATH_TIME=LOW_END_PERFORMANCE?1.05:.55;
 const SPIDER_PATH_WAYPOINT_REACH=LOW_END_PERFORMANCE?.9:.72;
