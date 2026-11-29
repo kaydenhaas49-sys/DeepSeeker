@@ -39,6 +39,15 @@ jobs:
             node --input-type=module --check < "${source}"
           done
 
+      - name: Run spider leg IK tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci --prefix ./threejs-procedural-spider-main --ignore-scripts --no-audit --no-fund
+          printf '{"type":"module"}\n' > package.json
+          ln -s "${GITHUB_WORKSPACE}/threejs-procedural-spider-main/node_modules" "${GITHUB_WORKSPACE}/node_modules"
+          node --test ./tests/spiderLegIK.test.mjs
+
       - name: Setup Pages
         uses: actions/configure-pages@v6
 
