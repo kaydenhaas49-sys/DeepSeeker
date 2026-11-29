@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
+import { SpiderLegIK } from "../spiderLegIK.js";
 
 const archivePath = "assets/Spider-Psionic.zip";
 const entries = execFileSync("unzip", ["-Z1", archivePath], { encoding: "utf8" })
@@ -48,6 +49,42 @@ function inspect(root, source) {
   const boneIndex = new Map(bones.map((bone, index) => [bone, index]));
   const skinnedMeshes = all.filter(object => object.isSkinnedMesh && object.skeleton);
   const skeletons = [...new Set(skinnedMeshes.map(mesh => mesh.skeleton))];
+  const oneLegIkProbe = (() => {
+    if (skeletons.length !== 1) throw new Error(`Expected one spider skeleton, found ${skeletons.length}`);
+    const skeleton = skeletons[0];
+    const chainNames = ["L_Leg1", "L_Leg11", "L_Leg12", "L_Leg13", "L_Leg14"];
+    const chain = chainNames.map(name => skeleton.bones.find(bone => bone.name === name) || null);
+    if (chain.some(bone => !bone) || chain.some((bone, index) => index > 0 && bone.parent !== chain[index - 1])) {
+      throw new Error("The authored L1 five-bone chain could not be mapped from this FBX");
+    }
+    const locator = root.getObjectByName("L1");
+    if (!locator || locator.isBone) throw new Error("The authored L1 foot locator is missing");
+    root.updateMatrixWorld(true);
+    const target = locator.getWorldPosition(new THREE.Vector3());
+    const before = chain.at(-1).getWorldPosition(new THREE.Vector3()).distanceTo(target);
+    const solver = new SpiderLegIK(chain, { iterations: 24, maxStepAngle: 0.4, tolerance: 0.08 });
+    const result = solver.solve(target);
+    root.updateMatrixWorld(true);
+    const after = chain.at(-1).getWorldPosition(new THREE.Vector3()).distanceTo(target);
+    const finitePose = chain.every(bone =>
+      Number.isFinite(bone.quaternion.x) && Number.isFinite(bone.quaternion.y) &&
+      Number.isFinite(bone.quaternion.z) && Number.isFinite(bone.quaternion.w)
+    );
+    if (!finitePose || !Number.isFinite(after) || after >= before) {
+      throw new Error(`One-leg FBX IK did not improve its locator error (before=${before}, after=${after})`);
+    }
+    return {
+      chain: chainNames,
+      locator: locator.name,
+      maxReach: solver.maxReach,
+      initialError: before,
+      finalError: after,
+      improvement: before - after,
+      clamped: result.clamped,
+      solverReportedSolved: result.solved,
+      finitePose,
+    };
+  })();
   const boneRows = bones.map((bone, index) => {
     const boneChildren = bone.children.filter(child => child.isBone);
     return {
@@ -110,6 +147,7 @@ function inspect(root, source) {
     boneCount: bones.length,
     skinnedMeshCount: skinnedMeshes.length,
     skeletonCount: skeletons.length,
+    oneLegIkProbe,
     skeletons: skeletons.map((skeleton, index) => ({
       index,
       boneCount: skeleton.bones.length,
