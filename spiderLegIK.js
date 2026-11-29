@@ -49,7 +49,7 @@ export function getSequentialWallReachState(
   return {phase:"floor",progress:0};
 }
 
-function finiteVector3(value){function finiteVector3(value){
+function finiteVector3(value){
   return value&&Number.isFinite(value.x)&&Number.isFinite(value.y)&&Number.isFinite(value.z);
 }
 
