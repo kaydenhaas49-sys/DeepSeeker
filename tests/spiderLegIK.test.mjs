@@ -2,7 +2,7 @@ import test from "node:test";
 import { shouldStartSpiderLunge, shouldStartSpiderSurfaceAmbush } from "../spiderHunter.js";
 import assert from "node:assert/strict";
 import * as THREE from "three";
-import { SpiderLegIK, SpiderGroundGait, SPIDER_WALL_REACH_LEG_LAYOUT, SPIDER_WALL_CRAWL_TIMING, getWallCrawlPathPose, projectWallFootTargetToReach, projectGroundFootTargetToReach, sortWallReachLegsFrontToBack, applyProceduralFootSwingTarget } from "../spiderLegIK.js";
+import { SpiderLegIK, SpiderGroundGait, SpiderSurfaceGait, SPIDER_WALL_REACH_LEG_LAYOUT, SPIDER_WALL_CRAWL_TIMING, getWallCrawlPathPose, projectWallFootTargetToReach, projectGroundFootTargetToReach, projectSurfaceFootTargetToReach, sortWallReachLegsFrontToBack, applyProceduralFootSwingTarget } from "../spiderLegIK.js";
 
 function makeChain(){
   const rig=new THREE.Group();
@@ -283,6 +283,55 @@ test("groundGaitKeepsDistalLowerLegJointsRigidDuringWalking",()=>{
   }
 });
 
+
+test("projectsSurfaceContactsOntoAnArbitraryWallPlaneInsideLegReach",()=>{
+  const normal=new THREE.Vector3(0,0,1);
+  const planePoint=new THREE.Vector3(0,0,0);
+  const root=new THREE.Vector3(0,0,2);
+  const desired=new THREE.Vector3(10,4,9);
+  const target=projectSurfaceFootTargetToReach(
+    new THREE.Vector3(),desired,root,normal,planePoint,4,.9
+  );
+  assert.ok(Math.abs(target.z)<1e-10,"contact must lie on the wall plane");
+  assert.ok(target.x>0&&target.x<3);
+  assert.ok(target.distanceTo(root)<=3.6+1e-10);
+});
+
+test("surfaceGaitUsesAllEightAuthoredChainsAndAlternatesFourWallContacts",()=>{
+  const {entity,model}=makeEightLegGroundRig();
+  entity.position.z=.2;
+  const gait=new SpiderSurfaceGait(entity,model,{
+    iterations:10,stanceRatio:.58,cycleDistance:1.8
+  });
+  const distalBefore=gait.legs.map(leg=>leg.solver.chain.slice(3).map(
+    bone=>bone.quaternion.clone()
+  ));
+  let result;
+  for(let frame=0;frame<3;frame++){
+    result=gait.update(.05,{
+      speed:1.8,
+      cycleDistance:1.8,
+      normal:new THREE.Vector3(0,0,1),
+      planePoint:new THREE.Vector3(0,0,0),
+      forward:new THREE.Vector3(0,1,0)
+    });
+  }
+  assert.equal(result.active,true);
+  assert.equal(gait.legs.length,8);
+  assert.equal(result.stepping,4);
+  for(let legIndex=0;legIndex<gait.legs.length;legIndex++){
+    const leg=gait.legs[legIndex];
+    assert.ok(Number.isFinite(leg.result.distance));
+    for(let jointIndex=0;jointIndex<2;jointIndex++){
+      assert.ok(
+        leg.solver.chain[jointIndex+3].quaternion.angleTo(
+          distalBefore[legIndex][jointIndex]
+        )<1e-12,
+        leg.id+" distal joint "+jointIndex+" should remain rigid on walls"
+      );
+    }
+  }
+});
 
 test("spiderLungeOnlyStartsForVisibleTargetsInsideItsCloseRangeAndOffCooldown",()=>{
   const ready={
