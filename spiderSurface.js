@@ -3,12 +3,12 @@ import { normalizeSpiderSurfaceState } from "./spiderSnapshot.js";
 import { buildSurfaceFrame } from "./spiderSurfaceMath.js";
 
 export class SpiderSurfaceController {
-  constructor({entity,getWallMeshes,isBlocked,moveOnPlane,getPlayerPosition,canPlayerSee,setAnimation,groundY=0.08,bodyRadius=1.85}){
+  constructor({entity,getWallMeshes,isBlocked,moveOnPlane,getPlayerPosition,canPlayerSee,setAnimation,groundY=0.08,bodyRadius=1.85,wallClimbSpeed=0.85}){
     this.entity=entity;this.getWallMeshes=getWallMeshes||(()=>[]);
     this.isBlocked=isBlocked||(()=>false);this.moveOnPlane=moveOnPlane||(()=>{});
     this.getPlayerPosition=getPlayerPosition||(()=>new THREE.Vector3());
     this.canPlayerSee=canPlayerSee||(()=>false);this.setAnimation=setAnimation||(()=>{});
-    this.groundY=groundY;this.bodyRadius=bodyRadius;
+    this.groundY=groundY;this.bodyRadius=bodyRadius;this.wallClimbSpeed=Number.isFinite(wallClimbSpeed)&&wallClimbSpeed>0?wallClimbSpeed:.85;
     this.raycaster=new THREE.Raycaster();this.rayOrigin=new THREE.Vector3();
     this.rayDirection=new THREE.Vector3();this.wallNormal=new THREE.Vector3();
     this.wallApproach=new THREE.Vector3();this.wallSurfacePoint=new THREE.Vector3();this.wallBodyClearance=.42;this.up=new THREE.Vector3(0,1,0);
@@ -342,7 +342,7 @@ export class SpiderSurfaceController {
     }else if(this.phase==="wall"){
       this.entity.position.x=this.wallApproach.x;this.entity.position.z=this.wallApproach.z;
       // A deliberate climb gives the eight feet time to replant between steps.
-      this.entity.position.y=Math.min(this.ceilingY-.08,this.entity.position.y+step*1.45);
+      this.entity.position.y=Math.min(this.ceilingY-.08,this.entity.position.y+step*this.wallClimbSpeed);
       this._applyOrientation(this.wallNormal,this.up,step);
       if(this.entity.position.y>=this.ceilingY-.1)this._beginCorner();
     }else if(this.phase==="corner"){
