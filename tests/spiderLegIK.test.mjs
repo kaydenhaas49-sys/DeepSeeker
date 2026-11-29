@@ -55,6 +55,44 @@ test("ccdMovesTheEffectorTowardAReachableWorldTargetAndKeepsTheRootPinned",()=>{
   }
 });
 
+test("keepsTheLowerDistalLegJointsRigidDuringIK",()=>{
+  const {chain}=makeChain();
+  const solver=new SpiderLegIK(chain,{
+    iterations:24,maxStepAngle:.65,tolerance:.015,
+    activeJointCount:3
+  });
+  const distalBefore=chain.slice(3).map(bone=>bone.quaternion.clone());
+  const proximalBefore=chain.slice(0,3).map(bone=>bone.quaternion.clone());
+  const result=solver.solve(new THREE.Vector3(2.2,1.8,.2));
+  assert.ok(result.distance<.25,"residual "+result.distance);
+  for(let index=3;index<chain.length;index++){
+    assert.ok(
+      chain[index].quaternion.angleTo(distalBefore[index-3])<1e-12,
+      "distal joint "+index+" must retain its authored local rotation"
+    );
+  }
+  assert.ok(
+    chain.slice(0,3).some((bone,index)=>bone.quaternion.angleTo(proximalBefore[index])>1e-4),
+    "the proximal joints should still articulate to reach the target"
+  );
+});
+
+test("rejectsAnActiveJointCountThatWouldIncludeTheEffector",()=>{
+  const {chain}=makeChain();
+  assert.throws(()=>new SpiderLegIK(chain,{activeJointCount:chain.length}),/activeJointCount/);
+  assert.throws(()=>new SpiderLegIK(chain,{activeJointCount:0}),/activeJointCount/);
+});
+
+test("wallCrawlTuningIsFasterLowerAndWider",()=>{
+  assert.ok(SPIDER_WALL_CRAWL_TIMING.angularSpeed>.18);
+  assert.ok(SPIDER_WALL_CRAWL_TIMING.stride>.82);
+  assert.ok(SPIDER_WALL_CRAWL_TIMING.stepDuration<.42);
+  assert.ok(SPIDER_WALL_CRAWL_TIMING.bodyCenterHeight<6.65);
+  assert.ok(SPIDER_WALL_CRAWL_TIMING.bodyClearance<1.35);
+  assert.ok(SPIDER_WALL_CRAWL_TIMING.legSpreadX>1);
+  assert.ok(SPIDER_WALL_CRAWL_TIMING.legSpreadZ>1);
+  assert.ok(SPIDER_WALL_CRAWL_TIMING.activeJointCount<4);
+});
 test("clampsUnreachableTargetsToTheMeasuredChainReach",()=>{
   const {chain}=makeChain();
   const solver=new SpiderLegIK(chain,{iterations:24,maxStepAngle:.75,tolerance:.04});
