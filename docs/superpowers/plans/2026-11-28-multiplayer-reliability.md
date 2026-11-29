@@ -65,7 +65,7 @@
 - [x] Use Task 1 authority policy in `getWorldAuthorityId()` and `isWorldAuthority()`; multiplayer configured with a closed socket or no room ID does not locally simulate. Authority fallback ordering is locale-independent.
 - [x] Track remote state receipt time, preserve position validity, and expose immutable player snapshots for `main.js`; filter stale snapshots and clear remote entries on disconnect.
 - [x] Run all policy tests and top-level JS syntax checks; interface check and `git diff --check` pass.
-- [ ] Commit `fix: keep multiplayer authority and levels consistent`.
+- [x] Commit `fix: keep multiplayer authority and levels consistent` (`9d8d198`).
 
 ### Task 3: Guest noise and all-player spider targeting
 
