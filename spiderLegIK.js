@@ -1,5 +1,26 @@
 import * as THREE from "three";
 
+export const SPIDER_IK_TEST_FLOOR_NORMAL_Y=.985;
+
+export function isSpiderLegIKTestSurface(testMapActive,normalY){
+  return testMapActive===true&&
+    Number.isFinite(normalY)&&
+    normalY>=SPIDER_IK_TEST_FLOOR_NORMAL_Y;
+}
+
+export function getSpiderLegIKStrideLength(speed,stance,cycleRate){
+  const velocity=Number(speed);
+  const duty=Number(stance);
+  const rate=Number(cycleRate);
+  if(
+    !Number.isFinite(velocity)||velocity<=0||
+    !Number.isFinite(duty)||duty<=0||duty>=1||
+    !Number.isFinite(rate)||rate<=0
+  )return 0;
+  const expectedStanceTravel=velocity*((Math.PI*2)/rate)*duty;
+  return THREE.MathUtils.clamp(expectedStanceTravel,.32,.72);
+}
+
 function finiteVector3(value){
   return value&&Number.isFinite(value.x)&&Number.isFinite(value.y)&&Number.isFinite(value.z);
 }

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
-import { SpiderLegIK } from "../spiderLegIK.js";
+import { SpiderLegIK, isSpiderLegIKTestSurface, getSpiderLegIKStrideLength } from "../spiderLegIK.js";
 
 function makeChain(){
   const rig=new THREE.Group();
@@ -72,4 +72,20 @@ test("rejectsNonFiniteTargetsWithoutChangingThePose",()=>{
   for(let index=0;index<chain.length;index++){
     assert.ok(chain[index].quaternion.angleTo(before[index])<1e-12);
   }
+});
+
+test("keepsTheIKTestMapSolverOnTheFlatFloorOnly",()=>{
+  assert.equal(isSpiderLegIKTestSurface(false,1),false);
+  assert.equal(isSpiderLegIKTestSurface(true,0),false);
+  assert.equal(isSpiderLegIKTestSurface(true,.92),false);
+  assert.equal(isSpiderLegIKTestSurface(true,.984),false);
+  assert.equal(isSpiderLegIKTestSurface(true,.985),true);
+  assert.equal(isSpiderLegIKTestSurface(true,NaN),false);
+});
+
+test("matchesTheTestMapStepLengthToItsFlatGroundTravelSpeed",()=>{
+  const stride=getSpiderLegIKStrideLength(.87,.62,4.5+.87*.72);
+  assert.ok(stride>.60&&stride<.72, `stride ${stride}`);
+  assert.equal(getSpiderLegIKStrideLength(NaN,.62,5),0);
+  assert.equal(getSpiderLegIKStrideLength(.87,1,5),0);
 });

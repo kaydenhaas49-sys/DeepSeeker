@@ -19,7 +19,7 @@ import { SecurityCameraSystem } from "./securityCameras.js?v=20261030-finish-pas
 import { createFunnyDuckEntity, getArachnophobiaMode, setArachnophobiaMode, preloadBiscuitTexture } from "./entityMode.js?v=20261030-finish-pass7";
 import { SpiderHunter } from "./spiderHunter.js?v=20261030-finish-pass7";
 import { SpiderSurfaceController } from "./spiderSurface.js?v=20261102-hand-beam-qte-fix";
-import { SpiderLegIK } from "./spiderLegIK.js";
+import { SpiderLegIK, isSpiderLegIKTestSurface, getSpiderLegIKStrideLength } from "./spiderLegIK.js";
 import { selectSpiderTarget } from "./multiplayerPolicy.js";
 import {
   SpiderCatchGate,
@@ -5722,9 +5722,9 @@ let spiderTargetRefreshElapsed=0;
 const spiderPerceptionCache=new Map();
 const spiderNoiseClues=new Map();
 
-function setupSpiderLegIKPrototype(model){
+function setupSpiderLegIKPrototype(model,{force=false}={}){
   spiderLegIKPrototype=null;
-  if(!SPIDER_IK_PROTOTYPE_ENABLED)return false;
+  if(!SPIDER_IK_PROTOTYPE_ENABLED&&!force&&!adminBackroomsTestMapActive)return false;
   const skinnedMeshes=[];
   model.traverse(object=>{
     if(object.isSkinnedMesh&&object.skeleton)skinnedMeshes.push(object);
@@ -5767,7 +5767,8 @@ function setupSpiderLegIKPrototype(model){
       chain:chainNames,
       locator:locator.name,
       maxReach:solver.maxReach,
-      enabledByQuery:true,
+      enabledByQuery:SPIDER_IK_PROTOTYPE_ENABLED,
+      testMapAvailable:true,
     });
     return true;
   }catch(error){
@@ -5777,10 +5778,29 @@ function setupSpiderLegIKPrototype(model){
   }
 }
 
-function updateSpiderLegIKPrototype(dt){
+function updateSpiderLegIKPrototype(dt,{
+  testMap=false,
+  surfaceNormalY=NaN,
+  speed:speedOverride=null,
+  forward=null
+}={}){
   const prototype=spiderLegIKPrototype;
   if(!prototype)return;
-  if(
+
+  // The normal frame update must not reset or overwrite the isolated test-map
+  // solver. The map invokes this explicitly after its own animation mixer.
+  if(adminBackroomsTestMapActive&&!testMap)return;
+
+  if(testMap){
+    if(
+      !adminBackroomsTestMapActive||
+      !isSpiderLegIKTestSurface(true,surfaceNormalY)
+    ){
+      prototype.initialized=false;
+      prototype.testMapNoticeShown=false;
+      return;
+    }
+  }else if(
     !SPIDER_IK_PROTOTYPE_ENABLED||
     !spiderActive||
     !multiplayer.isWorldAuthority()||
@@ -5794,24 +5814,52 @@ function updateSpiderLegIKPrototype(dt){
     prototype.initialized=false;
     return;
   }
-  const movingMode=["roam","investigate","hunt","enrage"].includes(normalSpiderHunter.mode);
-  const speed=normalSpiderHunter.speed;
+
+  const movingMode=testMap||
+    ["roam","investigate","hunt","enrage"].includes(normalSpiderHunter.mode);
+  const speed=testMap?Number(speedOverride):normalSpiderHunter.speed;
   if(!movingMode||!Number.isFinite(speed)||speed<.25){
     prototype.initialized=false;
+    if(testMap)prototype.testMapNoticeShown=false;
     return;
   }
+
   const step=THREE.MathUtils.clamp(Number(dt)||0,0,.05);
   if(step<=0)return;
 
-  prototype.phase=(prototype.phase+step*(4.5+Math.min(speed,7)*.72))%(Math.PI*2);
+  const cycleRate=4.5+Math.min(speed,7)*.72;
+  const cycleDuration=(Math.PI*2)/cycleRate;
+  const stanceDuration=cycleDuration*prototype.stance;
+  const strideLength=testMap
+    ? getSpiderLegIKStrideLength(speed,prototype.stance,cycleRate)
+    : prototype.strideLength;
+  if(!Number.isFinite(strideLength)||strideLength<=0){
+    prototype.initialized=false;
+    return;
+  }
+
+  if(testMap&&!prototype.testMapNoticeShown){
+    setAdminStatus("IK FLOOR PASS ACTIVE · LEFT FRONT LEG");
+    prototype.testMapNoticeShown=true;
+  }
+
+  prototype.phase=(prototype.phase+step*cycleRate)%(Math.PI*2);
   const cycle=prototype.phase/(Math.PI*2);
   const isSwing=cycle>=prototype.stance;
   prototype.locator.getWorldPosition(prototype.locatorPosition);
-  // Normal spider yaw faces local +Z (atan2(targetX, targetZ));
-  // getWorldDirection() returns -Z and would step backward here.
-  prototype.forward.set(
-    Math.sin(spiderEntity.rotation.y),0,Math.cos(spiderEntity.rotation.y)
-  ).normalize();
+
+  if(testMap&&forward&&
+     Number.isFinite(forward.x)&&Number.isFinite(forward.z)){
+    // The test course supplies its path tangent; keep the foot trajectory
+    // horizontal because this prototype is intentionally floor-only.
+    prototype.forward.set(forward.x,0,forward.z).normalize();
+  }else{
+    // Normal spider yaw faces local +Z (atan2(targetX, targetZ)); Three.js
+    // getWorldDirection() returns -Z and would step backward here.
+    prototype.forward.set(
+      Math.sin(spiderEntity.rotation.y),0,Math.cos(spiderEntity.rotation.y)
+    ).normalize();
+  }
 
   if(!prototype.initialized){
     prototype.stanceAnchor.copy(prototype.locatorPosition);
@@ -5826,7 +5874,7 @@ function updateSpiderLegIKPrototype(dt){
     }else if(!wasSwing&&isSwing){
       prototype.swingStart.copy(prototype.stanceAnchor);
       prototype.swingEnd.copy(prototype.locatorPosition)
-        .addScaledVector(prototype.forward,prototype.strideLength);
+        .addScaledVector(prototype.forward,strideLength);
       prototype.swingEnd.y=prototype.locatorPosition.y;
     }
   }
@@ -9852,6 +9900,12 @@ function updateAdminBackroomsTestMapCrawler(dt){
   spiderEntity.visible=true;
   spiderModel.visible=true;
   spiderEntity.updateMatrixWorld(true);
+  updateSpiderLegIKPrototype(delta,{
+    testMap:true,
+    surfaceNormalY:crawler.normalWorld.y,
+    speed:crawler.speed*ADMIN_BACKROOMS_TEST_MAP_SCALE*speedPulse,
+    forward:crawler.forward
+  });
 }
 
 
@@ -9955,6 +10009,10 @@ function exitAdminBackroomsTestMap({announce=true}={}){
   }
 
   adminBackroomsTestMapCrawler=null;
+  if(spiderLegIKPrototype){
+    spiderLegIKPrototype.initialized=false;
+    spiderLegIKPrototype.testMapNoticeShown=false;
+  }
 
   if(adminBackroomsTestMapRoot){
     scene.remove(adminBackroomsTestMapRoot);
@@ -10064,6 +10122,15 @@ function enterAdminBackroomsTestMap(){
   player.extraCollisionTests.push(adminBackroomsTestMapWallCollision);
 
   adminBackroomsTestMapActive=true;
+  if(spiderModel){
+    if(!spiderLegIKPrototype)setupSpiderLegIKPrototype(spiderModel,{force:true});
+  }else{
+    ensureSpiderLoading(true);
+  }
+  if(spiderLegIKPrototype){
+    spiderLegIKPrototype.initialized=false;
+    spiderLegIKPrototype.testMapNoticeShown=false;
+  }
   world.root.visible=false;
   tutorialOpenRoomRoot.visible=false;
   spiderEntity.visible=false;
@@ -10090,7 +10157,9 @@ function enterAdminBackroomsTestMap(){
   );
   camera.rotation.set(0,0,0);
 
-  setAdminStatus("TEST MAP LOADED · RUN TESTMAP AGAIN TO RETURN");
+  setAdminStatus(spiderLegIKPrototype
+    ? "TEST MAP LOADED · IK RUNS ON THE FLAT FLOOR SECTION"
+    : "TEST MAP LOADED · WAITING FOR SPIDER RIG");
   return true;
 }
 
