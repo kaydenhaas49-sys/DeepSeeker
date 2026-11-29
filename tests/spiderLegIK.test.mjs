@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
-import { SpiderLegIK, SPIDER_WALL_REACH_LEG_LAYOUT, SPIDER_WALL_CRAWL_TIMING, getWallCrawlPathPose, projectWallFootTargetToReach, sortWallReachLegsFrontToBack, applyProceduralFootSwingTarget } from "../spiderLegIK.js";
+import { SpiderLegIK, SpiderGroundGait, SPIDER_WALL_REACH_LEG_LAYOUT, SPIDER_WALL_CRAWL_TIMING, getWallCrawlPathPose, projectWallFootTargetToReach, projectGroundFootTargetToReach, sortWallReachLegsFrontToBack, applyProceduralFootSwingTarget } from "../spiderLegIK.js";
 
 function makeChain(){
   const rig=new THREE.Group();
@@ -196,4 +196,85 @@ test("usesTheUploadedProceduralSpiderFootfallCurveForWorldSpaceWallTargets",()=>
   assert.ok(target.distanceTo(from)<1e-10);
   applyProceduralFootSwingTarget(target,from,to,1,{liftY:.42,liftZ:.32});
   assert.ok(target.distanceTo(to)<1e-10);
+});
+
+function makeEightLegGroundRig(){
+  const entity=new THREE.Group();
+  const model=new THREE.Group();
+  entity.add(model);
+  for(const definition of SPIDER_WALL_REACH_LEG_LAYOUT){
+    const ordinal=Number(definition.id.slice(-1))-1;
+    const side=definition.side==="left"?-1:1;
+    let parent=model;
+    const chain=[];
+    for(let index=0;index<5;index++){
+      const bone=new THREE.Bone();
+      bone.name=definition.chain[index];
+      bone.position.set(
+        index===0?side*(1.0+ordinal*.08):0,
+        index===0?1.15:-.5,
+        index===0?(1.25-ordinal*.72):0
+      );
+      parent.add(bone);
+      chain.push(bone);
+      parent=bone;
+    }
+    const locator=new THREE.Object3D();
+    locator.name=definition.id;
+    locator.position.set(
+      side*(1.45+ordinal*.08),
+      .02,
+      1.25-ordinal*.72
+    );
+    model.add(locator);
+  }
+  entity.updateMatrixWorld(true);
+  return {entity,model};
+}
+
+test("projectsGroundContactsOntoTheFloorAndInsideMeasuredReach",()=>{
+  const root=new THREE.Vector3(0,1,0);
+  const target=projectGroundFootTargetToReach(
+    new THREE.Vector3(),new THREE.Vector3(20,8,0),root,.02,2,.9
+  );
+  assert.equal(target.y,.02);
+  assert.ok(target.x>0&&target.x<2);
+  assert.ok(target.distanceTo(root)<=1.8+1e-10);
+});
+
+test("groundGaitUsesAllEightAuthoredChainsAndAlternatesFourLegGroups",()=>{
+  const {entity,model}=makeEightLegGroundRig();
+  const gait=new SpiderGroundGait(entity,model,{iterations:8});
+  assert.equal(gait.legs.length,8);
+  assert.ok(gait.legs.every(leg=>leg.solver.activeJointCount===3));
+  const result=gait.update(.05,{
+    speed:6,
+    forward:new THREE.Vector3(0,0,1)
+  });
+  assert.equal(result.active,true);
+  assert.equal(result.running,true);
+  assert.equal(result.stepping,4);
+  assert.equal(gait.legs.filter(leg=>leg.stepping).length,4);
+  for(const leg of gait.legs){
+    assert.ok(Number.isFinite(leg.result.distance));
+    assert.ok(leg.result.distance<.4);
+  }
+});
+
+test("groundGaitKeepsDistalLowerLegJointsRigidDuringWalking",()=>{
+  const {entity,model}=makeEightLegGroundRig();
+  const gait=new SpiderGroundGait(entity,model,{iterations:10});
+  const distalBefore=gait.legs.map(leg=>leg.solver.chain.slice(3).map(
+    bone=>bone.quaternion.clone()
+  ));
+  gait.update(.05,{speed:6,forward:new THREE.Vector3(0,0,1)});
+  for(let legIndex=0;legIndex<gait.legs.length;legIndex++){
+    const distal=gait.legs[legIndex].solver.chain.slice(3);
+    for(let jointIndex=0;jointIndex<distal.length;jointIndex++){
+      assert.ok(
+        distal[jointIndex].quaternion.angleTo(distalBefore[legIndex][jointIndex])<1e-12,
+        gait.legs[legIndex].id+" distal joint "+jointIndex+" should stay rigid"
+      );
+    }
+  }
 });
