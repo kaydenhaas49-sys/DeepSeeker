@@ -9771,7 +9771,7 @@ function updateAdminBackroomsTestMapCrawler(dt){
   spiderEntity.updateMatrixWorld(true);
 }
 
-function buildAdminBackroomsTestMap(){function buildAdminBackroomsTestMap(){
+function buildAdminBackroomsTestMap(){
   const root=new THREE.Group();
   root.name="AdminBackroomsTestMap";
   root.position.copy(ADMIN_BACKROOMS_TEST_MAP_ORIGIN);
