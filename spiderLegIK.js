@@ -15,24 +15,80 @@ export const SPIDER_WALL_REACH_LEG_LAYOUT=Object.freeze([
 export const SPIDER_WALL_REACH_TIMING=Object.freeze({
   stepInterval:1.25,
   moveDuration:.95,
-  pauseDuration:1.8
+  pauseDuration:1.8,
+  groupTransitionDuration:1.6
 });
+
+function getWallReachSchedule(legCount){
+  const count=Math.floor(Number(legCount));
+  if(!Number.isInteger(count)||count<1)return null;
+  const frontCount=Math.ceil(count/2);
+  const backCount=count-frontCount;
+  const {stepInterval,moveDuration,pauseDuration,groupTransitionDuration}=SPIDER_WALL_REACH_TIMING;
+  const frontSequenceDuration=(frontCount-1)*stepInterval+moveDuration;
+  const backSequenceDuration=backCount>0
+    ? (backCount-1)*stepInterval+moveDuration
+    : 0;
+  const transitionDuration=backCount>0 ? groupTransitionDuration : 0;
+  const sequenceDuration=frontSequenceDuration+transitionDuration+backSequenceDuration;
+  const releaseStart=sequenceDuration+pauseDuration;
+  const releaseBackEnd=releaseStart+backSequenceDuration;
+  const releaseFrontStart=releaseBackEnd+transitionDuration;
+  const releaseEnd=releaseFrontStart+frontSequenceDuration;
+  const cycleDuration=releaseEnd+pauseDuration;
+  return {
+    count,frontCount,backCount,stepInterval,moveDuration,pauseDuration,
+    frontSequenceDuration,backSequenceDuration,transitionDuration,
+    sequenceDuration,releaseStart,releaseBackEnd,releaseFrontStart,
+    releaseEnd,cycleDuration
+  };
+}
+
+export function sortWallReachLegsFrontToBack(legs){
+  if(!Array.isArray(legs))return [];
+  if(legs.some(leg=>!Number.isFinite(Number(leg?.frontness)))){
+    throw new TypeError("Each wall-reach leg needs a finite frontness value");
+  }
+  return legs.slice().sort((a,b)=>Number(b.frontness)-Number(a.frontness));
+}
+
+export function getWallReachBodyProgress(elapsed,legCount=SPIDER_WALL_REACH_LEG_LAYOUT.length){
+  const time=Number(elapsed),schedule=getWallReachSchedule(legCount);
+  if(!Number.isFinite(time)||time<0||!schedule)return 0;
+  const phase=((time%schedule.cycleDuration)+schedule.cycleDuration)%schedule.cycleDuration;
+  if(schedule.transitionDuration<=0)return 0;
+  if(phase<schedule.frontSequenceDuration)return 0;
+  if(phase<schedule.frontSequenceDuration+schedule.transitionDuration){
+    const progress=(phase-schedule.frontSequenceDuration)/schedule.transitionDuration;
+    return referenceFootfallSmooth(THREE.MathUtils.clamp(progress,0,1));
+  }
+  if(phase<schedule.releaseBackEnd)return 1;
+  if(phase<schedule.releaseFrontStart){
+    const progress=(phase-schedule.releaseBackEnd)/schedule.transitionDuration;
+    return 1-referenceFootfallSmooth(THREE.MathUtils.clamp(progress,0,1));
+  }
+  return 0;
+}
 
 export function getSequentialWallReachState(
   elapsed,
   legIndex,
   legCount=SPIDER_WALL_REACH_LEG_LAYOUT.length
 ){
-  const time=Number(elapsed),index=Math.floor(Number(legIndex)),count=Math.floor(Number(legCount));
-  if(!Number.isFinite(time)||time<0||!Number.isInteger(index)||!Number.isInteger(count)||count<1||index<0||index>=count){
+  const time=Number(elapsed),index=Math.floor(Number(legIndex));
+  const schedule=getWallReachSchedule(legCount);
+  if(!Number.isFinite(time)||time<0||!schedule||!Number.isInteger(index)||index<0||index>=schedule.count){
     return {phase:"floor",progress:0};
   }
-  const {stepInterval,moveDuration,pauseDuration}=SPIDER_WALL_REACH_TIMING;
-  const sequenceDuration=(count-1)*stepInterval+moveDuration;
-  const releaseStart=sequenceDuration+pauseDuration;
-  const cycleDuration=releaseStart+sequenceDuration+pauseDuration;
+  const {
+    frontCount,stepInterval,moveDuration,sequenceDuration,releaseStart,
+    backSequenceDuration,releaseFrontStart,releaseEnd,cycleDuration
+  }=schedule;
   const phase=((time%cycleDuration)+cycleDuration)%cycleDuration;
-  const climbStart=index*stepInterval;
+  const climbStart=index<frontCount
+    ? index*stepInterval
+    : schedule.frontSequenceDuration+schedule.transitionDuration+(index-frontCount)*stepInterval;
+
   if(phase<sequenceDuration){
     if(phase<climbStart)return {phase:"floor",progress:0};
     if(phase<climbStart+moveDuration){
@@ -41,23 +97,18 @@ export function getSequentialWallReachState(
     return {phase:"wall",progress:1};
   }
   if(phase<releaseStart)return {phase:"wall",progress:1};
-  const lowerStart=releaseStart+(count-1-index)*stepInterval;
+
+  const lowerStart=index>=frontCount
+    ? releaseStart+(schedule.backCount-1-(index-frontCount))*stepInterval
+    : releaseFrontStart+(frontCount-1-index)*stepInterval;
   if(phase<lowerStart)return {phase:"wall",progress:1};
   if(phase<lowerStart+moveDuration){
     return {phase:"releasing",progress:THREE.MathUtils.clamp((phase-lowerStart)/moveDuration,0,1)};
   }
-  if(phase<releaseStart+sequenceDuration)return {phase:"floor",progress:0};
+  if(phase<releaseEnd)return {phase:"floor",progress:0};
   return {phase:"floor",progress:0};
 }
 
-/**
- * Apply the uploaded reference project's procedural footfall curve to a
- * world-space contact transition. Its Spider.js uses smooth(t) for travel and
- * sin(pi * t^0.82) for the swing lift.
- *
- * DeepSeeker retains its authored one-leg-at-a-time sequence and five-bone
- * CCD rig; only the end-effector trajectory is adapted from the reference.
- */
 export function applyProceduralFootSwingTarget(
   out,
   from,
