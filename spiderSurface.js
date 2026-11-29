@@ -99,7 +99,7 @@ export class SpiderSurfaceController {
       distance:normalized.route.distance,
     }:null;
     this.wallApproach.set(normalized.wallApproach.x,normalized.wallApproach.y,normalized.wallApproach.z);
-    this.wallSurfacePoint.copy(normalized.route?.wallPoint||normalized.wallApproach.clone().addScaledVector(normalized.wallNormal,-(normalized.route?.bodyOffset??(this.bodyRadius+.48))));
+    this.wallSurfacePoint.copy(normalized.route?.wallPoint||new THREE.Vector3(normalized.wallApproach.x,normalized.wallApproach.y,normalized.wallApproach.z).addScaledVector(new THREE.Vector3(normalized.wallNormal.x,normalized.wallNormal.y,normalized.wallNormal.z),-(normalized.route?.bodyOffset??(this.bodyRadius+.48))));
     this.wallNormal.set(normalized.wallNormal.x,normalized.wallNormal.y,normalized.wallNormal.z);
     this.retreatTarget.set(normalized.retreatTarget.x,normalized.retreatTarget.y,normalized.retreatTarget.z);
     this.retreatDirection.set(normalized.retreatDirection.x,normalized.retreatDirection.y,normalized.retreatDirection.z);
