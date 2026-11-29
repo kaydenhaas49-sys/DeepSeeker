@@ -371,6 +371,11 @@ export class SpiderGroundGait {
   }
 
   reset(){
+    const loweredGroundY=this.groundY-this.bodyDrop;
+    if(Math.abs(this.entity.position.y-loweredGroundY)<=this.bodyDrop+.06){
+      this.entity.position.y=this.groundY;
+      this.entity.updateMatrixWorld(true);
+    }
     this.initialized=false;
     this.phase=0;
     for(const leg of this.legs)leg.stepping=false;
