@@ -642,6 +642,232 @@ export class SpiderSurfaceGait{
   }
 }
 
+
+/**
+ * Production wall crawl gait, based on the validated Backrooms test crawler.
+ * One foot moves at a time in front-to-back order while the other seven keep
+ * their world-space wall contacts. Unlike the general surface gait, this
+ * deliberately avoids four simultaneous foot swings on a vertical wall.
+ */
+export class SpiderWallCrawlGait{
+  constructor(entity,model,{
+    activeJointCount=SPIDER_WALL_CRAWL_TIMING.activeJointCount,
+    iterations=18,
+    maxStepAngle=.46,
+    tolerance=.055,
+    reachRatio=SPIDER_WALL_CRAWL_TIMING.reachRatio,
+    legSpreadX=SPIDER_WALL_CRAWL_TIMING.legSpreadX,
+    legSpreadZ=SPIDER_WALL_CRAWL_TIMING.legSpreadZ,
+    stride=SPIDER_WALL_CRAWL_TIMING.stride,
+    stepDuration=SPIDER_WALL_CRAWL_TIMING.stepDuration,
+    stepCooldown=SPIDER_WALL_CRAWL_TIMING.stepCooldown,
+    swingLift=SPIDER_WALL_CRAWL_TIMING.swingLift,
+  }={}){
+    if(!entity?.isObject3D||!model?.isObject3D){
+      throw new TypeError("SpiderWallCrawlGait requires an entity and model Object3D");
+    }
+    if(![reachRatio,legSpreadX,legSpreadZ,stride,stepDuration,stepCooldown,swingLift].every(Number.isFinite)||
+       reachRatio<=0||reachRatio>1||legSpreadX<=0||legSpreadZ<=0||
+       stride<=0||stepDuration<=0||stepCooldown<0||swingLift<0){
+      throw new TypeError("SpiderWallCrawlGait tuning values are invalid");
+    }
+    this.entity=entity;
+    this.model=model;
+    this.reachRatio=reachRatio;
+    this.legSpreadX=legSpreadX;
+    this.legSpreadZ=legSpreadZ;
+    this.stride=stride;
+    this.stepDuration=stepDuration;
+    this.stepCooldown=stepCooldown;
+    this.swingLift=swingLift;
+    this.normal=new THREE.Vector3(0,0,1);
+    this.planePoint=new THREE.Vector3();
+    this.forward=new THREE.Vector3(0,1,0);
+    this.elapsed=0;
+    this.stepCursor=0;
+    this.activeLegIndex=-1;
+    this.nextStepAt=.25;
+    this.initialized=false;
+    this.legs=[];
+    entity.updateWorldMatrix(true,true);
+    model.updateWorldMatrix(true,true);
+
+    for(const definition of SPIDER_WALL_REACH_LEG_LAYOUT){
+      const chain=definition.chain.map(name=>model.getObjectByName(name)||null);
+      if(chain.some(bone=>!bone?.isBone)||
+         chain.some((bone,index)=>index>0&&bone.parent!==chain[index-1])){
+        throw new TypeError("SpiderWallCrawlGait could not validate leg chain "+definition.id);
+      }
+      const locator=model.getObjectByName(definition.id);
+      if(!locator||locator.isBone){
+        throw new TypeError("SpiderWallCrawlGait could not find foot locator "+definition.id);
+      }
+      const solver=new SpiderLegIK(chain,{
+        iterations,maxStepAngle,tolerance,maxReachRatio:.96,activeJointCount
+      });
+      const root=solver.root.getWorldPosition(new THREE.Vector3());
+      const frontness=entity.worldToLocal(root.clone()).z;
+      this.legs.push({
+        id:definition.id,solver,locator,frontness,
+        homeLocal:new THREE.Vector3(),
+        plant:new THREE.Vector3(),
+        from:new THREE.Vector3(),
+        to:new THREE.Vector3(),
+        target:new THREE.Vector3(),
+        stepping:false,
+        stepElapsed:0,
+        result:null,
+      });
+    }
+    this.legs=sortWallReachLegsFrontToBack(this.legs);
+  }
+
+  _initializeContacts(){
+    this.entity.updateWorldMatrix(true,true);
+    this.model.updateWorldMatrix(true,true);
+    for(const leg of this.legs){
+      const root=leg.solver.root.getWorldPosition(new THREE.Vector3());
+      const foot=leg.locator.getWorldPosition(new THREE.Vector3());
+      const contact=projectSurfaceFootTargetToReach(
+        new THREE.Vector3(),foot,root,this.normal,this.planePoint,
+        leg.solver.maxReach,this.reachRatio
+      );
+      leg.homeLocal.copy(this.entity.worldToLocal(contact.clone()));
+      // Match the proven test-map stance: slightly widen each foot's home
+      // while keeping it projected onto the exact same wall plane.
+      leg.homeLocal.x*=this.legSpreadX;
+      leg.homeLocal.z*=this.legSpreadZ;
+      const spreadHome=this.entity.localToWorld(leg.homeLocal.clone());
+      const reachable=projectSurfaceFootTargetToReach(
+        new THREE.Vector3(),spreadHome,root,this.normal,this.planePoint,
+        leg.solver.maxReach,this.reachRatio
+      );
+      leg.plant.copy(reachable);
+      leg.from.copy(reachable);
+      leg.to.copy(reachable);
+      leg.target.copy(reachable);
+      leg.stepping=false;
+      leg.stepElapsed=0;
+    }
+    this.elapsed=0;
+    this.stepCursor=0;
+    this.activeLegIndex=-1;
+    this.nextStepAt=.25;
+    this.initialized=true;
+  }
+
+  reset(){
+    this.initialized=false;
+    this.elapsed=0;
+    this.stepCursor=0;
+    this.activeLegIndex=-1;
+    this.nextStepAt=.25;
+    for(const leg of this.legs){
+      leg.stepping=false;
+      leg.stepElapsed=0;
+    }
+  }
+
+  update(dt,{
+    speed=0,
+    forward=null,
+    normal=null,
+    planePoint=null,
+    stride=this.stride,
+    stepDuration=this.stepDuration,
+    stepLift=this.swingLift,
+  }={}){
+    const delta=THREE.MathUtils.clamp(Number(dt)||0,0,.05);
+    const moveSpeed=Number(speed);
+    if(!Number.isFinite(moveSpeed)||moveSpeed<.08||delta<=0||
+       !finiteVector3(normal)||!finiteVector3(planePoint)||
+       !Number.isFinite(stride)||stride<=0||
+       !Number.isFinite(stepDuration)||stepDuration<=0||
+       !Number.isFinite(stepLift)||stepLift<0){
+      this.reset();
+      return {active:false,stepping:0,steppingLeg:null};
+    }
+
+    this.normal.copy(normal).normalize();
+    this.planePoint.copy(planePoint);
+    this.forward.copy(forward?.isVector3?forward:new THREE.Vector3(0,1,0));
+    this.forward.addScaledVector(this.normal,-this.forward.dot(this.normal));
+    if(this.forward.lengthSq()<1e-8){
+      this.forward.set(0,1,0).addScaledVector(this.normal,-this.normal.y);
+    }
+    if(this.forward.lengthSq()<1e-8){
+      this.forward.set(0,0,1).addScaledVector(this.normal,-this.normal.z);
+    }
+    this.forward.normalize();
+
+    if(!this.initialized)this._initializeContacts();
+    this.elapsed+=delta;
+    this.entity.updateWorldMatrix(true,true);
+    this.model.updateWorldMatrix(true,true);
+
+    const roots=[];
+    const homes=[];
+    for(const leg of this.legs){
+      roots.push(leg.solver.root.getWorldPosition(new THREE.Vector3()));
+      const home=this.entity.localToWorld(leg.homeLocal.clone());
+      homes.push(projectSurfaceFootTargetToReach(
+        new THREE.Vector3(),home,roots.at(-1),this.normal,this.planePoint,
+        leg.solver.maxReach,this.reachRatio
+      ));
+    }
+
+    let steppingLeg=null;
+    if(this.activeLegIndex>=0){
+      const leg=this.legs[this.activeLegIndex];
+      leg.stepElapsed+=delta;
+      const progress=THREE.MathUtils.clamp(leg.stepElapsed/stepDuration,0,1);
+      leg.target.lerpVectors(leg.from,leg.to,referenceFootfallSmooth(progress));
+      leg.target.addScaledVector(
+        this.normal,
+        Math.sin(Math.PI*Math.pow(progress,.82))*stepLift
+      );
+      steppingLeg=leg;
+      if(progress>=1){
+        leg.stepping=false;
+        leg.plant.copy(leg.to);
+        leg.target.copy(leg.plant);
+        this.activeLegIndex=-1;
+        this.nextStepAt=this.elapsed+this.stepCooldown;
+      }
+    }
+
+    if(this.activeLegIndex<0&&this.elapsed>=this.nextStepAt){
+      const index=this.stepCursor;
+      const leg=this.legs[index];
+      const desired=homes[index].clone().addScaledVector(this.forward,stride);
+      const nextPlant=projectSurfaceFootTargetToReach(
+        new THREE.Vector3(),desired,roots[index],this.normal,this.planePoint,
+        leg.solver.maxReach,this.reachRatio
+      );
+      leg.from.copy(leg.plant);
+      leg.to.copy(nextPlant);
+      leg.target.copy(leg.plant);
+      leg.stepElapsed=0;
+      leg.stepping=true;
+      this.activeLegIndex=index;
+      this.stepCursor=(index+1)%this.legs.length;
+      steppingLeg=leg;
+    }
+
+    for(const leg of this.legs){
+      if(leg!==steppingLeg&&!leg.stepping)leg.target.copy(leg.plant);
+      leg.result=leg.solver.solve(leg.target);
+    }
+    return {
+      active:true,
+      stepping:this.activeLegIndex>=0?1:0,
+      steppingLeg:steppingLeg?.id||null,
+      stepCursor:this.stepCursor,
+      elapsed:this.elapsed,
+    };
+  }
+}
+
 /** Clamp a ground contact to the measured 3D reach of its five-bone leg. */
 export function projectGroundFootTargetToReach(
   out,desired,root,groundY,maxReach,reachRatio=SPIDER_WALL_CRAWL_TIMING.reachRatio

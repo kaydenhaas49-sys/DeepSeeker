@@ -3,7 +3,7 @@ import { SpiderHunter, shouldStartSpiderLunge, shouldStartSpiderSurfaceAmbush } 
 import { SpiderSurfaceController } from "../spiderSurface.js";
 import assert from "node:assert/strict";
 import * as THREE from "three";
-import { SpiderLegIK, SpiderGroundGait, SpiderSurfaceGait, SPIDER_WALL_REACH_LEG_LAYOUT, SPIDER_WALL_CRAWL_TIMING, getWallCrawlPathPose, projectWallFootTargetToReach, projectGroundFootTargetToReach, projectSurfaceFootTargetToReach, sortWallReachLegsFrontToBack, applyProceduralFootSwingTarget } from "../spiderLegIK.js";
+import { SpiderLegIK, SpiderGroundGait, SpiderSurfaceGait, SpiderWallCrawlGait, SPIDER_WALL_REACH_LEG_LAYOUT, SPIDER_WALL_CRAWL_TIMING, getWallCrawlPathPose, projectWallFootTargetToReach, projectGroundFootTargetToReach, projectSurfaceFootTargetToReach, sortWallReachLegsFrontToBack, applyProceduralFootSwingTarget } from "../spiderLegIK.js";
 
 function makeChain(){
   const rig=new THREE.Group();
@@ -451,4 +451,80 @@ test("backroomsGroundChaseRunsBeforeTheSurfaceAmbushCanStart",()=>{
   assert.equal(shouldStartSpiderSurfaceAmbush({...ready,mode:"roam"}),false);
   assert.equal(shouldStartSpiderSurfaceAmbush({...ready,alreadyAttempted:true}),false);
   assert.equal(shouldStartSpiderSurfaceAmbush({...ready,delay:-1}),false);
+});
+
+
+test("productionWallCrawlUsesTheTestMapsSingleFrontToBackFootStepping",()=>{
+  const {entity,model}=makeEightLegGroundRig();
+  entity.position.set(0,0,SPIDER_WALL_CRAWL_TIMING.bodyClearance);
+  entity.updateMatrixWorld(true);
+  const gait=new SpiderWallCrawlGait(entity,model);
+  assert.equal(gait.legs.length,8);
+  assert.equal(gait.legs[0].id,"L1","the forward-most authored leg should step first");
+  assert.ok(gait.legs.every(leg=>leg.solver.activeJointCount===3));
+
+  let result;
+  for(let frame=0;frame<6;frame++){
+    result=gait.update(.05,{
+      speed:1.45,
+      forward:new THREE.Vector3(0,1,0),
+      normal:new THREE.Vector3(0,0,1),
+      planePoint:new THREE.Vector3(0,0,0),
+    });
+  }
+  assert.equal(result.active,true);
+  assert.equal(result.stepping,1,"only one foot should leave the wall at a time");
+  assert.equal(result.steppingLeg,"L1");
+  for(const leg of gait.legs){
+    assert.ok(Number.isFinite(leg.result.distance),leg.id+" should have a finite IK result");
+    assert.ok(Math.abs(leg.plant.z)<1e-8,leg.id+" planted contact should remain on the wall plane");
+    if(leg.id!=="L1"){
+      assert.ok(Math.abs(leg.target.z)<1e-8,leg.id+" planted foot should stay on the wall");
+    }else{
+      assert.ok(leg.target.z>0, "the moving front foot should lift away from the wall during its swing");
+    }
+    for(const distal of leg.solver.chain.slice(3)){
+      assert.ok(
+        distal.quaternion.angleTo(new THREE.Quaternion())<1e-12,
+        leg.id+" distal lower-leg joints should stay rigid"
+      );
+    }
+  }
+  gait.reset();
+  assert.equal(gait.initialized,false);
+  assert.equal(gait.activeLegIndex,-1);
+});
+
+
+test("productionWallApproachMovesIntoTheTestMapsCloseWallContactClearance",()=>{
+  const entity=new THREE.Group();
+  entity.position.set(0,.08,0);
+  const wall=new THREE.Mesh(
+    new THREE.BoxGeometry(12,4.25,.2),
+    new THREE.MeshBasicMaterial()
+  );
+  wall.position.set(0,2.125,-3);
+  wall.updateMatrixWorld(true);
+  const controller=new SpiderSurfaceController({
+    entity,
+    getWallMeshes:()=>[wall],
+    isBlocked:()=>false,
+    moveOnPlane:(dt,x,z)=>{
+      entity.position.x=x;
+      entity.position.z=z;
+      return true;
+    },
+    groundY:.08,
+    bodyRadius:1.0
+  });
+  assert.equal(controller.startAmbush(),true);
+  const route=controller.route;
+  assert.ok(route.wallPoint,"the route should retain the actual wall contact point");
+  assert.ok(route.bodyOffset>1.4,"ground approach should respect the collision radius");
+  controller.update(.05,{pos:new THREE.Vector3(0,0,5)});
+  assert.equal(controller.phase,"wall");
+  const bodyToWall=entity.position.clone().sub(controller.wallSurfacePoint);
+  const normalDistance=bodyToWall.dot(controller.wallNormal);
+  assert.ok(Math.abs(normalDistance-.42)<.015,
+    "the body should close to the same 0.42m clearance used by the test map");
 });
