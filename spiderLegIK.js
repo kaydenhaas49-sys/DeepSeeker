@@ -14,7 +14,7 @@ export class SpiderLegIK{
     iterations=5,
     maxStepAngle=.24,
     tolerance=.025,
-    maxReachRatio=.92,
+    maxReachRatio=.985,
   }={}){
     if(!Array.isArray(chain)||chain.length<3)throw new TypeError("SpiderLegIK requires at least three connected bones");
     if(new Set(chain).size!==chain.length)throw new TypeError("SpiderLegIK chain cannot contain duplicate bones");

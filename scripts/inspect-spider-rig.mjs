@@ -62,7 +62,7 @@ function inspect(root, source) {
     root.updateMatrixWorld(true);
     const target = locator.getWorldPosition(new THREE.Vector3());
     const before = chain.at(-1).getWorldPosition(new THREE.Vector3()).distanceTo(target);
-    const solver = new SpiderLegIK(chain, { iterations: 24, maxStepAngle: 0.4, tolerance: 0.08 });
+    const solver = new SpiderLegIK(chain, { iterations: 24, maxStepAngle: 0.4, tolerance: 0.15 });
     const result = solver.solve(target);
     root.updateMatrixWorld(true);
     const after = chain.at(-1).getWorldPosition(new THREE.Vector3()).distanceTo(target);
