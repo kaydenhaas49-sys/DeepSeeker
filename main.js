@@ -9620,7 +9620,7 @@ function createAdminBackroomsTestMapCrawler(){
   const wallFront=ADMIN_BACKROOMS_TEST_MAP_ORIGIN.z-16*ADMIN_BACKROOMS_TEST_MAP_SCALE;
   const wallZ=wallFront+.12;
   const centerX=ADMIN_BACKROOMS_TEST_MAP_ORIGIN.x;
-  const centerY=ADMIN_BACKROOMS_TEST_MAP_ORIGIN.y+6.65;
+  const centerY=ADMIN_BACKROOMS_TEST_MAP_ORIGIN.y+timing.bodyCenterHeight;
   const timing=SPIDER_WALL_CRAWL_TIMING;
   const initialPose=getWallCrawlPathPose(0,{
     centerX,centerY,radiusX:timing.radiusX,radiusY:timing.radiusY,
@@ -9669,7 +9669,8 @@ function createAdminBackroomsTestMapCrawler(){
     }
 
     const solver=new SpiderLegIK(chain,{
-      iterations:18,maxStepAngle:.46,tolerance:.055,maxReachRatio:.96
+      iterations:18,maxStepAngle:.46,tolerance:.055,maxReachRatio:.96,
+      activeJointCount:timing.activeJointCount
     });
     const rootPosition=chain[0].getWorldPosition(new THREE.Vector3());
     const footPosition=locator.getWorldPosition(new THREE.Vector3());
@@ -9678,6 +9679,17 @@ function createAdminBackroomsTestMapCrawler(){
       solver.maxReach,timing.reachRatio
     );
     const homeLocal=spiderEntity.worldToLocal(initialPlant.clone());
+    // Spread the foot homes outward across and along the wall while keeping
+    // their depth unchanged, so the stance looks wider without pushing feet
+    // through the surface.
+    homeLocal.x*=timing.legSpreadX;
+    homeLocal.z*=timing.legSpreadZ;
+    const spreadHome=spiderEntity.localToWorld(homeLocal.clone());
+    const reachablePlant=projectWallFootTargetToReach(
+      new THREE.Vector3(),spreadHome,rootPosition,wallZ,
+      solver.maxReach,timing.reachRatio
+    );
+    homeLocal.copy(spiderEntity.worldToLocal(reachablePlant.clone()));
     const frontness=spiderEntity.worldToLocal(rootPosition.clone()).z;
 
     legs.push({
@@ -9686,10 +9698,10 @@ function createAdminBackroomsTestMapCrawler(){
       locator,
       frontness,
       homeLocal,
-      plant:initialPlant.clone(),
-      target:initialPlant.clone(),
-      from:initialPlant.clone(),
-      to:initialPlant.clone(),
+      plant:reachablePlant.clone(),
+      target:reachablePlant.clone(),
+      from:reachablePlant.clone(),
+      to:reachablePlant.clone(),
       stepping:false,
       stepElapsed:0,
       result:null
