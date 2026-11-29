@@ -139,5 +139,18 @@ test("normalizesSurfaceTransitionStateForResume", () => {
   });
   assert.equal(normalized?.phase, "wall");
   assert.equal(normalized?.route?.distance, 4);
+  assert.equal(normalized?.surfaceFrame, null, "older snapshots remain compatible");
+  const withFrame = normalizeSpiderSurfaceState({
+    ...spiderSnapshot().surface,
+    surfaceFrame: {
+      normal: { x: 1, y: 0, z: 0 },
+      forward: { x: 0, y: 0, z: -1 },
+    },
+  });
+  assert.deepEqual(withFrame?.surfaceFrame?.normal, { x: 1, y: 0, z: 0 });
+  assert.equal(normalizeSpiderSurfaceState({
+    ...spiderSnapshot().surface,
+    surfaceFrame: { normal: { x: 0, y: 0, z: 0 }, forward: { x: 0, y: 0, z: -1 } },
+  }), null);
   assert.equal(normalizeSpiderSurfaceState({ phase: "unknown", kind: null }), null);
 });

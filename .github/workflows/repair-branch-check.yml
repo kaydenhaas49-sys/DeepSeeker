@@ -4,9 +4,13 @@ on:
   push:
     branches:
       - codex/deepseeker-complete-repair-20261128
+      - final-attempt-one
+      - research/spider-locomotion-20261128
   pull_request:
     branches:
       - codex/deepseeker-complete-repair-20261128
+      - final-attempt-one
+      - research/spider-locomotion-20261128
   workflow_dispatch:
 
 permissions:

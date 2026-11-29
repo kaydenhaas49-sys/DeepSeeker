@@ -98,6 +98,16 @@ export function normalizeSpiderSurfaceState(state) {
   const pounceTarget = vector3(state.pounceTarget);
   if (!wallApproach || !wallNormal || !retreatTarget || !retreatDirection || !pounceStart || !pounceTarget) return null;
 
+  let surfaceFrame = null;
+  if (state.surfaceFrame !== undefined && state.surfaceFrame !== null) {
+    const normal = vector3(state.surfaceFrame.normal);
+    const forward = vector3(state.surfaceFrame.forward);
+    if (!normal || !forward ||
+        Math.hypot(normal.x, normal.y, normal.z) < 1e-5 ||
+        Math.hypot(forward.x, forward.y, forward.z) < 1e-5) return null;
+    surfaceFrame = Object.freeze({ normal, forward });
+  }
+
   let route = null;
   if (state.route !== null) {
     const approach = vector3(state.route?.approach);
@@ -128,6 +138,7 @@ export function normalizeSpiderSurfaceState(state) {
     pounceStart,
     pounceTarget,
     fadeStartScale: state.fadeStartScale,
+    surfaceFrame,
   });
 }
 

@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { normalizeSpiderSurfaceState } from "./spiderSnapshot.js";
+import { buildSurfaceFrame } from "./spiderSurfaceMath.js";
 
 export class SpiderSurfaceController {
   constructor({entity,getWallMeshes,isBlocked,moveOnPlane,getPlayerPosition,canPlayerSee,setAnimation,groundY=0.08,bodyRadius=1.85}){
@@ -14,6 +15,9 @@ export class SpiderSurfaceController {
     this.down=new THREE.Vector3(0,-1,0);this.forward=new THREE.Vector3();
     this.normalMatrix=new THREE.Matrix3();this.wallQuaternion=new THREE.Quaternion();
     this.ceilingQuaternion=new THREE.Quaternion();this.floorQuaternion=new THREE.Quaternion();
+    this.frameRight=new THREE.Vector3();this.frameUp=new THREE.Vector3();this.frameForward=new THREE.Vector3();
+    this.frameNormal=new THREE.Vector3(0,1,0);this.frameTransportForward=new THREE.Vector3(0,0,-1);
+    this.frameMatrix=new THREE.Matrix4();this.surfaceFrameInitialized=false;
     this.pounceStart=new THREE.Vector3();this.pounceTarget=new THREE.Vector3();
     this.retreatTarget=new THREE.Vector3();this.retreatDirection=new THREE.Vector3();
     this.phase="idle";this.kind=null;this.elapsed=0;this.cornerDuration=1.15;
@@ -36,6 +40,8 @@ export class SpiderSurfaceController {
     this.phase="idle";this.kind=null;this.elapsed=0;this.route=null;
     this.pounceStartedPending=false;this.pounceLandedPending=false;this.completedPending=false;
     this.entity.scale.setScalar(1);
+    this.frameNormal.set(0,1,0);this.frameTransportForward.set(0,0,-1);
+    this.surfaceFrameInitialized=false;
   }
 
   exportState(){
@@ -65,6 +71,10 @@ export class SpiderSurfaceController {
       pounceStart:vector(this.pounceStart),
       pounceTarget:vector(this.pounceTarget),
       fadeStartScale:Number.isFinite(this.fadeStartScale)?this.fadeStartScale:1,
+      surfaceFrame:{
+        normal:vector(this.frameNormal),
+        forward:vector(this.frameTransportForward),
+      },
     };
   }
 
@@ -91,6 +101,14 @@ export class SpiderSurfaceController {
     this.pounceStart.set(normalized.pounceStart.x,normalized.pounceStart.y,normalized.pounceStart.z);
     this.pounceTarget.set(normalized.pounceTarget.x,normalized.pounceTarget.y,normalized.pounceTarget.z);
     this.fadeStartScale=normalized.fadeStartScale;
+    if(normalized.surfaceFrame){
+      this.frameNormal.set(normalized.surfaceFrame.normal.x,normalized.surfaceFrame.normal.y,normalized.surfaceFrame.normal.z).normalize();
+      this.frameTransportForward.set(normalized.surfaceFrame.forward.x,normalized.surfaceFrame.forward.y,normalized.surfaceFrame.forward.z).normalize();
+      this.surfaceFrameInitialized=true;
+    }else{
+      this.frameNormal.set(0,1,0);this.frameTransportForward.set(0,0,-1);
+      this.surfaceFrameInitialized=false;
+    }
     this.pounceStartedPending=false;
     this.pounceLandedPending=false;
     this.completedPending=false;
@@ -99,13 +117,22 @@ export class SpiderSurfaceController {
   }
 
   _orientation(normal,forward,output=new THREE.Quaternion()){
-    const n=normal.clone().normalize();
-    const f=forward.clone().addScaledVector(n,-forward.dot(n));
-    if(f.lengthSq()<1e-5){f.set(0,0,-1);f.addScaledVector(n,-f.dot(n));}
-    f.normalize();
-    const right=new THREE.Vector3().crossVectors(n,f).normalize();
-    f.crossVectors(right,n).normalize();
-    return output.setFromRotationMatrix(new THREE.Matrix4().makeBasis(right,n,f));
+    const frame=buildSurfaceFrame(
+      normal,
+      forward,
+      this.surfaceFrameInitialized?this.frameTransportForward:null,
+      this.surfaceFrameInitialized?this.frameNormal:null,
+    );
+    if(!frame)return output.identity();
+    this.frameRight.set(frame.right.x,frame.right.y,frame.right.z);
+    this.frameUp.set(frame.up.x,frame.up.y,frame.up.z);
+    this.frameForward.set(frame.forward.x,frame.forward.y,frame.forward.z);
+    this.frameNormal.copy(this.frameUp);
+    this.frameTransportForward.copy(this.frameForward);
+    this.surfaceFrameInitialized=true;
+    return output.setFromRotationMatrix(
+      this.frameMatrix.makeBasis(this.frameRight,this.frameUp,this.frameForward)
+    );
   }
 
   _applyOrientation(normal,forward,dt,snap=false){
