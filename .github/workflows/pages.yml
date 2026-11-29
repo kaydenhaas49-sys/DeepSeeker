@@ -47,6 +47,8 @@ jobs:
           printf '{"type":"module"}\n' > package.json
           ln -s "${GITHUB_WORKSPACE}/threejs-procedural-spider-main/node_modules" "${GITHUB_WORKSPACE}/node_modules"
           node --test ./tests/spiderLegIK.test.mjs
+          rm -rf ./threejs-procedural-spider-main/node_modules ./node_modules
+          rm -f ./package.json
 
       - name: Setup Pages
         uses: actions/configure-pages@v6
