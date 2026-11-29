@@ -17,9 +17,9 @@ import { NavigationSystem } from "./navigation.js?v=20261030-finish-pass7";
 import { ComputerSystem } from "./computer.js?v=20261030-finish-pass7";
 import { SecurityCameraSystem } from "./securityCameras.js?v=20261030-finish-pass7";
 import { createFunnyDuckEntity, getArachnophobiaMode, setArachnophobiaMode, preloadBiscuitTexture } from "./entityMode.js?v=20261030-finish-pass7";
-import { SpiderHunter, shouldStartSpiderSurfaceAmbush } from "./spiderHunter.js?v=20261030-finish-pass7";
+import { SpiderHunter, shouldStartSpiderSurfaceAmbush } from "./spiderHunter.js?v=20261129-real-backrooms-ground-chase";
 import { SpiderSurfaceController } from "./spiderSurface.js?v=20261102-hand-beam-qte-fix";
-import { SpiderLegIK, SpiderGroundGait, SPIDER_WALL_REACH_LEG_LAYOUT, SPIDER_WALL_CRAWL_TIMING, getWallCrawlPathPose, projectWallFootTargetToReach, sortWallReachLegsFrontToBack, applyProceduralFootSwingTarget } from "./spiderLegIK.js";
+import { SpiderLegIK, SpiderGroundGait, SPIDER_WALL_REACH_LEG_LAYOUT, SPIDER_WALL_CRAWL_TIMING, getWallCrawlPathPose, projectWallFootTargetToReach, sortWallReachLegsFrontToBack, applyProceduralFootSwingTarget } from "./spiderLegIK.js?v=20261129-real-backrooms-ground-gait";
 import { selectSpiderTarget } from "./multiplayerPolicy.js";
 import {
   SpiderCatchGate,
