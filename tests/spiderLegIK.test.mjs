@@ -88,7 +88,7 @@ test("wallCrawlTuningIsFasterLowerAndWider",()=>{
   assert.ok(SPIDER_WALL_CRAWL_TIMING.stride>.82);
   assert.ok(SPIDER_WALL_CRAWL_TIMING.stepDuration<.42);
   assert.ok(SPIDER_WALL_CRAWL_TIMING.bodyCenterHeight<6.65);
-  assert.ok(SPIDER_WALL_CRAWL_TIMING.bodyClearance<1.35);
+  assert.ok(SPIDER_WALL_CRAWL_TIMING.bodyClearance<.6,"the body should stay close to the wall");
   assert.ok(SPIDER_WALL_CRAWL_TIMING.legSpreadX>1);
   assert.ok(SPIDER_WALL_CRAWL_TIMING.legSpreadZ>1);
   assert.ok(SPIDER_WALL_CRAWL_TIMING.activeJointCount<4);
