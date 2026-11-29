@@ -377,7 +377,7 @@ export class SpiderGroundGait {
     // floor height during the first frames of a surface transition.
     const loweredGroundY=this.groundY-this.bodyDrop;
     if(!preserveEntityPosition&&
-       Math.abs(this.entity.position.y-loweredGroundY)<=this.bodyDrop+.06){
+       Math.abs(this.entity.position.y-loweredGroundY)<=this.bodyDrop+.06+1e-6){
       this.entity.position.y=this.groundY;
       this.entity.updateMatrixWorld(true);
     }
