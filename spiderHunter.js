@@ -1,5 +1,8 @@
 import * as THREE from "three";
 import { SignalStalkerRig } from "./signalStalker.js?v=20261030-finish-pass1";
+import { normalizeSpiderHunterState } from "./spiderSnapshot.js";
+
+const HUNTER_MODES_FOR_SNAPSHOT = new Set(["hidden", "roam", "investigate", "hunt", "enrage"]);
 
 /**
  * SpiderHunter
@@ -354,6 +357,74 @@ export class SpiderHunter {
     if(waypoint) this.faceToward({x:waypoint[0],z:waypoint[1]},9);
     else this.faceToward(this.lastKnownTarget,7);
     this.animateLegs(dt,Math.max(this.speed,.15));
+  }
+
+  exportState() {
+    const point2 = point => ({
+      x: Number.isFinite(point?.x) ? point.x : 0,
+      z: Number.isFinite(point?.z) ? point.z : 0,
+    });
+    const point3 = point => ({
+      x: Number.isFinite(point?.x) ? point.x : 0,
+      y: Number.isFinite(point?.y) ? point.y : 0,
+      z: Number.isFinite(point?.z) ? point.z : 0,
+    });
+    const finiteTime = value => Number.isFinite(value) ? value : null;
+    return {
+      mode: HUNTER_MODES_FOR_SNAPSHOT.has(this.mode) ? this.mode : "hidden",
+      position: point3(this.position),
+      facing: Number.isFinite(this.facing) ? this.facing : 0,
+      speed: Number.isFinite(this.speed) ? Math.max(0, Math.min(100, this.speed)) : 0,
+      path: this.path.slice(0,64).map(point => [point[0],point[1]]),
+      pathIndex: Math.max(0,Math.min(Math.min(this.path.length,64),this.pathIndex|0)),
+      replanTimer: Number.isFinite(this.replanTimer) ? Math.max(0,Math.min(60,this.replanTimer)) : 0,
+      lastSeenTime: finiteTime(this.lastSeenTime),
+      lastHeardTime: finiteTime(this.lastHeardTime),
+      lastKnownTarget: point2(this.lastKnownTarget),
+      lastPathTarget: point2(this.lastPathTarget),
+      hasPathTarget: Boolean(this.hasPathTarget),
+      hasRoamTarget: Boolean(this.hasRoamTarget),
+      hasInvestigateTarget: Boolean(this.hasInvestigateTarget),
+      roamTarget: point2(this.roamTarget),
+      investigateTarget: point2(this.investigateTarget),
+      roamPauseTimer: Number.isFinite(this.roamPauseTimer) ? Math.max(0,Math.min(60,this.roamPauseTimer)) : 0,
+      investigateSearchTimer: Number.isFinite(this.investigateSearchTimer) ? Math.max(0,Math.min(60,this.investigateSearchTimer)) : 0,
+      investigateAtLastKnown: Boolean(this.investigateAtLastKnown),
+    };
+  }
+
+  restoreState(state) {
+    const normalized = normalizeSpiderHunterState(state);
+    if (!normalized) return false;
+    this.position.set(normalized.position.x,normalized.position.y,normalized.position.z);
+    this.group.rotation.set(0,normalized.facing,0);
+    this.facing=normalized.facing;
+    this.speed=normalized.speed;
+    this.path.splice(0,this.path.length,...normalized.path.map(point=>[point[0],point[1]]));
+    this.pathIndex=normalized.pathIndex;
+    this.replanTimer=normalized.replanTimer;
+    this.lastSeenTime=normalized.lastSeenTime??-Infinity;
+    this.lastHeardTime=normalized.lastHeardTime??-Infinity;
+    this.lastKnownTarget.set(normalized.lastKnownTarget.x,0,normalized.lastKnownTarget.z);
+    this.lastPathTarget.set(normalized.lastPathTarget.x,0,normalized.lastPathTarget.z);
+    this.hasPathTarget=normalized.hasPathTarget;
+    this.hasRoamTarget=normalized.hasRoamTarget;
+    this.hasInvestigateTarget=normalized.hasInvestigateTarget;
+    this.roamTarget.set(normalized.roamTarget.x,0,normalized.roamTarget.z);
+    this.investigateTarget.set(normalized.investigateTarget.x,0,normalized.investigateTarget.z);
+    this.roamPauseTimer=normalized.roamPauseTimer;
+    this.investigateSearchTimer=normalized.investigateSearchTimer;
+    this.investigateAtLastKnown=normalized.investigateAtLastKnown;
+    this.targetVisible=false;
+    this.sightRefreshTimer=0;
+    this.tutorialStatic=false;
+    this.chaseStarted=normalized.mode==="hunt"||normalized.mode==="enrage";
+    this.mode=normalized.mode;
+    this.visualRig.setFrozen(this.mode==="hidden");
+    this.visualRig.root.visible=this.mode!=="hidden";
+    this.group.visible=this.mode!=="hidden";
+    this.onStateChange(this.mode);
+    return true;
   }
 
   chooseRoamTarget(){

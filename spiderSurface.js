@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { normalizeSpiderSurfaceState } from "./spiderSnapshot.js";
 
 export class SpiderSurfaceController {
   constructor({entity,getWallMeshes,isBlocked,moveOnPlane,getPlayerPosition,canPlayerSee,setAnimation,groundY=0.08,bodyRadius=1.85}){
@@ -35,6 +36,66 @@ export class SpiderSurfaceController {
     this.phase="idle";this.kind=null;this.elapsed=0;this.route=null;
     this.pounceStartedPending=false;this.pounceLandedPending=false;this.completedPending=false;
     this.entity.scale.setScalar(1);
+  }
+
+  exportState(){
+    const vector=point=>({
+      x:Number.isFinite(point?.x)?point.x:0,
+      y:Number.isFinite(point?.y)?point.y:0,
+      z:Number.isFinite(point?.z)?point.z:0,
+    });
+    return {
+      phase:this.phase,
+      kind:this.kind,
+      elapsed:Number.isFinite(this.elapsed)?Math.max(0,Math.min(60,this.elapsed)):0,
+      ceilingY:Number.isFinite(this.ceilingY)?this.ceilingY:9,
+      cornerDuration:this.cornerDuration,
+      pounceDuration:this.pounceDuration,
+      fadeDuration:this.fadeDuration,
+      route:this.route?{
+        approach:vector(this.route.approach),
+        normal:vector(this.route.normal),
+        ceilingY:Number.isFinite(this.route.ceilingY)?this.route.ceilingY:this.ceilingY,
+        distance:Number.isFinite(this.route.distance)?this.route.distance:0,
+      }:null,
+      wallApproach:vector(this.wallApproach),
+      wallNormal:vector(this.wallNormal),
+      retreatTarget:vector(this.retreatTarget),
+      retreatDirection:vector(this.retreatDirection),
+      pounceStart:vector(this.pounceStart),
+      pounceTarget:vector(this.pounceTarget),
+      fadeStartScale:Number.isFinite(this.fadeStartScale)?this.fadeStartScale:1,
+    };
+  }
+
+  restoreState(state){
+    const normalized=normalizeSpiderSurfaceState(state);
+    if(!normalized)return false;
+    this.phase=normalized.phase;
+    this.kind=normalized.kind;
+    this.elapsed=normalized.elapsed;
+    this.ceilingY=normalized.ceilingY;
+    this.cornerDuration=normalized.cornerDuration;
+    this.pounceDuration=normalized.pounceDuration;
+    this.fadeDuration=normalized.fadeDuration;
+    this.route=normalized.route?{
+      approach:new THREE.Vector3(normalized.route.approach.x,normalized.route.approach.y,normalized.route.approach.z),
+      normal:new THREE.Vector3(normalized.route.normal.x,normalized.route.normal.y,normalized.route.normal.z),
+      ceilingY:normalized.route.ceilingY,
+      distance:normalized.route.distance,
+    }:null;
+    this.wallApproach.set(normalized.wallApproach.x,normalized.wallApproach.y,normalized.wallApproach.z);
+    this.wallNormal.set(normalized.wallNormal.x,normalized.wallNormal.y,normalized.wallNormal.z);
+    this.retreatTarget.set(normalized.retreatTarget.x,normalized.retreatTarget.y,normalized.retreatTarget.z);
+    this.retreatDirection.set(normalized.retreatDirection.x,normalized.retreatDirection.y,normalized.retreatDirection.z);
+    this.pounceStart.set(normalized.pounceStart.x,normalized.pounceStart.y,normalized.pounceStart.z);
+    this.pounceTarget.set(normalized.pounceTarget.x,normalized.pounceTarget.y,normalized.pounceTarget.z);
+    this.fadeStartScale=normalized.fadeStartScale;
+    this.pounceStartedPending=false;
+    this.pounceLandedPending=false;
+    this.completedPending=false;
+    if(this.active)this.setAnimation(this.phase==="pounce"?"jump":"walk");
+    return true;
   }
 
   _orientation(normal,forward,output=new THREE.Quaternion()){

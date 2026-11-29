@@ -87,3 +87,20 @@ test("filtersStaleOrInvalidPlayerSnapshots", () => {
   assert.equal(Object.isFrozen(snapshots[0]), true);
   assert.notEqual(snapshots[0].id, undefined);
 });
+
+test("choosesOnlyFreshEligibleBackroomsRespawnTeammates",()=>{
+  const chooseTeammate=requirePolicy("getClosestEligibleTeammatePosition");
+  const snapshots=requirePolicy("getFreshPlayerSnapshots")([
+    {id:"host",level:"backrooms",x:0,z:0,validPosition:true,active:true,receivedAtMs:9900},
+    {id:"caught",level:"backrooms",x:1,z:0,validPosition:true,active:true,caught:true,receivedAtMs:9900},
+    {id:"other-level",level:"house",x:2,z:0,validPosition:true,active:true,receivedAtMs:9900},
+    {id:"bad",level:"backrooms",x:NaN,z:0,validPosition:true,active:true,receivedAtMs:9900},
+    {id:"stale",level:"backrooms",x:1,z:1,validPosition:true,active:true,receivedAtMs:1000},
+    {id:"guest",level:"backrooms",x:7,z:-3,validPosition:true,active:true,receivedAtMs:9900},
+  ],10000);
+  const selected=chooseTeammate(snapshots,"host",0,0);
+  assert.deepEqual(selected,{x:7,z:-3});
+  assert.equal(chooseTeammate([
+    {id:"host",level:"backrooms",x:0,z:0,validPosition:true,active:true},
+  ],"host",0,0),null);
+});

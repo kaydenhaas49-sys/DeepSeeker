@@ -59,6 +59,25 @@ export function getFreshPlayerSnapshots(records, nowMs, maxAgeMs = 3500) {
   return Object.freeze(snapshots);
 }
 
+export function getClosestEligibleTeammatePosition(snapshots, localId, x, z) {
+  const local=normalizeId(localId);
+  if(!Number.isFinite(x)||!Number.isFinite(z))return null;
+  let closest=null;
+  let closestDistance=Infinity;
+  for(const player of snapshots||[]){
+    if(!player||normalizeId(player.id)===local||player.active!==true||player.caught===true||
+       player.validPosition!==true||normalizeGameLevel(player.level)!=="backrooms"||
+       !Number.isFinite(player.x)||!Number.isFinite(player.z))continue;
+    const dx=player.x-x,dz=player.z-z;
+    const distance=dx*dx+dz*dz;
+    if(distance<closestDistance){
+      closestDistance=distance;
+      closest=Object.freeze({x:player.x,z:player.z});
+    }
+  }
+  return closest;
+}
+
 export function selectConnectedAuthority(joinOrder, connectedIds) {
   const connected = new Set(
     Array.from(connectedIds || [])

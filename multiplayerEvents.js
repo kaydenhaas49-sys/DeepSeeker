@@ -59,6 +59,74 @@ export function clampNoisePosition(noise, playerSnapshot, maxDistance = 6) {
   });
 }
 
+function normalizePoseVector(pose, { yMin = -10, yMax = 20 } = {}) {
+  if (!pose || typeof pose !== "object") return null;
+  const { x, y, z } = pose;
+  if (!finiteNumber(x) || !finiteNumber(y) || !finiteNumber(z)) return null;
+  if (Math.abs(x) > 10000 || Math.abs(z) > 10000 || y < yMin || y > yMax) return null;
+  return Object.freeze({ x, y, z });
+}
+
+export function normalizeSpiderCatchEvent(payload, { senderId, authorityId, eligibleTargetIds } = {}) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null;
+  const sender = normalizeSenderId(senderId);
+  const authority = normalizeSenderId(authorityId);
+  const encounterId = typeof payload.encounterId === "string" ? payload.encounterId.trim() : "";
+  const targetId = normalizeSenderId(payload.targetId);
+  if (!sender || !authority || sender !== authority || payload.schemaVersion !== 1) return null;
+  if (!encounterId || encounterId.length > 96 || /[\u0000-\u001f]/.test(encounterId) || !targetId) return null;
+  const eligible = new Set(Array.from(eligibleTargetIds || []).map(normalizeSenderId).filter(Boolean));
+  if (!eligible.has(targetId)) return null;
+
+  const playerPose = payload.startPose?.player;
+  const spiderPose = payload.startPose?.spider;
+  const playerPosition = normalizePoseVector(playerPose);
+  const spiderPosition = normalizePoseVector(spiderPose);
+  if (!playerPosition || !spiderPosition) return null;
+  if (!finiteNumber(playerPose.yaw) || Math.abs(playerPose.yaw) > 100) return null;
+  if (!finiteNumber(playerPose.pitch) || Math.abs(playerPose.pitch) > 2) return null;
+  if (typeof playerPose.crouched !== "boolean" || typeof playerPose.flashlight !== "boolean") return null;
+  if (!finiteNumber(spiderPose.yaw) || Math.abs(spiderPose.yaw) > 100) return null;
+
+  return Object.freeze({
+    schemaVersion: 1,
+    encounterId,
+    targetId,
+    startPose: Object.freeze({
+      player: Object.freeze({
+        ...playerPosition,
+        yaw: playerPose.yaw,
+        pitch: playerPose.pitch,
+        crouched: playerPose.crouched,
+        flashlight: playerPose.flashlight,
+      }),
+      spider: Object.freeze({ ...spiderPosition, yaw: spiderPose.yaw }),
+    }),
+  });
+}
+
+export class SpiderCatchGate {
+  constructor(maxRemembered = 64) {
+    this.maxRemembered = Number.isInteger(maxRemembered) ? Math.max(1, maxRemembered) : 64;
+    this.encounters = new Set();
+  }
+
+  accept(event) {
+    const encounterId = typeof event?.encounterId === "string" ? event.encounterId.trim() : "";
+    const targetId = normalizeSenderId(event?.targetId);
+    if (!encounterId || !targetId || this.encounters.has(encounterId)) return false;
+    this.encounters.add(encounterId);
+    while (this.encounters.size > this.maxRemembered) {
+      this.encounters.delete(this.encounters.values().next().value);
+    }
+    return true;
+  }
+
+  clear() {
+    this.encounters.clear();
+  }
+}
+
 export class RemoteEventGate {
   constructor({ minIntervalMs = 80, maxEventsPerWindow = 12, windowMs = 1000 } = {}) {
     this.minIntervalMs = finiteNumber(minIntervalMs) ? Math.max(0, minIntervalMs) : 80;

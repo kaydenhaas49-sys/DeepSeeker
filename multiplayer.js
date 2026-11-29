@@ -1,12 +1,14 @@
 import * as THREE from "three";
 import {
   getFreshPlayerSnapshots,
+  getClosestEligibleTeammatePosition,
   isLocalWorldAuthority,
   normalizeGameLevel,
   normalizeRemoteGameLevel,
   selectConnectedAuthority,
   serializeGameLevel,
 } from "./multiplayerPolicy.js";
+import { getRemoteFlashlightUpdatePlan } from "./remoteFlashlight.js";
 import { RemoteEventGate } from "./multiplayerEvents.js";
 import {
   createHazmatCharacter,
@@ -702,24 +704,12 @@ export class Multiplayer {
   }
 
   getClosestBackroomsPlayerPosition(x,z){
-    let closest=null;
-    let closestDistance=Infinity;
-
-    for(const remote of this.players.values()){
-      const state=remote.current || remote.target;
-      if(!state || state.level!=="backrooms") continue;
-
-      const dx=state.x-x;
-      const dz=state.z-z;
-      const distance=dx*dx+dz*dz;
-
-      if(distance<closestDistance){
-        closestDistance=distance;
-        closest={x:state.x,z:state.z};
-      }
-    }
-
-    return closest;
+    return getClosestEligibleTeammatePosition(
+      this.getPlayerSnapshots(),
+      this.playerId||"local-solo",
+      x,
+      z
+    );
   }
 
   startGameRoom() {
@@ -893,28 +883,32 @@ export class Multiplayer {
         }
       }
 
-      if(remote.remoteLight && (!MP_LOW_END || nearby)){
-        // Keep the beam functional even if a rig lacks the expected hand bone.
-        if(remote.flashlight){
-          remote.flashlight.getWorldPosition(remote.remoteLight.origin);
-        }else{
-          remote.remoteLight.origin.set(
-            remote.current.x-Math.sin(remote.current.yaw)*.20,
-            1.28,
-            remote.current.z-Math.cos(remote.current.yaw)*.20
-          );
+      if(remote.remoteLight){
+        const lightPlan=getRemoteFlashlightUpdatePlan({
+          stateRenderable,flashlightOn:remote.current.flashlight,nearby,lowEnd:MP_LOW_END,
+        });
+        if(lightPlan.refreshPosition){
+          // Keep the beam functional even if a rig lacks the expected hand bone.
+          if(remote.flashlight){
+            remote.flashlight.getWorldPosition(remote.remoteLight.origin);
+          }else{
+            remote.remoteLight.origin.set(
+              remote.current.x-Math.sin(remote.current.yaw)*.20,
+              1.28,
+              remote.current.z-Math.cos(remote.current.yaw)*.20
+            );
+          }
         }
-        const beamEnabled=remote.current.flashlight && stateRenderable;
         updateRemoteFlashlight(
           remote.remoteLight,
           remote.remoteLight.origin,
           remote.current.yaw,
           remote.current.pitch,
-          beamEnabled
+          lightPlan.enabled
         );
-        if(remote.flashlightLens?.material){
-          remote.flashlightLens.material.emissiveIntensity=beamEnabled?2.4:.08;
-          remote.flashlightLens.material.color.set(beamEnabled?0xf4e8be:0x514f40);
+        if(lightPlan.refreshPosition&&remote.flashlightLens?.material){
+          remote.flashlightLens.material.emissiveIntensity=lightPlan.enabled?2.4:.08;
+          remote.flashlightLens.material.color.set(lightPlan.enabled?0xf4e8be:0x514f40);
         }
         if(remote.remoteLight.light.visible){
           remote.remoteLight.light.intensity=27*flashlightFlicker(this.elapsedTime);

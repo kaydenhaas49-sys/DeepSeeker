@@ -80,3 +80,42 @@ test("clampsNoisePositionToLatestPlayerSnapshot", () => {
     validPosition: true,
   }, 6), null);
 });
+
+test("acceptsCatchOnlyForCurrentAuthorityAndEligibleTarget", () => {
+  const normalizeSpiderCatchEvent = requireEventHelper("normalizeSpiderCatchEvent");
+  const payload = {
+    schemaVersion: 1,
+    encounterId: "host:catch:12",
+    targetId: "guest",
+    startPose: {
+      player: { x: 14, y: 1.6, z: -3, yaw: 0.4, pitch: -0.1, crouched: false, flashlight: true },
+      spider: { x: 13, y: 0.08, z: -3, yaw: 1.2 },
+    },
+  };
+  const normalized = normalizeSpiderCatchEvent(payload, {
+    senderId: "host",
+    authorityId: "host",
+    eligibleTargetIds: ["guest"],
+  });
+  assert.equal(normalized?.targetId, "guest");
+  assert.equal(normalizeSpiderCatchEvent(payload, {
+    senderId: "guest",
+    authorityId: "host",
+    eligibleTargetIds: ["guest"],
+  }), null);
+  assert.equal(normalizeSpiderCatchEvent(payload, {
+    senderId: "host",
+    authorityId: "host",
+    eligibleTargetIds: [],
+  }), null);
+});
+
+test("rejectsDuplicateCatchEvent", () => {
+  const SpiderCatchGate = events?.SpiderCatchGate;
+  assert.equal(typeof SpiderCatchGate, "function", "SpiderCatchGate must be exported");
+  const gate = new SpiderCatchGate();
+  const event = { encounterId: "host:catch:12", targetId: "guest" };
+  assert.equal(gate.accept(event), true);
+  assert.equal(gate.accept(event), false);
+  assert.equal(gate.accept({ ...event, targetId: "other" }), false);
+});

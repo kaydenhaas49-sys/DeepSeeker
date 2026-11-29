@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { disposeRemoteFlashlightObjects } from "./remoteFlashlight.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
@@ -1257,7 +1258,8 @@ export function createRemoteFlashlight(scene){
     light,
     target,
     origin:new THREE.Vector3(),
-    direction:new THREE.Vector3()
+    direction:new THREE.Vector3(),
+    disposed:false,
   };
 }
 
@@ -1274,9 +1276,7 @@ export function updateRemoteFlashlight(remoteLight, origin, yaw, pitch, enabled)
 }
 
 export function disposeRemoteFlashlight(scene, remoteLight){
-  if(!remoteLight) return;
-  scene.remove(remoteLight.light);
-  scene.remove(remoteLight.target);
+  return disposeRemoteFlashlightObjects(scene,remoteLight);
 }
 
 export function flashlightFlicker(time){

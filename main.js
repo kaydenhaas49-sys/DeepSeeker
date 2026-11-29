@@ -20,7 +20,13 @@ import { createFunnyDuckEntity, getArachnophobiaMode, setArachnophobiaMode, prel
 import { SpiderHunter } from "./spiderHunter.js?v=20261030-finish-pass7";
 import { SpiderSurfaceController } from "./spiderSurface.js?v=20261102-hand-beam-qte-fix";
 import { selectSpiderTarget } from "./multiplayerPolicy.js";
-import { clampNoisePosition, normalizePlayerNoiseEvent } from "./multiplayerEvents.js";
+import {
+  SpiderCatchGate,
+  clampNoisePosition,
+  normalizePlayerNoiseEvent,
+  normalizeSpiderCatchEvent,
+} from "./multiplayerEvents.js";
+import { normalizeSpiderSnapshot } from "./spiderSnapshot.js";
 import { StoryMissionWorld } from "./storyMission.js?v=20261125-beta-exit-wall-fix";
 
 let arachnophobiaMode=getArachnophobiaMode();
@@ -2001,6 +2007,8 @@ async function enterPoolroomsLevel({broadcast=true}={}){
   spiderAfterDodge=false;
   spiderJumpscareTimer=0;
   spiderCaughtFreezeTimer=0;
+  spiderRemoteCatchState=null;
+  localSpiderCatchState=null;
   spiderBehaviorState="idle";
   spiderBehaviorTime=0;
   normalSpiderHunter.hide();
@@ -3687,6 +3695,19 @@ const multiplayer=new Multiplayer({
       });
       return;
     }
+    if(event?.type==="spider_catch"){
+      const eligible=multiplayer.getPlayerSnapshots().filter(candidate=>candidate.level==="backrooms");
+      const catchEvent=normalizeSpiderCatchEvent(event.payload,{
+        senderId:event.playerId,
+        authorityId:multiplayer.getWorldAuthorityId(),
+        eligibleTargetIds:eligible.map(candidate=>candidate.id),
+      });
+      if(!catchEvent||!spiderCatchEventGate.accept(catchEvent))return;
+      if(String(catchEvent.targetId)===String(multiplayer.playerId)){
+        beginRemoteGuestSpiderCatch(catchEvent);
+      }
+      return;
+    }
     if(event?.type==="maintenance_puzzle_select"){
       if(event.playerId!==multiplayer.getWorldAuthorityId())return;
       const payload=event.payload||{};
@@ -3764,25 +3785,15 @@ const multiplayer=new Multiplayer({
     }
     if(event?.type==="spider_snapshot"){
       if(event.playerId!==multiplayer.getWorldAuthorityId()) return;
-      const payload=event.payload||{};
-      const finite=(value,fallback=0)=>Number.isFinite(Number(value))?Number(value):fallback;
-      remoteSpiderSnapshot={
-        active:Boolean(payload.active),
-        x:finite(payload.x),
-        y:finite(payload.y,.08),
-        z:finite(payload.z),
-        rotationX:finite(payload.rotationX),
-        rotationY:finite(payload.rotationY),
-        scale:THREE.MathUtils.clamp(finite(payload.scale,1),.1,3),
-        behavior:String(payload.behavior||"idle").slice(0,24),
-        animation:String(payload.animation||"idle").slice(0,24),
-        animationSequence:Math.max(0,Math.floor(finite(payload.animationSequence))),
-        animationTime:Math.max(0,finite(payload.animationTime)),
-        caught:Boolean(payload.caught),
-        caughtElapsed:Math.max(0,finite(payload.caughtElapsed)),
-        jumpscareTimer:THREE.MathUtils.clamp(finite(payload.jumpscareTimer),0,2)
-      };
+      const snapshot=normalizeSpiderSnapshot(event.payload);
+      if(!snapshot)return;
+      remoteSpiderSnapshot=Object.freeze({...snapshot,authorityId:String(event.playerId)});
       remoteSpiderSnapshotReceivedAt=performance.now();
+      if(
+        snapshot.remoteCatch&&
+        String(snapshot.remoteCatch.targetId)===String(multiplayer.playerId)&&
+        !localSpiderCatchState
+      )beginRemoteGuestSpiderCatch(snapshot.remoteCatch);
       return;
     }
     if(event?.type==="computer_opened"){
@@ -5648,6 +5659,10 @@ let spiderCaughtPlayerPosition=new THREE.Vector3();
 let spiderCaughtSpiderPosition=new THREE.Vector3();
 let spiderCaughtCameraStartY=0;
 let spiderCaughtRetreatDirection=new THREE.Vector3();
+let spiderRemoteCatchState=null;
+let localSpiderCatchState=null;
+let spiderCatchEventGate=new SpiderCatchGate();
+let spiderEncounterSequence=0;
 let spiderJumpscareStartY=0;
 let spiderJumpscareDirection=new THREE.Vector3();
 let spiderJumpscareScale=1;
@@ -6949,6 +6964,7 @@ function startBackroomsStalker(){
   spiderStuckTime=0;
   spiderJumpscareTimer=0;
   spiderCaughtFreezeTimer=0;
+  spiderRemoteCatchState=null;
   spiderVisibleToPlayer=false;
   spiderEntity.scale.setScalar(1);
   spiderEntity.position.y=SPIDER_GROUND_OFFSET;
@@ -7603,14 +7619,195 @@ function startSpiderCatchFreeze(){
   pulse=1;
   eventText.textContent=arachnophobiaMode ? "CAUGHT. QUACK." : "IT GOT YOU.";
   eventText.style.opacity="1";
+  multiplayer.sendState(true);
 }
 
-function resetPlayerAfterSpiderCatch(){
-  spiderSurfaceController.reset();
+function beginRemoteGuestSpiderCatch(catchEvent){
+  if(localSpiderCatchState||!catchEvent)return false;
+  const playerStart=catchEvent.startPose?.player||catchEvent.playerStart;
+  const spiderStart=catchEvent.startPose?.spider||catchEvent.spiderStart;
+  if(!playerStart||!spiderStart)return false;
+  const startYaw=Number.isFinite(playerStart.yaw)?playerStart.yaw:player.yaw;
+  const startPitch=Number.isFinite(playerStart.pitch)?playerStart.pitch:player.pitch;
+  const elapsed=THREE.MathUtils.clamp(Number(catchEvent.elapsed)||0,0,SPIDER_CAUGHT_FREEZE_TIME);
+  localSpiderCatchState={
+    encounterId:String(catchEvent.encounterId||"remote-catch"),
+    targetId:String(catchEvent.targetId||multiplayer.playerId||""),
+    playerStart:new THREE.Vector3(playerStart.x,playerStart.y,playerStart.z),
+    spiderStart:new THREE.Vector3(spiderStart.x,spiderStart.y,spiderStart.z),
+    elapsed,
+  };
+  spiderCaughtFlashlightWasOn=typeof playerStart.flashlight==="boolean"?playerStart.flashlight:flashlightOn;
+  spiderCaughtPreviousTool=equippedTool;
+  spiderCaughtFlashlightOverride=true;
+  flashlightOn=true;
+  equippedTool="flashlight";
+  radioViewmodel.visible=false;
+  player.proceduralArmFlashlight.visible=true;
+  setFirstPersonArmsVisible(true);
+  player.setFlashlightVisual(true);
+  spiderCaughtElapsed=elapsed;
+  spiderCaughtFreezeTimer=Math.max(0,SPIDER_CAUGHT_FREEZE_TIME-elapsed);
+  spiderCaughtStartYaw=startYaw;
+  spiderCaughtStartPitch=startPitch;
+  spiderCaughtFlashlightStartPosition=player.proceduralArmFlashlight.position.clone();
+  spiderCaughtFlashlightStartRotation=player.proceduralArmFlashlight.rotation.clone();
+  spiderCaughtCameraStartY=player.camera.position.y;
+  spiderCaughtRetreatDirection.set(
+    playerStart.x-spiderStart.x,0,playerStart.z-spiderStart.z
+  );
+  if(spiderCaughtRetreatDirection.lengthSq()<.0001){
+    spiderCaughtRetreatDirection.set(-Math.sin(startYaw),0,-Math.cos(startYaw));
+  }
+  spiderCaughtRetreatDirection.normalize();
+  if(!arachnophobiaMode){
+    if(!spiderCaughtBlackout){
+      spiderCaughtBlackout=document.createElement("div");
+      spiderCaughtBlackout.id="spiderCaughtBlackout";
+      spiderCaughtBlackout.style.cssText=[
+        "position:fixed","inset:0","z-index:99998","pointer-events:none",
+        "background:#000","opacity:0","transition:none"
+      ].join(";");
+      document.body.appendChild(spiderCaughtBlackout);
+    }
+    spiderCaughtBlackout.style.opacity="0";
+  }
+  player.pos.set(playerStart.x,EYE,playerStart.z);
+  player.yaw=startYaw;
+  player.pitch=startPitch;
+  player.spiderCaught=true;
+  player.movementFrozen=true;
+  player.keys.clear();
+  player.vel.set(0,0,0);
+  player.jumpY=0;
+  player.jumpVelocity=0;
+  spiderBehaviorState="caught";
+  spiderBehaviorTime=0;
+  setSpiderAnimation("walk",true);
+  pulse=1;
+  eventText.textContent=arachnophobiaMode ? "CAUGHT. QUACK." : "IT GOT YOU.";
+  eventText.style.opacity="1";
+  multiplayer.sendState(true);
+  return true;
+}
+
+function updateRemoteGuestSpiderCatch(dt){
+  const state=localSpiderCatchState;
+  if(!state)return;
+  state.elapsed=Math.min(SPIDER_CAUGHT_FREEZE_TIME,state.elapsed+Math.max(0,Math.min(.1,dt)));
+  const elapsed=state.elapsed;
+  const diveDistance=THREE.MathUtils.smoothstep(elapsed,0,.78)*3.6;
+  const dragDistance=
+    .48*THREE.MathUtils.smoothstep(elapsed,2.62,2.92)+
+    .82*THREE.MathUtils.smoothstep(elapsed,3.08,3.38)+
+    .76*THREE.MathUtils.smoothstep(elapsed,3.62,3.92)+
+    .72*THREE.MathUtils.smoothstep(elapsed,4.18,4.48);
+  player.pos.copy(state.playerStart).addScaledVector(spiderCaughtRetreatDirection,diveDistance-dragDistance);
+  player.pos.y=EYE;
+  player.vel.set(0,0,0);
+  player.keys.clear();
+  player.jumpY=0;
+  player.jumpVelocity=0;
+  player.movementFrozen=true;
+  player.spiderCaught=true;
+  spiderCaughtElapsed=elapsed;
+  spiderCaughtFreezeTimer=Math.max(0,SPIDER_CAUGHT_FREEZE_TIME-elapsed);
+
+  const drag=THREE.MathUtils.smoothstep(
+    (elapsed-SPIDER_CAUGHT_BITE_TIME)/(SPIDER_CAUGHT_FREEZE_TIME-SPIDER_CAUGHT_BITE_TIME),0,.88
+  );
+  const tugPulse=(Math.sin(elapsed*7.5)+.42*Math.sin(elapsed*13.2))*drag;
+  const impact=(time,spread)=>Math.exp(-Math.pow((elapsed-time)/spread,2));
+  const yank=impact(2.78,.13)*.9+impact(3.48,.18)*.68+impact(4.32,.13)*1.15;
+  const lookAtSpider=THREE.MathUtils.smoothstep(elapsed,0,.28);
+  const fall=THREE.MathUtils.smoothstep(elapsed,2.55,3.35);
+  const mouthYaw=Math.atan2(
+    spiderEntity.position.x-player.pos.x,
+    spiderEntity.position.z-player.pos.z
+  );
+  player.yaw=spiderCaughtStartYaw+
+    Math.atan2(Math.sin(mouthYaw-spiderCaughtStartYaw),Math.cos(mouthYaw-spiderCaughtStartYaw))*lookAtSpider+
+    Math.sin(elapsed*10)*.018*drag+tugPulse*.018+yank*.035;
+  const lookPitch=THREE.MathUtils.clamp(
+    spiderCaughtStartPitch+Math.atan2(
+      spiderEntity.position.y-player.pos.y,
+      Math.max(.25,Math.hypot(spiderEntity.position.x-player.pos.x,spiderEntity.position.z-player.pos.z))
+    ),-1.05,.65
+  );
+  player.pitch=THREE.MathUtils.clamp(
+    THREE.MathUtils.lerp(spiderCaughtStartPitch,lookPitch,lookAtSpider)+fall*.72+drag*.12+
+      Math.sin(drag*Math.PI*2.1)*.025*drag+tugPulse*.012+yank*.025,-1.35,1.35
+  );
+  player.camera.position.y=spiderCaughtCameraStartY-fall*.82;
+  player.camera.rotation.z=Math.sin(drag*Math.PI)*.16+fall*.18+drag*.09+
+    tugPulse*.045+Math.sin(elapsed*8.3)*.018*drag+yank*.07;
+  const torch=player.proceduralArmFlashlight;
+  if(torch&&spiderCaughtFlashlightStartPosition&&spiderCaughtFlashlightStartRotation){
+    const torchSide=Math.sin(elapsed*8.8)*.045*drag+yank*.095;
+    const torchDip=drag*.105+yank*.075+Math.max(0,Math.sin(elapsed*6.4))*.025*drag;
+    torch.position.set(
+      spiderCaughtFlashlightStartPosition.x+torchSide,
+      spiderCaughtFlashlightStartPosition.y-torchDip,
+      spiderCaughtFlashlightStartPosition.z+drag*.045+yank*.035
+    );
+    torch.rotation.set(
+      spiderCaughtFlashlightStartRotation.x+drag*.16+yank*.22,
+      spiderCaughtFlashlightStartRotation.y+torchSide*1.8,
+      spiderCaughtFlashlightStartRotation.z+Math.sin(elapsed*8.8)*.09*drag+yank*.16
+    );
+  }
+  if(spiderCaughtBlackout){
+    spiderCaughtBlackout.style.opacity=String(
+      THREE.MathUtils.smoothstep(elapsed/SPIDER_CAUGHT_FREEZE_TIME,.76,1)
+    );
+  }
+  if(elapsed>=SPIDER_CAUGHT_FREEZE_TIME)resetPlayerAfterSpiderCatch({remote:true});
+}
+
+function updateAuthoritativeRemoteSpiderCatch(dt){
+  const state=spiderRemoteCatchState;
+  if(!state)return;
+  state.elapsed=Math.min(SPIDER_CAUGHT_FREEZE_TIME,state.elapsed+Math.max(0,Math.min(.1,dt)));
+  const elapsed=state.elapsed;
+  const diveDistance=THREE.MathUtils.smoothstep(elapsed,0,.78)*3.6;
+  const approachProgress=THREE.MathUtils.smoothstep(elapsed,.78,2.38);
+  const startingGap=state.playerStart.distanceTo(state.spiderStart);
+  const approachDistance=Math.max(0,startingGap+diveDistance-.82);
+  const lungeDistance=approachProgress*approachDistance;
+  const dragDistance=
+    .48*THREE.MathUtils.smoothstep(elapsed,2.62,2.92)+
+    .82*THREE.MathUtils.smoothstep(elapsed,3.08,3.38)+
+    .76*THREE.MathUtils.smoothstep(elapsed,3.62,3.92)+
+    .72*THREE.MathUtils.smoothstep(elapsed,4.18,4.48);
+  spiderEntity.position.copy(state.spiderStart).addScaledVector(state.retreatDirection,lungeDistance-dragDistance);
+  const playerX=state.playerStart.x+state.retreatDirection.x*(diveDistance-dragDistance);
+  const playerZ=state.playerStart.z+state.retreatDirection.z*(diveDistance-dragDistance);
+  spiderEntity.rotation.y=Math.atan2(playerX-spiderEntity.position.x,playerZ-spiderEntity.position.z)+Math.sin(elapsed*12)*.025;
+  const scramble=Math.sin(elapsed*7.2)*.005+Math.sin(elapsed*10.5)*.002;
+  spiderEntity.scale.setScalar(1+.18*Math.max(0,1-Math.abs(elapsed-2.55)/.30)+scramble);
+  spiderCaughtElapsed=elapsed;
+  spiderCaughtFreezeTimer=Math.max(0,SPIDER_CAUGHT_FREEZE_TIME-elapsed);
+  spiderBehaviorState="caught";
+  const biteAction=spiderActions.get("attack1");
+  const biteEnd=SPIDER_CAUGHT_BITE_TIME+THREE.MathUtils.clamp(biteAction?biteAction.getClip().duration/.62:.9,.65,1.1);
+  if(elapsed>=SPIDER_CAUGHT_BITE_TIME&&elapsed<biteEnd&&spiderWantedState!=="attack")setSpiderAnimation("attack",true);
+  else if(elapsed>=biteEnd&&spiderWantedState!=="drag")setSpiderAnimation("drag",true);
+  if(elapsed>=SPIDER_CAUGHT_FREEZE_TIME){
+    const target={pos:new THREE.Vector3(state.playerStart.x,0,state.playerStart.z)};
+    spiderRemoteCatchState=null;
+    spiderCaughtFreezeTimer=0;
+    spiderCaughtElapsed=0;
+    startSpiderSurfaceRetreat(target);
+  }
+}
+
+function resetPlayerAfterSpiderCatch({remote=false}={}){
+  if(!remote)spiderSurfaceController.reset();
   hideSpiderDodgeQTE();
   spiderDodgeQTEResult=null;
   player.movementFrozen=false;
   player.spiderCaught=false;
+  localSpiderCatchState=null;
   spiderCaughtFreezeTimer=0;
   spiderCaughtFlashlightOverride=false;
   flashlightOn=spiderCaughtFlashlightWasOn;
@@ -7656,10 +7853,12 @@ function resetPlayerAfterSpiderCatch(){
   player.jumpVelocity=0;
   player.yaw=0;
   player.pitch=0;
+  player.camera.position.y=spiderCaughtCameraStartY;
 
   spiderJumpscareTimer=0;
   spiderJumpscareScale=1;
   spiderCaughtElapsed=0;
+  spiderCaughtFreezeTimer=0;
   player.camera.rotation.z=0;
   if(player.proceduralArmFlashlight && spiderCaughtFlashlightStartPosition && spiderCaughtFlashlightStartRotation){
     player.proceduralArmFlashlight.position.copy(spiderCaughtFlashlightStartPosition);
@@ -7679,23 +7878,26 @@ function resetPlayerAfterSpiderCatch(){
     blackout.style.opacity="0";
     setTimeout(()=>blackout.remove(),500);
   }
-  spiderBehaviorTime=0;
-  spiderStuckTime=0;
-  spiderLastMoveX=NaN;
-  spiderLastMoveZ=NaN;
-  spiderAutoLookTimer=0;
-  spiderAutoLookStarted=true;
-  spiderEntity.scale.setScalar(1);
-  spiderEntity.position.y=SPIDER_GROUND_OFFSET;
-  spiderEntity.rotation.x=0;
-  normalSpiderHunter.hide();
-  spiderActive=false;
-  spiderEntity.visible=false;
-  spiderRevealLight.visible=false;
-  spiderBehaviorState="idle";
-  nextEvent=clock.elapsedTime+14+Math.random()*18;
+  if(!remote){
+    spiderBehaviorTime=0;
+    spiderStuckTime=0;
+    spiderLastMoveX=NaN;
+    spiderLastMoveZ=NaN;
+    spiderAutoLookTimer=0;
+    spiderAutoLookStarted=true;
+    spiderEntity.scale.setScalar(1);
+    spiderEntity.position.y=SPIDER_GROUND_OFFSET;
+    spiderEntity.rotation.x=0;
+    normalSpiderHunter.hide();
+    spiderActive=false;
+    spiderEntity.visible=false;
+    spiderRevealLight.visible=false;
+    spiderBehaviorState="idle";
+    nextEvent=clock.elapsedTime+14+Math.random()*18;
+  }
   pulse=1;
   eventText.style.opacity="1";
+  multiplayer.sendState(true);
 }
 
 function finishSpiderJumpscare(){
@@ -10281,38 +10483,162 @@ function triggerEvent(){
   startBackroomsStalker();
 }
 
+function startAuthoritativeRemoteSpiderCatch(target){
+  if(!multiplayer.isWorldAuthority()||spiderRemoteCatchState||!target?.id||!target.visible)return false;
+  const playerSnapshot=multiplayer.getPlayerSnapshots().find(candidate=>
+    String(candidate.id)===String(target.id)&&candidate.level==="backrooms"&&!candidate.caught
+  );
+  if(!playerSnapshot||!multiplayer.isConnected())return false;
+  const encounterId=`${String(multiplayer.playerId||"authority")}:spider:${Date.now()}:${++spiderEncounterSequence}`;
+  const playerStart={
+    x:playerSnapshot.x,y:EYE,z:playerSnapshot.z,
+    yaw:Number.isFinite(playerSnapshot.yaw)?playerSnapshot.yaw:0,
+    pitch:Number.isFinite(playerSnapshot.pitch)?playerSnapshot.pitch:0,
+    crouched:Boolean(playerSnapshot.crouched),
+    flashlight:Boolean(playerSnapshot.flashlight),
+  };
+  const spiderStart={
+    x:spiderEntity.position.x,y:spiderEntity.position.y,z:spiderEntity.position.z,
+    yaw:spiderEntity.rotation.y,
+  };
+  const direction=new THREE.Vector3(
+    playerStart.x-spiderStart.x,0,playerStart.z-spiderStart.z
+  );
+  if(direction.lengthSq()<.0001)direction.set(-Math.sin(playerStart.yaw),0,-Math.cos(playerStart.yaw));
+  direction.normalize();
+  spiderRemoteCatchState={
+    encounterId,targetId:String(playerSnapshot.id),
+    playerStart:new THREE.Vector3(playerStart.x,playerStart.y,playerStart.z),
+    spiderStart:new THREE.Vector3(spiderStart.x,spiderStart.y,spiderStart.z),
+    retreatDirection:direction,elapsed:0,
+  };
+  spiderCatchCandidateId=null;
+  spiderCaughtElapsed=0;
+  spiderCaughtFreezeTimer=SPIDER_CAUGHT_FREEZE_TIME;
+  spiderBehaviorState="caught";
+  spiderBehaviorTime=0;
+  setSpiderAnimation("walk",true);
+  multiplayer.broadcastWorldEvent("spider_catch","main-spider",{
+    schemaVersion:1,encounterId,targetId:String(playerSnapshot.id),
+    startPose:{player:playerStart,spider:spiderStart},
+  });
+  return true;
+}
+
+function restoreSpiderAuthoritySnapshot(snapshot){
+  if(!snapshot||snapshot.schemaVersion!==1||!snapshot.active||!snapshot.hunter||!snapshot.surface)return false;
+  if(String(snapshot.authorityId||"")===String(multiplayer.playerId||""))return false;
+  if(!normalSpiderHunter.restoreState(snapshot.hunter))return false;
+  if(!spiderSurfaceController.restoreState(snapshot.surface))return false;
+  spiderEntity.position.set(snapshot.x,snapshot.y,snapshot.z);
+  spiderEntity.rotation.set(snapshot.rotationX,snapshot.rotationY,snapshot.rotationZ);
+  spiderEntity.scale.setScalar(snapshot.scale);
+  spiderEntity.visible=true;
+  spiderActive=true;
+  spiderBehaviorState=snapshot.caught&&!snapshot.remoteCatch
+    ? (snapshot.hunter.mode==="hidden"?"idle":"chase")
+    : snapshot.behavior;
+  spiderWantedState=snapshot.animation;
+  spiderAnimationSequence=snapshot.animationSequence;
+  spiderBehaviorTime=snapshot.behaviorTime;
+  spiderEncounterWasTriggered=snapshot.encounterWasTriggered;
+  spiderAmbushAttempted=snapshot.ambushAttempted;
+  spiderAfterDodge=snapshot.afterDodge;
+  spiderChaseDuration=Math.max(SPIDER_CHASE_MIN_TIME,snapshot.chaseDuration||SPIDER_CHASE_MIN_TIME);
+  spiderSelectedTargetId=snapshot.targetId;
+  spiderPounceTargetId=snapshot.pounceTargetId;
+  const migratedCatchElapsed=snapshot.remoteCatch?Math.min(
+    SPIDER_CAUGHT_FREEZE_TIME,
+    snapshot.remoteCatch.elapsed+
+      Math.min(5,Math.max(0,(performance.now()-remoteSpiderSnapshotReceivedAt)/1000))
+  ):0;
+  spiderRemoteCatchState=snapshot.remoteCatch?{
+    encounterId:snapshot.remoteCatch.encounterId,
+    targetId:snapshot.remoteCatch.targetId,
+    playerStart:new THREE.Vector3(snapshot.remoteCatch.playerStart.x,snapshot.remoteCatch.playerStart.y,snapshot.remoteCatch.playerStart.z),
+    spiderStart:new THREE.Vector3(snapshot.remoteCatch.spiderStart.x,snapshot.remoteCatch.spiderStart.y,snapshot.remoteCatch.spiderStart.z),
+    retreatDirection:new THREE.Vector3(snapshot.remoteCatch.retreatDirection.x,snapshot.remoteCatch.retreatDirection.y,snapshot.remoteCatch.retreatDirection.z),
+    elapsed:migratedCatchElapsed,
+  }:null;
+  if(spiderRemoteCatchState&&spiderRemoteCatchState.elapsed>=SPIDER_CAUGHT_FREEZE_TIME){
+    spiderRemoteCatchState=null;
+  }
+  spiderCaughtElapsed=spiderRemoteCatchState?.elapsed||0;
+  spiderCaughtFreezeTimer=spiderRemoteCatchState
+    ? Math.max(0,SPIDER_CAUGHT_FREEZE_TIME-spiderRemoteCatchState.elapsed)
+    : 0;
+  if(snapshot.caught&&!snapshot.remoteCatch){
+    spiderCaughtElapsed=0;
+    spiderCaughtFreezeTimer=0;
+  }
+  spiderPounceTargetId=snapshot.pounceTargetId;
+  spiderTargetRefreshElapsed=0;
+  spiderSyncNeedsInitial=true;
+  setSpiderAnimation(snapshot.animation,true);
+  return true;
+}
+
+function spiderSnapshotPayload(active){
+  return {
+    schemaVersion:1,
+    active,
+    behavior:active?spiderBehaviorState:"idle",
+    animation:active?(spiderBehaviorState==="peek"?"static":(spiderWantedState||"chase")):"idle",
+    animationSequence:spiderAnimationSequence,
+    animationTime:active?(spiderActions.get(spiderAnimationState)?.time||0):0,
+    caught:active&&(spiderCaughtFreezeTimer>0||Boolean(spiderRemoteCatchState)),
+    caughtElapsed:active?spiderCaughtElapsed:0,
+    x:spiderEntity.position.x,y:active?spiderEntity.position.y:SPIDER_GROUND_OFFSET,z:spiderEntity.position.z,
+    rotationX:active?spiderEntity.rotation.x:0,
+    rotationY:spiderEntity.rotation.y,
+    rotationZ:active?spiderEntity.rotation.z:0,
+    scale:active?spiderEntity.scale.x:1,
+    jumpscareTimer:active?spiderJumpscareTimer:0,
+    hunter:normalSpiderHunter.exportState(),
+    surface:spiderSurfaceController.exportState(),
+    remoteCatch:spiderRemoteCatchState?{
+      encounterId:spiderRemoteCatchState.encounterId,
+      targetId:spiderRemoteCatchState.targetId,
+      playerStart:{x:spiderRemoteCatchState.playerStart.x,y:spiderRemoteCatchState.playerStart.y,z:spiderRemoteCatchState.playerStart.z},
+      spiderStart:{x:spiderRemoteCatchState.spiderStart.x,y:spiderRemoteCatchState.spiderStart.y,z:spiderRemoteCatchState.spiderStart.z},
+      retreatDirection:{x:spiderRemoteCatchState.retreatDirection.x,y:spiderRemoteCatchState.retreatDirection.y,z:spiderRemoteCatchState.retreatDirection.z},
+      elapsed:spiderRemoteCatchState.elapsed,
+    }:null,
+    targetId:spiderSelectedTargetId,
+    pounceTargetId:spiderPounceTargetId,
+    encounterWasTriggered:Boolean(spiderEncounterWasTriggered),
+    ambushAttempted:Boolean(spiderAmbushAttempted),
+    afterDodge:Boolean(spiderAfterDodge),
+    behaviorTime:Math.max(0,Math.min(10000,spiderBehaviorTime)),
+    chaseDuration:Math.max(0,Math.min(1000,spiderChaseDuration)),
+  };
+}
+
 function publishMultiplayerSpiderSnapshot(dt){
   const authorityId=multiplayer.getWorldAuthorityId();
   if(!multiplayer.isWorldAuthority() || !authorityId) return;
 
   if(authorityId!==spiderSyncAuthorityId){
+    const previousAuthorityId=spiderSyncAuthorityId;
+    if(
+      spiderActive===false&&remoteSpiderSnapshot?.active&&
+      remoteSpiderSnapshot.authorityId!==authorityId&&
+      performance.now()-remoteSpiderSnapshotReceivedAt<5000
+    )restoreSpiderAuthoritySnapshot(remoteSpiderSnapshot);
     spiderSyncAuthorityId=authorityId;
     spiderSyncNeedsInitial=true;
-    spiderSyncLastActive=false;
+    spiderSyncLastActive=Boolean(spiderActive);
     spiderSyncElapsed=0;
+    if(previousAuthorityId&&previousAuthorityId!==authorityId){
+      spiderCatchEventGate.clear();
+    }
   }
 
   spiderSyncElapsed+=dt;
   const active=Boolean(spiderActive && !houseMode && !tutorialOpenRoomActive && !poolroomsActive && gameStarted);
   if(!active){
     if(spiderSyncLastActive || spiderSyncNeedsInitial){
-      multiplayer.broadcastWorldEvent("spider_snapshot","main-spider",{
-        active:false,
-        behavior:"idle",
-        animation:"idle",
-        animationSequence:spiderAnimationSequence,
-        animationTime:0,
-        caught:false,
-        caughtElapsed:0,
-        x:spiderEntity.position.x,
-        y:SPIDER_GROUND_OFFSET,
-        z:spiderEntity.position.z,
-        rotationX:0,
-        rotationY:spiderEntity.rotation.y,
-        rotationZ:spiderEntity.rotation.z,
-        scale:1,
-        jumpscareTimer:0
-      });
+      multiplayer.broadcastWorldEvent("spider_snapshot","main-spider",spiderSnapshotPayload(false));
       spiderSyncLastActive=false;
       spiderSyncNeedsInitial=false;
       spiderSyncElapsed=0;
@@ -10324,23 +10650,7 @@ function publishMultiplayerSpiderSnapshot(dt){
   spiderSyncElapsed=0;
   spiderSyncLastActive=true;
   spiderSyncNeedsInitial=false;
-  multiplayer.broadcastWorldEvent("spider_snapshot","main-spider",{
-    active:true,
-    behavior:spiderBehaviorState,
-    animation:spiderBehaviorState==="peek" ? "static" : (spiderWantedState||"chase"),
-    animationSequence:spiderAnimationSequence,
-    animationTime:spiderActions.get(spiderAnimationState)?.time||0,
-    caught:spiderCaughtFreezeTimer>0,
-    caughtElapsed:spiderCaughtElapsed,
-    x:spiderEntity.position.x,
-    y:spiderEntity.position.y,
-    z:spiderEntity.position.z,
-    rotationX:spiderEntity.rotation.x,
-    rotationY:spiderEntity.rotation.y,
-    rotationZ:spiderEntity.rotation.z,
-    scale:spiderEntity.scale.x,
-    jumpscareTimer:spiderJumpscareTimer
-  });
+  multiplayer.broadcastWorldEvent("spider_snapshot","main-spider",spiderSnapshotPayload(true));
 }
 
 function resetRemoteSpiderCaughtPose(){
@@ -10401,7 +10711,7 @@ function applyRemoteSpiderSnapshot(dt){
     spiderBehaviorState="idle";
     spiderJumpscareTimer=0;
     spiderCaughtFreezeTimer=0;
-    player.movementFrozen=false;
+    if(!localSpiderCatchState)player.movementFrozen=false;
     spiderEntity.visible=false;
     spiderRevealLight.visible=false;
     if(spiderModel) spiderModel.visible=true;
@@ -10416,7 +10726,7 @@ function applyRemoteSpiderSnapshot(dt){
   spiderBehaviorState=snapshot.behavior;
   spiderJumpscareTimer=snapshot.jumpscareTimer;
   spiderCaughtFreezeTimer=0;
-  player.movementFrozen=false;
+  if(!localSpiderCatchState)player.movementFrozen=false;
 
   if(!remoteSpiderPositionInitialized){
     spiderEntity.position.set(snapshot.x,snapshot.y,snapshot.z);
@@ -10793,6 +11103,7 @@ function animate(){
   }
 
   applyRemoteSpiderSnapshot(dt);
+  updateRemoteGuestSpiderCatch(dt);
   const flicker=flashlightFlicker(t);
   const lowBattery=Math.pow(THREE.MathUtils.clamp((35-battery)/35,0,1),1.15);
 
@@ -10931,7 +11242,9 @@ function animate(){
       if(spiderActive){
         spiderBehaviorTime+=dt;
 
-        if(spiderCaughtFreezeTimer>0){
+        if(spiderRemoteCatchState){
+          updateAuthoritativeRemoteSpiderCatch(dt);
+        }else if(spiderCaughtFreezeTimer>0){
           player.movementFrozen=true;
           // Three distinct beats: the player scrambles far backward, the
           // spider deliberately walks them down, then bites and drags them in
@@ -11166,9 +11479,10 @@ function animate(){
             const caughtDistance=normalSpiderHunter.distanceToHitbox(caughtX,caughtZ);
             if(spiderSurfaceController.active){
               spiderBehaviorState=spiderSurfaceController.behavior;
-            }else if(huntInfo.target.id&&caughtDistance<=.06){
+            }else if(huntInfo.target.id&&huntInfo.target.visible&&caughtDistance<=.06){
               spiderCatchCandidateId=huntInfo.target.id;
               if(isLocalSpiderTarget(huntInfo.target.id))startSpiderCatchFreeze();
+              else startAuthoritativeRemoteSpiderCatch(huntInfo.target);
             }else if(
               (spiderEncounterWasTriggered&&normalSpiderHunter.mode==="roam")||
               (spiderAfterDodge&&spiderBehaviorTime>=spiderChaseDuration)||
@@ -11186,7 +11500,7 @@ function animate(){
         if(spiderActive){
           normalSpiderHunter.visualRig.root.visible=false;
           spiderEntity.visible=true;
-          if(!spiderSurfaceController.active){
+          if(!spiderSurfaceController.active&&spiderCaughtFreezeTimer<=0&&!spiderRemoteCatchState){
             spiderBehaviorState=
               normalSpiderHunter.mode==="roam" && normalSpiderHunter.speed<.15 ? "peek" :
               normalSpiderHunter.mode==="hidden" ? "idle" : "chase";
@@ -11239,6 +11553,7 @@ function animate(){
   // frame still being owned by the same multiplayer authority. Either can
   // change during the staged animation and otherwise leave movement locked.
   if(
+    !localSpiderCatchState&&
     player.movementFrozen &&
     spiderCaughtElapsed>0 &&
     (

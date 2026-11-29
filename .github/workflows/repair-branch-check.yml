@@ -1,0 +1,51 @@
+name: Validate DeepSeeker repair branch
+
+on:
+  push:
+    branches:
+      - codex/deepseeker-complete-repair-20261128
+  pull_request:
+    branches:
+      - codex/deepseeker-complete-repair-20261128
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Run Node policy and snapshot tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          tests=(tests/*.test.mjs)
+          if (( ${#tests[@]} == 0 )); then
+            echo "No Node tests were found."
+            exit 1
+          fi
+          for test_file in "${tests[@]}"; do
+            node --experimental-default-type=module "$test_file"
+          done
+      - name: Validate JavaScript module syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          sources=(./*.js)
+          if (( ${#sources[@]} == 0 )); then
+            echo "No JavaScript modules were found."
+            exit 1
+          fi
+          for source in "${sources[@]}"; do
+            node --input-type=module --check < "$source"
+          done
+      - name: Check interface invariants and whitespace
+        shell: bash
+        run: |
+          node ./scripts/check-interface-rework.mjs
+          git diff --check
