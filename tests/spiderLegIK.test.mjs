@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
-import { SpiderLegIK, SPIDER_WALL_REACH_LEG_LAYOUT, SPIDER_WALL_REACH_TIMING, getSequentialWallReachState, applyProceduralFootSwingTarget } from "../spiderLegIK.js";
+import { SpiderLegIK, SPIDER_WALL_REACH_LEG_LAYOUT, SPIDER_WALL_REACH_TIMING, getSequentialWallReachState, getWallReachBodyProgress, sortWallReachLegsFrontToBack, applyProceduralFootSwingTarget } from "../spiderLegIK.js";
 
 function makeChain(){
   const rig=new THREE.Group();
@@ -88,21 +88,65 @@ test("mapsAllEightAuthoredLegChainsToTheirFootLocators",()=>{
   }
 });
 
-test("wallReachMovesOneLegAtATimeAndReleasesInReverseOrder",()=>{
+test("sortsAuthoredLegsFrontToBackUsingTheFBXForwardAxis",()=>{
+  const sorted=sortWallReachLegsFrontToBack([
+    {id:"rear-left",frontness:-2},
+    {id:"front-right",frontness:3},
+    {id:"rear-right",frontness:-1},
+    {id:"front-left",frontness:2}
+  ]);
+  assert.deepEqual(sorted.map(leg=>leg.id),[
+    "front-right","front-left","rear-right","rear-left"
+  ]);
+});
+
+test("wallReachMovesFrontLegsThenRearLegsAndReleasesInReverseGroups",()=>{
   const count=SPIDER_WALL_REACH_LEG_LAYOUT.length;
-  const {stepInterval,moveDuration,pauseDuration}=SPIDER_WALL_REACH_TIMING;
-  const climbSequence=(count-1)*stepInterval+moveDuration;
+  const frontCount=Math.ceil(count/2);
+  const {
+    stepInterval,moveDuration,pauseDuration,groupTransitionDuration
+  }=SPIDER_WALL_REACH_TIMING;
+  const frontSequenceDuration=(frontCount-1)*stepInterval+moveDuration;
+  const backSequenceDuration=(count-frontCount-1)*stepInterval+moveDuration;
+  const sequenceDuration=frontSequenceDuration+groupTransitionDuration+backSequenceDuration;
 
   assert.equal(getSequentialWallReachState(.2,0,count).phase,"climbing");
   assert.equal(getSequentialWallReachState(.2,1,count).phase,"floor");
-  assert.equal(getSequentialWallReachState(moveDuration+.1,0,count).phase,"wall");
-  assert.equal(getSequentialWallReachState(moveDuration+.1,1,count).phase,"floor");
   assert.equal(getSequentialWallReachState(stepInterval+.2,1,count).phase,"climbing");
+  assert.equal(getSequentialWallReachState(frontSequenceDuration+.1,frontCount-1,count).phase,"wall");
+  assert.equal(getSequentialWallReachState(frontSequenceDuration+.1,frontCount,count).phase,"floor");
+  assert.equal(getSequentialWallReachState(frontSequenceDuration+groupTransitionDuration+.1,frontCount,count).phase,"climbing");
 
-  const releaseBase=climbSequence+pauseDuration;
+  const releaseBase=sequenceDuration+pauseDuration;
   assert.equal(getSequentialWallReachState(releaseBase+.1,count-1,count).phase,"releasing");
   assert.equal(getSequentialWallReachState(releaseBase+.1,0,count).phase,"wall");
-  assert.equal(getSequentialWallReachState(releaseBase+(count-1)*stepInterval+moveDuration+.2,0,count).phase,"floor");
+  assert.equal(getSequentialWallReachState(releaseBase+backSequenceDuration+groupTransitionDuration+.1,frontCount-1,count).phase,"releasing");
+  assert.equal(getSequentialWallReachState(releaseBase+backSequenceDuration+groupTransitionDuration+.1,frontCount,count).phase,"floor");
+});
+
+test("bodyMovesBetweenTheFrontAndRearLegGroupsAndReturnsBeforeFrontRelease",()=>{
+  const count=SPIDER_WALL_REACH_LEG_LAYOUT.length;
+  const frontCount=Math.ceil(count/2);
+  const {stepInterval,moveDuration,pauseDuration,groupTransitionDuration}=SPIDER_WALL_REACH_TIMING;
+  const frontSequenceDuration=(frontCount-1)*stepInterval+moveDuration;
+  const backSequenceDuration=(count-frontCount-1)*stepInterval+moveDuration;
+  const sequenceDuration=frontSequenceDuration+groupTransitionDuration+backSequenceDuration;
+  const releaseBase=sequenceDuration+pauseDuration;
+
+  assert.equal(getWallReachBodyProgress(0,count),0);
+  assert.equal(getWallReachBodyProgress(frontSequenceDuration-.01,count),0);
+  assert.ok(getWallReachBodyProgress(frontSequenceDuration+groupTransitionDuration*.5,count)>.45);
+  assert.equal(getWallReachBodyProgress(frontSequenceDuration+groupTransitionDuration+.01,count),1);
+  assert.equal(getWallReachBodyProgress(releaseBase+backSequenceDuration+.01,count),1);
+  assert.ok(getWallReachBodyProgress(releaseBase+backSequenceDuration+groupTransitionDuration*.5,count)<.55);
+  assert.equal(getWallReachBodyProgress(releaseBase+backSequenceDuration+groupTransitionDuration+.01,count),0);
+});
+
+test("wallReachExposesRawStepProgressForTheReferenceFootfallCurve",()=>{
+  const {moveDuration}=SPIDER_WALL_REACH_TIMING;
+  const state=getSequentialWallReachState(moveDuration*.25,0,8);
+  assert.equal(state.phase,"climbing");
+  assert.ok(Math.abs(state.progress-.25)<1e-10);
 });
 
 
