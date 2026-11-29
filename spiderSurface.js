@@ -11,7 +11,7 @@ export class SpiderSurfaceController {
     this.groundY=groundY;this.bodyRadius=bodyRadius;
     this.raycaster=new THREE.Raycaster();this.rayOrigin=new THREE.Vector3();
     this.rayDirection=new THREE.Vector3();this.wallNormal=new THREE.Vector3();
-    this.wallApproach=new THREE.Vector3();this.up=new THREE.Vector3(0,1,0);
+    this.wallApproach=new THREE.Vector3();this.wallSurfacePoint=new THREE.Vector3();this.wallBodyClearance=.42;this.up=new THREE.Vector3(0,1,0);
     this.down=new THREE.Vector3(0,-1,0);this.forward=new THREE.Vector3();
     this.normalMatrix=new THREE.Matrix3();this.wallQuaternion=new THREE.Quaternion();
     this.ceilingQuaternion=new THREE.Quaternion();this.floorQuaternion=new THREE.Quaternion();
@@ -61,6 +61,8 @@ export class SpiderSurfaceController {
       route:this.route?{
         approach:vector(this.route.approach),
         normal:vector(this.route.normal),
+        wallPoint:vector(this.route.wallPoint||this.wallSurfacePoint),
+        bodyOffset:Number.isFinite(this.route.bodyOffset)?this.route.bodyOffset:this.bodyRadius+.48,
         ceilingY:Number.isFinite(this.route.ceilingY)?this.route.ceilingY:this.ceilingY,
         distance:Number.isFinite(this.route.distance)?this.route.distance:0,
       }:null,
@@ -91,10 +93,13 @@ export class SpiderSurfaceController {
     this.route=normalized.route?{
       approach:new THREE.Vector3(normalized.route.approach.x,normalized.route.approach.y,normalized.route.approach.z),
       normal:new THREE.Vector3(normalized.route.normal.x,normalized.route.normal.y,normalized.route.normal.z),
+      wallPoint:normalized.route.wallPoint?new THREE.Vector3(normalized.route.wallPoint.x,normalized.route.wallPoint.y,normalized.route.wallPoint.z):null,
+      bodyOffset:normalized.route.bodyOffset,
       ceilingY:normalized.route.ceilingY,
       distance:normalized.route.distance,
     }:null;
     this.wallApproach.set(normalized.wallApproach.x,normalized.wallApproach.y,normalized.wallApproach.z);
+    this.wallSurfacePoint.copy(normalized.route?.wallPoint||normalized.wallApproach.clone().addScaledVector(normalized.wallNormal,-(normalized.route?.bodyOffset??(this.bodyRadius+.48))));
     this.wallNormal.set(normalized.wallNormal.x,normalized.wallNormal.y,normalized.wallNormal.z);
     this.retreatTarget.set(normalized.retreatTarget.x,normalized.retreatTarget.y,normalized.retreatTarget.z);
     this.retreatDirection.set(normalized.retreatDirection.x,normalized.retreatDirection.y,normalized.retreatDirection.z);
@@ -186,7 +191,7 @@ export class SpiderSurfaceController {
             );
             if(distance>maxDistance)continue;
             if(!best||distance<best.distance){
-              best={approach,normal,ceilingY,distance};
+              best={approach,normal,wallPoint:hit.point.clone(),bodyOffset:offset,ceilingY,distance};
             }
             break;
           }
@@ -232,6 +237,7 @@ export class SpiderSurfaceController {
   _startRoute(route,kind){
     this.kind=kind;this.route=route;this.ceilingY=route.ceilingY;
     this.wallNormal.copy(route.normal);this.wallApproach.copy(route.approach);
+    this.wallSurfacePoint.copy(route.wallPoint||route.approach.clone().addScaledVector(route.normal,-(route.bodyOffset??(this.bodyRadius+.48))));
     this.elapsed=0;this.phase="approach";this.entity.scale.setScalar(1);this.setAnimation("walk");
   }
 
@@ -314,7 +320,21 @@ export class SpiderSurfaceController {
       this.moveOnPlane(step,this.wallApproach.x,this.wallApproach.z,3.0);
       this._applyOrientation(this.up,new THREE.Vector3(dx,0,dz),step);
       const remaining=Math.hypot(this.wallApproach.x-this.entity.position.x,this.wallApproach.z-this.entity.position.z);
-      if(remaining<.82){this.phase="wall";this.elapsed=0;}
+      if(remaining<.82){
+        // Ground navigation must stop at its safe collision offset, but the
+        // articulated legs can only grip properly when the body is close to
+        // the wall. Move into the same 0.42m contact clearance used by the
+        // working wall-crawl test map before beginning the vertical climb.
+        this.wallApproach.set(
+          this.wallSurfacePoint.x+this.wallNormal.x*this.wallBodyClearance,
+          this.entity.position.y,
+          this.wallSurfacePoint.z+this.wallNormal.z*this.wallBodyClearance
+        );
+        this.entity.position.x=this.wallApproach.x;
+        this.entity.position.z=this.wallApproach.z;
+        this._applyOrientation(this.wallNormal,this.up,step,true);
+        this.phase="wall";this.elapsed=0;
+      }
       else if(this.elapsed>12){
         if(this.kind==="retreat")this._beginFade();
         else{this.phase="idle";events.failed=true;}
