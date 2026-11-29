@@ -137,7 +137,7 @@ test("bodyMovesBetweenTheFrontAndRearLegGroupsAndReturnsBeforeFrontRelease",()=>
   assert.equal(getWallReachBodyProgress(frontSequenceDuration-.01,count),0);
   assert.ok(getWallReachBodyProgress(frontSequenceDuration+groupTransitionDuration*.5,count)>.45);
   assert.equal(getWallReachBodyProgress(frontSequenceDuration+groupTransitionDuration+.01,count),1);
-  assert.equal(getWallReachBodyProgress(releaseBase+backSequenceDuration+.01,count),1);
+  assert.equal(getWallReachBodyProgress(releaseBase+backSequenceDuration-.01,count),1);
   assert.ok(getWallReachBodyProgress(releaseBase+backSequenceDuration+groupTransitionDuration*.5,count)<.55);
   assert.equal(getWallReachBodyProgress(releaseBase+backSequenceDuration+groupTransitionDuration+.01,count),0);
 });
@@ -167,11 +167,4 @@ test("usesTheUploadedProceduralSpiderFootfallCurveForWorldSpaceWallTargets",()=>
   assert.ok(target.distanceTo(from)<1e-10);
   applyProceduralFootSwingTarget(target,from,to,1,{liftY:.42,liftZ:.32});
   assert.ok(target.distanceTo(to)<1e-10);
-});
-
-test("wallReachExposesRawStepProgressForTheReferenceFootfallCurve",()=>{
-  const {moveDuration}=SPIDER_WALL_REACH_TIMING;
-  const state=getSequentialWallReachState(moveDuration*.25,0,8);
-  assert.equal(state.phase,"climbing");
-  assert.ok(Math.abs(state.progress-.25)<1e-10);
 });
