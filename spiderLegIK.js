@@ -267,3 +267,187 @@ export class SpiderLegIK{
     };
   }
 }
+
+/**
+ * Eight-leg ground locomotion for the original Spider-Psionic rig.
+ * Feet stay planted during stance and step forward in alternating four-leg
+ * groups. The original five-bone chains are retained; only proximal joints
+ * participate in CCD, leaving the distal lower-leg sections rigid.
+ */
+export class SpiderGroundGait {
+  constructor(entity,model,{
+    groundY=.02,
+    activeJointCount=3,
+    iterations=12,
+    maxStepAngle=.40,
+    tolerance=.06,
+    reachRatio=.92,
+    stanceRatio=.62,
+    walkStride=1.55,
+    runStride=2.15,
+    walkLift=.17,
+    runLift=.30,
+    lungeLift=.42,
+  }={}){
+    if(!entity?.isObject3D||!model?.isObject3D){
+      throw new TypeError("SpiderGroundGait requires an entity and model Object3D");
+    }
+    if(![groundY,reachRatio,stanceRatio,walkStride,runStride,walkLift,runLift,lungeLift].every(Number.isFinite)||
+       reachRatio<=0||reachRatio>1||stanceRatio<=0||stanceRatio>=1||
+       walkStride<=0||runStride<=0||walkLift<0||runLift<0||lungeLift<0){
+      throw new TypeError("SpiderGroundGait tuning values are invalid");
+    }
+    this.entity=entity;
+    this.model=model;
+    this.groundY=groundY;
+    this.reachRatio=reachRatio;
+    this.stanceRatio=stanceRatio;
+    this.walkStride=walkStride;
+    this.runStride=runStride;
+    this.walkLift=walkLift;
+    this.runLift=runLift;
+    this.lungeLift=lungeLift;
+    this.phase=0;
+    this.initialized=false;
+    this.legs=[];
+    entity.updateWorldMatrix(true,true);
+    model.updateWorldMatrix(true,true);
+
+    for(const definition of SPIDER_WALL_REACH_LEG_LAYOUT){
+      const chain=definition.chain.map(name=>model.getObjectByName(name)||null);
+      if(chain.some(bone=>!bone?.isBone)||
+         chain.some((bone,index)=>index>0&&bone.parent!==chain[index-1])){
+        throw new TypeError("SpiderGroundGait could not validate leg chain "+definition.id);
+      }
+      const locator=model.getObjectByName(definition.id);
+      if(!locator||locator.isBone){
+        throw new TypeError("SpiderGroundGait could not find foot locator "+definition.id);
+      }
+      const solver=new SpiderLegIK(chain,{
+        iterations,maxStepAngle,tolerance,maxReachRatio:.97,activeJointCount
+      });
+      const ordinal=Number(definition.id.slice(-1))-1;
+      const phaseGroup=(ordinal+(definition.side==="right"?1:0))%2;
+      this.legs.push({
+        id:definition.id,
+        side:definition.side,
+        locator,
+        solver,
+        homeLocal:new THREE.Vector3(),
+        plant:new THREE.Vector3(),
+        from:new THREE.Vector3(),
+        to:new THREE.Vector3(),
+        target:new THREE.Vector3(),
+        stepping:false,
+        phaseOffset:phaseGroup*.5,
+        result:null
+      });
+    }
+  }
+
+  _initializeContacts(){
+    this.entity.updateWorldMatrix(true,true);
+    this.model.updateWorldMatrix(true,true);
+    for(const leg of this.legs){
+      const root=leg.solver.root.getWorldPosition(new THREE.Vector3());
+      const foot=leg.locator.getWorldPosition(new THREE.Vector3());
+      leg.homeLocal.copy(this.entity.worldToLocal(foot.clone()));
+      const contact=projectGroundFootTargetToReach(
+        new THREE.Vector3(),foot,root,this.groundY,
+        leg.solver.maxReach,this.reachRatio
+      );
+      leg.plant.copy(contact);
+      leg.from.copy(contact);
+      leg.to.copy(contact);
+      leg.target.copy(contact);
+      leg.stepping=false;
+    }
+    this.phase=0;
+    this.initialized=true;
+  }
+
+  reset(){
+    this.initialized=false;
+    this.phase=0;
+    for(const leg of this.legs)leg.stepping=false;
+  }
+
+  update(dt,{speed=0,forward=null,lunge=false}={}){
+    const delta=THREE.MathUtils.clamp(Number(dt)||0,0,.05);
+    const moveSpeed=Number(speed);
+    if(!Number.isFinite(moveSpeed)||moveSpeed<.22||delta<=0){
+      this.reset();
+      return {active:false,running:false,stepping:0};
+    }
+    if(!this.initialized)this._initializeContacts();
+
+    const running=moveSpeed>=5.9;
+    const stride=running?this.runStride:this.walkStride;
+    const lift=lunge?this.lungeLift:running?this.runLift:this.walkLift;
+    this.phase=(this.phase+delta*moveSpeed/stride)%1;
+
+    const travel=forward?.isVector3?forward.clone():new THREE.Vector3(
+      Math.sin(this.entity.rotation.y),0,Math.cos(this.entity.rotation.y)
+    );
+    travel.y=0;
+    if(travel.lengthSq()<1e-8)travel.set(0,0,1);
+    travel.normalize();
+
+    let stepping=0;
+    for(const leg of this.legs){
+      const phase=(this.phase+leg.phaseOffset)%1;
+      const inSwing=phase>=this.stanceRatio;
+      if(inSwing&&!leg.stepping){
+        leg.from.copy(leg.plant);
+        const root=leg.solver.root.getWorldPosition(new THREE.Vector3());
+        const home=this.entity.localToWorld(leg.homeLocal.clone());
+        const desired=home.addScaledVector(travel,stride*.42);
+        projectGroundFootTargetToReach(
+          leg.to,desired,root,this.groundY,
+          leg.solver.maxReach,this.reachRatio
+        );
+        leg.stepping=true;
+      }else if(!inSwing&&leg.stepping){
+        leg.plant.copy(leg.to);
+        leg.stepping=false;
+      }
+
+      if(leg.stepping){
+        stepping++;
+        const progress=THREE.MathUtils.clamp(
+          (phase-this.stanceRatio)/(1-this.stanceRatio),0,1
+        );
+        applyProceduralFootSwingTarget(
+          leg.target,leg.from,leg.to,progress,{liftY:lift,liftZ:0}
+        );
+      }else{
+        leg.target.copy(leg.plant);
+      }
+      leg.result=leg.solver.solve(leg.target);
+    }
+    return {active:true,running,stepping,phase:this.phase};
+  }
+}
+
+/** Clamp a ground contact to the measured 3D reach of its five-bone leg. */
+export function projectGroundFootTargetToReach(
+  out,desired,root,groundY,maxReach,reachRatio=SPIDER_WALL_CRAWL_TIMING.reachRatio
+){
+  if(!out?.isVector3||!finiteVector3(desired)||!finiteVector3(root)||
+     ![groundY,maxReach,reachRatio].every(Number.isFinite)||
+     maxReach<=0||reachRatio<=0||reachRatio>1){
+    throw new TypeError("Invalid ground foot target projection arguments");
+  }
+  out.set(desired.x,groundY,desired.z);
+  const allowed=maxReach*reachRatio;
+  const vertical=root.y-groundY;
+  const tangentReach=Math.sqrt(Math.max(0,allowed*allowed-vertical*vertical));
+  const dx=out.x-root.x,dz=out.z-root.z;
+  const tangentDistance=Math.hypot(dx,dz);
+  if(tangentDistance>tangentReach&&tangentDistance>1e-8){
+    const scale=tangentReach/tangentDistance;
+    out.x=root.x+dx*scale;
+    out.z=root.z+dz*scale;
+  }
+  return out;
+}
