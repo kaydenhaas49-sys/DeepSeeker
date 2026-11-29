@@ -276,6 +276,11 @@ export class SpiderHunter {
   }
 
   beginChase() {
+    // Surface approach can rotate the shared gameplay entity without running
+    // the hunter controller. Resume from the body's real ground-plane heading
+    // instead of the stale pre-climb yaw, or the spider can walk backwards.
+    this.group.updateMatrixWorld(true);
+    this.facing=this.group.rotation.y;
     this.tutorialStatic = false;
     this.chaseStarted = true;
     this.visualRig.setFrozen(false);

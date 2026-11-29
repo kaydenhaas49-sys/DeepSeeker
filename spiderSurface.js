@@ -157,8 +157,8 @@ export class SpiderSurfaceController {
     for(const height of rayHeights){
       this.rayOrigin.copy(this.entity.position);
       this.rayOrigin.y+=height;
-      for(let i=0;i<24;i++){
-        const angle=i/24*Math.PI*2;
+      for(let i=0;i<48;i++){
+        const angle=i/48*Math.PI*2;
         this.rayDirection.set(Math.cos(angle),0,Math.sin(angle));
         this.raycaster.set(this.rayOrigin,this.rayDirection);
         const hits=this.raycaster.intersectObjects(meshes,false);
@@ -197,21 +197,18 @@ export class SpiderSurfaceController {
   }
   startAmbush(){
     if(this.active)return false;
-    const route=this._findClimbRoute(13);
-    if(route){
-      this._startRoute(route,"ambush");
-      return true;
+    // Search a wider area with denser angular coverage. If no wall is actually
+    // found, leave the hunter in its normal chase instead of pretending to
+    // begin a climb by switching into a floor-level pursuit.
+    const route=this._findClimbRoute(24);
+    if(!route){
+      this.kind=null;
+      this.route=null;
+      this.phase="idle";
+      this.elapsed=0;
+      return false;
     }
-
-    // Some streamed rooms have no visible wall mesh to raycast against.
-    // Still run the same pounce/QTE from ground level instead of silently
-    // disabling the entire ambush when a climb route cannot be found.
-    this.kind="ambush";
-    this.route=null;
-    this.elapsed=0;
-    this.phase="ground-approach";
-    this.entity.scale.setScalar(1);
-    this.setAnimation("walk");
+    this._startRoute(route,"ambush");
     return true;
   }
 

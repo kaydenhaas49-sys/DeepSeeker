@@ -17,8 +17,8 @@ import { NavigationSystem } from "./navigation.js?v=20261030-finish-pass7";
 import { ComputerSystem } from "./computer.js?v=20261030-finish-pass7";
 import { SecurityCameraSystem } from "./securityCameras.js?v=20261030-finish-pass7";
 import { createFunnyDuckEntity, getArachnophobiaMode, setArachnophobiaMode, preloadBiscuitTexture } from "./entityMode.js?v=20261030-finish-pass7";
-import { SpiderHunter, shouldStartSpiderSurfaceAmbush } from "./spiderHunter.js?v=20261129-real-backrooms-ground-chase";
-import { SpiderSurfaceController } from "./spiderSurface.js?v=20261129-surface-gait-route";
+import { SpiderHunter, shouldStartSpiderSurfaceAmbush } from "./spiderHunter.js?v=20261129-surface-facing-resync";
+import { SpiderSurfaceController } from "./spiderSurface.js?v=20261129-require-wall-route";
 import { SpiderLegIK, SpiderGroundGait, SpiderSurfaceGait, SPIDER_WALL_REACH_LEG_LAYOUT, SPIDER_WALL_CRAWL_TIMING, getWallCrawlPathPose, projectWallFootTargetToReach, sortWallReachLegsFrontToBack, applyProceduralFootSwingTarget } from "./spiderLegIK.js?v=20261129-real-backrooms-surface-gait";
 import { selectSpiderTarget } from "./multiplayerPolicy.js";
 import {
@@ -5914,6 +5914,7 @@ const SPIDER_STALK_MAX_SPAWN_DISTANCE=34;
 const SPIDER_NORMAL_ENCOUNTER_MAX_TIME=72;
 // Let the real Backrooms enemy demonstrate its ground chase before wall ambush.
 const SPIDER_SURFACE_AMBUSH_DELAY=4.25;
+const SPIDER_SURFACE_AMBUSH_RETRY_DELAY=2.4;
 
 const SPIDER_POST_DODGE_CHASE_MIN=24;
 const SPIDER_POST_DODGE_CHASE_MAX=32;
@@ -6131,7 +6132,7 @@ function finishSpiderSurfaceRetreat(){
   showSpiderScareMessage("THE SIGNAL FADES.",1100);
 }
 
-function resolveSpiderSurfaceEvent(surfaceEvent){
+function resolveSpiderSurfaceEvent(surfaceEvent,now=clock.elapsedTime){
   if(surfaceEvent.pounceStarted){
     spiderPounceTargetId=activeSpiderTarget?.id||null;
     spiderBehaviorState="pounce";
@@ -6177,7 +6178,13 @@ function resolveSpiderSurfaceEvent(surfaceEvent){
     spiderPounceTargetId=null;
   }
   if(surfaceEvent.failed&&spiderSurfaceController.kind==="ambush"){
-    spiderSurfaceController.reset();player.movementFrozen=false;normalSpiderHunter.beginChase();
+    spiderSurfaceController.reset();
+    player.movementFrozen=false;
+    // beginChase reads the current body yaw so ground locomotion cannot resume
+    // with the stale heading from before the wall approach.
+    normalSpiderHunter.beginChase();
+    spiderAmbushAttempted=false;
+    spiderChaseStartedAt=now-SPIDER_SURFACE_AMBUSH_DELAY+SPIDER_SURFACE_AMBUSH_RETRY_DELAY;
     spiderBehaviorTime=0;spiderBehaviorState="chase";setSpiderAnimation("chase");
   }
   if(surfaceEvent.completed&&spiderSurfaceController.kind==="retreat")finishSpiderSurfaceRetreat();
@@ -11667,7 +11674,7 @@ function animate(){
             const surfaceEvent=spiderSurfaceController.update(dt,huntInfo.target);
             spiderBehaviorState=surfaceEvent.behavior;
             spiderRevealLight.visible=false;spiderRevealLight.intensity=0;
-            resolveSpiderSurfaceEvent(surfaceEvent);
+            resolveSpiderSurfaceEvent(surfaceEvent,t);
 
             // Each surface has its own contact plane. Ground gait is not reused
             // after the body rotates onto a wall or ceiling.
@@ -11769,10 +11776,17 @@ function animate(){
                 delay:SPIDER_SURFACE_AMBUSH_DELAY,
                 alreadyAttempted:spiderAmbushAttempted
               })){
-                spiderAmbushAttempted=true;
                 if(spiderSurfaceController.startAmbush()){
+                  spiderAmbushAttempted=true;
                   spiderBehaviorTime=0;spiderBehaviorState="climbing";
                   spiderRevealLight.visible=false;spiderRevealLight.intensity=0;setSpiderAnimation("walk");
+                }else{
+                  // No wall is currently within reach. Keep the actual hunter
+                  // chase active and retry shortly instead of falling back to
+                  // an endless floor-level "climb".
+                  spiderAmbushAttempted=false;
+                  spiderChaseStartedAt=t-SPIDER_SURFACE_AMBUSH_DELAY+
+                    SPIDER_SURFACE_AMBUSH_RETRY_DELAY;
                 }
               }
             }else if(!spiderAmbushAttempted){
