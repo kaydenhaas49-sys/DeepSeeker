@@ -254,6 +254,7 @@ test("groundGaitUsesAllEightAuthoredChainsAndAlternatesFourLegGroups",()=>{
   });
   assert.equal(result.active,true);
   assert.equal(result.running,true);
+  assert.ok(entity.position.y<.02,"the spider body should crouch while moving");
   assert.equal(result.stepping,4);
   assert.equal(gait.legs.filter(leg=>leg.stepping).length,4);
   for(const leg of gait.legs){
