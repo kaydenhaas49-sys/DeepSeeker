@@ -1,4 +1,5 @@
 import test from "node:test";
+import { shouldStartSpiderLunge } from "../spiderHunter.js";
 import assert from "node:assert/strict";
 import * as THREE from "three";
 import { SpiderLegIK, SpiderGroundGait, SPIDER_WALL_REACH_LEG_LAYOUT, SPIDER_WALL_CRAWL_TIMING, getWallCrawlPathPose, projectWallFootTargetToReach, projectGroundFootTargetToReach, sortWallReachLegsFrontToBack, applyProceduralFootSwingTarget } from "../spiderLegIK.js";
@@ -277,4 +278,17 @@ test("groundGaitKeepsDistalLowerLegJointsRigidDuringWalking",()=>{
       );
     }
   }
+});
+
+
+test("spiderLungeOnlyStartsForVisibleTargetsInsideItsCloseRangeAndOffCooldown",()=>{
+  const ready={
+    mode:"enrage",distance:6.2,targetVisible:true,cooldown:0
+  };
+  assert.equal(shouldStartSpiderLunge(ready),true);
+  assert.equal(shouldStartSpiderLunge({...ready,targetVisible:false}),false);
+  assert.equal(shouldStartSpiderLunge({...ready,cooldown:.1}),false);
+  assert.equal(shouldStartSpiderLunge({...ready,distance:9}),false);
+  assert.equal(shouldStartSpiderLunge({...ready,distance:2.5}),false);
+  assert.equal(shouldStartSpiderLunge({...ready,mode:"roam"}),false);
 });
