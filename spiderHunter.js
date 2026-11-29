@@ -4,6 +4,13 @@ import { normalizeSpiderHunterState } from "./spiderSnapshot.js";
 
 const HUNTER_MODES_FOR_SNAPSHOT = new Set(["hidden", "roam", "investigate", "hunt", "enrage"]);
 
+export function shouldStartSpiderSurfaceAmbush({mode,elapsed,delay,alreadyAttempted}={}){
+  return (mode==="hunt"||mode==="enrage")&&
+    alreadyAttempted!==true&&
+    Number.isFinite(elapsed)&&Number.isFinite(delay)&&
+    delay>=0&&elapsed>=delay;
+}
+
 export function shouldStartSpiderLunge({mode,distance,targetVisible,cooldown}={}){
   return (mode==="hunt"||mode==="enrage")&&
     targetVisible===true&&
