@@ -234,6 +234,10 @@ export class SpiderSurfaceController {
   }
 
   _beginPounce(player){
+    // Ground locomotion lowers the body slightly while the legs are stepping.
+    // Return to the controller's floor height before capturing a ground takeoff,
+    // but leave ceiling-origin pounces at their current surface height.
+    if(this.entity.position.y<this.groundY+1.0)this.entity.position.y=this.groundY;
     this.pounceStart.copy(this.entity.position);
     this.pounceTarget.set(player.pos.x,this.groundY,player.pos.z);
     this.elapsed=0;this.phase="pounce";this.pounceStartedPending=true;
