@@ -11672,9 +11672,9 @@ function animate(){
           if(spiderSurfaceController.active){
             spiderCatchCandidateId=null;
             const surfaceEvent=spiderSurfaceController.update(dt,huntInfo.target);
-            resolveSpiderSurfaceEvent(surfaceEvent,t);
             spiderBehaviorState=surfaceEvent.behavior;
             spiderRevealLight.visible=false;spiderRevealLight.intensity=0;
+            resolveSpiderSurfaceEvent(surfaceEvent,t);
 
             // Each surface has its own contact plane. Ground gait is not reused
             // after the body rotates onto a wall or ceiling.
