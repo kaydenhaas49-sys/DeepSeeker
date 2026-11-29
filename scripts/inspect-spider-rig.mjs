@@ -71,7 +71,7 @@ function inspect(root, source) {
     position: worldPosition(object),
   }));
   const locatorCandidates = all.filter(object =>
-    !object.isBone && /foot|toe|tars|locat|effector|ankle|ik[_ -]?target/i.test(object.name || "")
+    !object.isBone && /foot|toe|tars|locat|effector|ankle|ik[_ -]?target|^[LR][1-4]$/i.test(object.name || "")
   ).map(object => ({
     name: object.name,
     type: object.type,

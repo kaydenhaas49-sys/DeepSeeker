@@ -28,3 +28,12 @@ The normal Backrooms spider is the imported Spider-Psionic FBX and is still driv
 ## Verification status
 
 The pure frame-math tests cover orthonormality, floor/wall/ceiling transport, antiparallel normals, degenerate headings, and invalid normals. Browser locomotion, imported-FBX IK, multiplayer reconnect, and server authority remain unverified by this client-side foundation.
+
+
+## One-leg IK prototype milestone
+
+The checked-in archive was parsed with the matching Three.js r165 FBXLoader in GitHub Actions. It contains two copies of spider.fbx; each has one skinned mesh, one 51-bone skeleton, eight five-bone leg chains, one 11-second animation take, and eight foot locator empties named L1–L4 and R1–R4.
+
+The opt-in prototype targets the authored front-left chain L_Leg1 → L_Leg11 → L_Leg12 → L_Leg13 → L_Leg14 and its L1 locator. A custom CCD pass accepts the locator's world position, avoiding a synthetic target bone in the skinned skeleton. It runs after the animation mixer, is authority-only in multiplayer, skips surface transitions and catch presentation, and is enabled with ?spider-ik-prototype=1. All other legs and the default game path remain unchanged.
+
+The solver has synthetic-chain unit tests for chain validation, convergence, root pinning, unreachable-target clamping, and invalid input. These verify the IK math and integration contract, not the imported model's visual quality in a browser. The opt-in single-leg prototype still needs visual testing at normal play speeds and around corners before expanding to more legs.

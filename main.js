@@ -19,6 +19,7 @@ import { SecurityCameraSystem } from "./securityCameras.js?v=20261030-finish-pas
 import { createFunnyDuckEntity, getArachnophobiaMode, setArachnophobiaMode, preloadBiscuitTexture } from "./entityMode.js?v=20261030-finish-pass7";
 import { SpiderHunter } from "./spiderHunter.js?v=20261030-finish-pass7";
 import { SpiderSurfaceController } from "./spiderSurface.js?v=20261102-hand-beam-qte-fix";
+import { SpiderLegIK } from "./spiderLegIK.js";
 import { selectSpiderTarget } from "./multiplayerPolicy.js";
 import {
   SpiderCatchGate,
@@ -5708,6 +5709,8 @@ const SPIDER_RADIUS=1.85;
 const SPIDER_MIN_SPAWN_DISTANCE=13;
 const SPIDER_MAX_SPAWN_DISTANCE=21;
 const SPIDER_GROUND_OFFSET=.08;
+const SPIDER_IK_PROTOTYPE_ENABLED=new URLSearchParams(location.search).get("spider-ik-prototype")==="1";
+let spiderLegIKPrototype=null;
 const SPIDER_BASE_TARGET_SPAN=8.2;
 const SPIDER_SCALE_MULTIPLIER=1.5;
 const SPIDER_TARGET_SPAN=SPIDER_BASE_TARGET_SPAN*SPIDER_SCALE_MULTIPLIER;
@@ -5718,6 +5721,129 @@ let spiderCatchCandidateId=null;
 let spiderTargetRefreshElapsed=0;
 const spiderPerceptionCache=new Map();
 const spiderNoiseClues=new Map();
+
+function setupSpiderLegIKPrototype(model){
+  spiderLegIKPrototype=null;
+  if(!SPIDER_IK_PROTOTYPE_ENABLED)return false;
+  const skinnedMeshes=[];
+  model.traverse(object=>{
+    if(object.isSkinnedMesh&&object.skeleton)skinnedMeshes.push(object);
+  });
+  if(skinnedMeshes.length!==1){
+    console.warn("[DeepSeeker] Spider IK prototype requires exactly one skinned mesh; found",skinnedMeshes.length);
+    return false;
+  }
+  const skeleton=skinnedMeshes[0].skeleton;
+  const chainNames=["L_Leg1","L_Leg11","L_Leg12","L_Leg13","L_Leg14"];
+  const chain=chainNames.map(name=>skeleton.bones.find(bone=>bone.name===name)||null);
+  if(chain.some(bone=>!bone)||chain.some((bone,index)=>index>0&&bone.parent!==chain[index-1])){
+    console.warn("[DeepSeeker] Spider IK prototype could not validate the authored L1 bone chain",{
+      expected:chainNames,
+      found:chain.map(bone=>bone?.name||null),
+    });
+    return false;
+  }
+  const locator=model.getObjectByName("L1");
+  if(!locator||locator.isBone){
+    console.warn("[DeepSeeker] Spider IK prototype could not find the authored L1 foot locator");
+    return false;
+  }
+  try{
+    model.updateMatrixWorld(true);
+    const solver=new SpiderLegIK(chain,{iterations:5,maxStepAngle:.24,tolerance:.025});
+    spiderLegIKPrototype={
+      solver,chainNames,locator,
+      phase:0,previousCycle:0,initialized:false,
+      stance:.62,strideLength:.42,swingLift:.16,
+      stanceAnchor:new THREE.Vector3(),
+      swingStart:new THREE.Vector3(),
+      swingEnd:new THREE.Vector3(),
+      locatorPosition:new THREE.Vector3(),
+      target:new THREE.Vector3(),
+      forward:new THREE.Vector3(),
+      lastResult:null,
+    };
+    console.info("[DeepSeeker] Single-leg IK prototype ready",{
+      chain:chainNames,
+      locator:locator.name,
+      maxReach:solver.maxReach,
+      enabledByQuery:true,
+    });
+    return true;
+  }catch(error){
+    console.warn("[DeepSeeker] Spider IK prototype setup failed",error);
+    spiderLegIKPrototype=null;
+    return false;
+  }
+}
+
+function updateSpiderLegIKPrototype(dt){
+  const prototype=spiderLegIKPrototype;
+  if(!prototype)return;
+  if(
+    !SPIDER_IK_PROTOTYPE_ENABLED||
+    !spiderActive||
+    !multiplayer.isWorldAuthority()||
+    spiderSurfaceController.active||
+    spiderCaughtFreezeTimer>0||
+    spiderRemoteCatchState||
+    houseMode||
+    tutorialOpenRoomActive||
+    adminBackroomsTestMapActive
+  ){
+    prototype.initialized=false;
+    return;
+  }
+  const movingMode=["roam","investigate","hunt","enrage"].includes(normalSpiderHunter.mode);
+  const speed=normalSpiderHunter.speed;
+  if(!movingMode||!Number.isFinite(speed)||speed<.25){
+    prototype.initialized=false;
+    return;
+  }
+  const step=THREE.MathUtils.clamp(Number(dt)||0,0,.05);
+  if(step<=0)return;
+
+  prototype.phase=(prototype.phase+step*(4.5+Math.min(speed,7)*.72))%(Math.PI*2);
+  const cycle=prototype.phase/(Math.PI*2);
+  const isSwing=cycle>=prototype.stance;
+  prototype.locator.getWorldPosition(prototype.locatorPosition);
+  spiderEntity.getWorldDirection(prototype.forward);
+  prototype.forward.y=0;
+  if(prototype.forward.lengthSq()<1e-6)prototype.forward.set(0,0,1);
+  else prototype.forward.normalize();
+
+  if(!prototype.initialized){
+    prototype.stanceAnchor.copy(prototype.locatorPosition);
+    prototype.swingStart.copy(prototype.locatorPosition);
+    prototype.swingEnd.copy(prototype.locatorPosition);
+    prototype.previousCycle=cycle;
+    prototype.initialized=true;
+  }else{
+    const wasSwing=prototype.previousCycle>=prototype.stance;
+    if(wasSwing&&!isSwing){
+      prototype.stanceAnchor.copy(prototype.swingEnd);
+    }else if(!wasSwing&&isSwing){
+      prototype.swingStart.copy(prototype.stanceAnchor);
+      prototype.swingEnd.copy(prototype.locatorPosition)
+        .addScaledVector(prototype.forward,prototype.strideLength);
+      prototype.swingEnd.y=prototype.locatorPosition.y;
+    }
+  }
+
+  if(isSwing){
+    const swingProgress=THREE.MathUtils.clamp(
+      (cycle-prototype.stance)/(1-prototype.stance),0,1
+    );
+    const eased=swingProgress*swingProgress*(3-2*swingProgress);
+    prototype.target.lerpVectors(prototype.swingStart,prototype.swingEnd,eased);
+    prototype.target.y+=Math.sin(Math.PI*swingProgress)*prototype.swingLift;
+  }else{
+    prototype.target.copy(prototype.stanceAnchor);
+  }
+
+  prototype.lastResult=prototype.solver.solve(prototype.target);
+  prototype.previousCycle=cycle;
+}
 
 const SPIDER_PATH_CELL_SIZE=LOW_END_PERFORMANCE?1.8:1.35;
 const SPIDER_PATH_GRID_SIZE=LOW_END_PERFORMANCE?19:31;
@@ -8466,6 +8592,8 @@ function finishSpiderModel(model,animations,sourceName){
     stopSpiderOverlapAnimation();
     spiderWantedState="idle";
   }
+
+  setupSpiderLegIKPrototype(model);
 
   console.log("[DeepSeeker] Spider-Psionic rig loaded",{
     source:sourceName,
@@ -11567,6 +11695,8 @@ function animate(){
   ){
     resetPlayerAfterSpiderCatch();
   }
+
+  updateSpiderLegIKPrototype(dt);
 
   if(!adminBackroomsTestMapActive)publishMultiplayerSpiderSnapshot(dt);
 
