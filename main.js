@@ -11632,6 +11632,28 @@ function animate(){
             spiderBehaviorState=surfaceEvent.behavior;
             spiderRevealLight.visible=false;spiderRevealLight.intensity=0;
             resolveSpiderSurfaceEvent(surfaceEvent);
+
+            // Keep the authored eight-leg gait active during ground-level
+            // approach phases. Wall, ceiling and airborne pounce phases use
+            // their own surface orientation and must not be pinned to the floor.
+            const groundApproachSpeed=
+              spiderSurfaceController.phase==="ground-approach" ? 3.1 :
+              spiderSurfaceController.phase==="approach" ? 3.0 :
+              spiderSurfaceController.phase==="fallback" ? 2.4 : 0;
+            if(spiderGroundGait&&!arachnophobiaMode&&groundApproachSpeed>0&&
+               spiderCaughtFreezeTimer<=0){
+              const forward=new THREE.Vector3(
+                Math.sin(spiderEntity.rotation.y),0,Math.cos(spiderEntity.rotation.y)
+              );
+              spiderGroundGait.update(dt,{
+                speed:groundApproachSpeed,
+                forward,
+                lunge:false
+              });
+              setSpiderAnimation(groundApproachSpeed>=5.9?"run":"chase");
+            }else{
+              spiderGroundGait?.reset();
+            }
           }else{
             normalSpiderHunter.updateHunter(dt,t,huntInfo.target,{
               sprinting:huntInfo.sprinting,flashlightOn:huntInfo.flashlightOn,
