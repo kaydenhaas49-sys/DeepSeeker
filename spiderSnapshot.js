@@ -112,11 +112,21 @@ export function normalizeSpiderSurfaceState(state) {
   if (state.route !== null) {
     const approach = vector3(state.route?.approach);
     const normal = vector3(state.route?.normal);
-    if (!approach || !normal || !finiteRange(state.route?.ceilingY, 0, 20) ||
+    const wallPoint = state.route?.wallPoint === undefined || state.route?.wallPoint === null
+      ? null
+      : vector3(state.route.wallPoint);
+    const bodyOffset = state.route?.bodyOffset === undefined || state.route?.bodyOffset === null
+      ? null
+      : state.route.bodyOffset;
+    if (!approach || !normal || (state.route?.wallPoint !== undefined && state.route?.wallPoint !== null && !wallPoint) ||
+        (bodyOffset !== null && !finiteRange(bodyOffset, 0, 10)) ||
+        !finiteRange(state.route?.ceilingY, 0, 20) ||
         !finiteRange(state.route?.distance, 0, 10000)) return null;
     route = Object.freeze({
       approach,
       normal,
+      wallPoint,
+      bodyOffset,
       ceilingY: state.route.ceilingY,
       distance: state.route.distance,
     });
