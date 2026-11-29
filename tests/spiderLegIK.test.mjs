@@ -1,5 +1,5 @@
 import test from "node:test";
-import { shouldStartSpiderLunge } from "../spiderHunter.js";
+import { shouldStartSpiderLunge, shouldStartSpiderSurfaceAmbush } from "../spiderHunter.js";
 import assert from "node:assert/strict";
 import * as THREE from "three";
 import { SpiderLegIK, SpiderGroundGait, SPIDER_WALL_REACH_LEG_LAYOUT, SPIDER_WALL_CRAWL_TIMING, getWallCrawlPathPose, projectWallFootTargetToReach, projectGroundFootTargetToReach, sortWallReachLegsFrontToBack, applyProceduralFootSwingTarget } from "../spiderLegIK.js";
@@ -294,4 +294,14 @@ test("spiderLungeOnlyStartsForVisibleTargetsInsideItsCloseRangeAndOffCooldown",(
   assert.equal(shouldStartSpiderLunge({...ready,distance:9}),false);
   assert.equal(shouldStartSpiderLunge({...ready,distance:2.5}),false);
   assert.equal(shouldStartSpiderLunge({...ready,mode:"roam"}),false);
+});
+
+
+test("backroomsGroundChaseRunsBeforeTheSurfaceAmbushCanStart",()=>{
+  const ready={mode:"hunt",elapsed:4.25,delay:4.25,alreadyAttempted:false};
+  assert.equal(shouldStartSpiderSurfaceAmbush(ready),true);
+  assert.equal(shouldStartSpiderSurfaceAmbush({...ready,elapsed:4.24}),false);
+  assert.equal(shouldStartSpiderSurfaceAmbush({...ready,mode:"roam"}),false);
+  assert.equal(shouldStartSpiderSurfaceAmbush({...ready,alreadyAttempted:true}),false);
+  assert.equal(shouldStartSpiderSurfaceAmbush({...ready,delay:-1}),false);
 });
