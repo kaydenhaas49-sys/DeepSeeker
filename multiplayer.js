@@ -1,5 +1,13 @@
 import * as THREE from "three";
 import {
+  getFreshPlayerSnapshots,
+  isLocalWorldAuthority,
+  normalizeGameLevel,
+  normalizeRemoteGameLevel,
+  selectConnectedAuthority,
+  serializeGameLevel,
+} from "./multiplayerPolicy.js";
+import {
   createHazmatCharacter,
   createRemoteFlashlight,
   updateRemoteFlashlight,
@@ -70,7 +78,7 @@ export class Multiplayer {
   constructor({ scene, player, getLevel, getFlashlightOn, onStatus, onCount, onRoster, onGameStart, onSharedFall, onChat, onWorldEvent }) {
     this.scene = scene;
     this.player = player;
-    this.getLevel = getLevel;
+    this.getLevel = getLevel || (() => "backrooms");
     this.getFlashlightOn = getFlashlightOn || (() => true);
     this.onStatus = onStatus || (() => {});
     this.onCount = onCount || (() => {});
@@ -117,27 +125,75 @@ export class Multiplayer {
       .slice(0, 32) || "main";
   }
 
-  getWorldAuthorityId(){
-    const connected=new Set([
+  getWorldAuthorityId() {
+    const connected = new Set([
       ...(this.playerId ? [String(this.playerId)] : []),
-      ...Array.from(this.players.keys(),id=>String(id))
+      ...Array.from(this.players.keys(), id => String(id)),
     ].filter(Boolean));
-    // Preserve the room's join order so a newcomer can't take over spider
-    // simulation just because its generated ID sorts before the host's ID.
-    for(const id of this.roomPlayerOrder){
-      if(connected.has(String(id))) return String(id);
-    }
-    return connected.values().next().value||null;
+    return selectConnectedAuthority(this.roomPlayerOrder, connected);
   }
 
-  isWorldAuthority(){
-    // Solo play and temporarily disconnected rooms still need local enemy AI.
-    // Once this socket has a room identity, elect exactly one multiplayer host.
-    if(!this.server || !this.playerId || !this.socket || this.socket.readyState!==WebSocket.OPEN){
-      return true;
+  isWorldAuthority() {
+    const multiplayerConfigured = Boolean(this.server);
+    const socketOpen = Boolean(
+      this.socket &&
+      typeof WebSocket !== "undefined" &&
+      this.socket.readyState === WebSocket.OPEN
+    );
+    return isLocalWorldAuthority({
+      solo: !multiplayerConfigured,
+      multiplayerConfigured,
+      socketOpen,
+      localId: this.playerId,
+      authorityId: this.getWorldAuthorityId(),
+    });
+  }
+
+  getPlayerSnapshots(nowMs = performance.now(), maxAgeMs = 3500) {
+    const records = [];
+    const localPosition = this.player?.pos;
+    if (this.playerId || !this.server) {
+      records.push({
+        id: this.playerId || "local-solo",
+        level: normalizeGameLevel(this.getLevel()),
+        x: localPosition?.x,
+        z: localPosition?.z,
+        yaw: this.player?.yaw,
+        pitch: this.player?.pitch,
+        crouched: Boolean(this.player?.crouched),
+        caught: Boolean(this.player?.spiderCaught),
+        flashlight: Boolean(this.getFlashlightOn()),
+        moving: Boolean(this.player?.isMoving),
+        running: Boolean(this.player?.isRunning),
+        active: true,
+        validPosition: typeof localPosition?.x === "number" && Number.isFinite(localPosition.x) &&
+          typeof localPosition?.z === "number" && Number.isFinite(localPosition.z),
+        receivedAtMs: nowMs,
+      });
     }
-    const authority=this.getWorldAuthorityId();
-    return Boolean(authority && authority===String(this.playerId));
+
+    for (const remote of this.players.values()) {
+      const state = remote.current || remote.target;
+      if (!state) continue;
+      records.push({
+        id: remote.id,
+        level: state.level,
+        x: state.x,
+        z: state.z,
+        yaw: state.yaw,
+        pitch: state.pitch,
+        crouched: state.crouched,
+        caught: state.spiderCaught,
+        flashlight: state.flashlight,
+        moving: state.moving,
+        running: state.running,
+        active: true,
+        validPosition: state.validPosition === true,
+        receivedAtMs: remote.lastStateReceivedAt,
+      });
+    }
+
+    return getFreshPlayerSnapshots(records, nowMs, maxAgeMs);
   }
 
   getServerUrl() {
@@ -221,8 +277,12 @@ export class Multiplayer {
         this.disposeRemotePlayer(remote);
       }
       this.players.clear();
+      this.roomPlayerOrder = [];
       this.playerId = null;
+      this.lastRemoteWorldEventSequences.clear();
+      this.lastRemoteWorldEventSequence = 0;
       this.onCount(0, 10);
+      this.onRoster([]);
 
       if (!this.closedManually) {
         this.setStatus("MULTIPLAYER RECONNECTING...");
@@ -356,20 +416,23 @@ export class Multiplayer {
         break;
 
       case "state": {
-        if (!data.id || data.id === this.playerId) return;
+        if (data.id === undefined || data.id === null || String(data.id).trim() === "") return;
+        if (this.playerId !== null && String(data.id) === String(this.playerId)) return;
 
+        const remoteId = String(data.id);
         const nextState = this.normalizeState(data.state);
-        let remote = this.players.get(data.id);
+        let remote = this.players.get(remoteId);
 
         if (!remote) {
           this.addOrUpdatePlayer({
-            id: data.id,
+            id: remoteId,
             name: nextState.playerName || "Player",
             state: data.state || {},
           });
-          remote = this.players.get(data.id);
+          remote = this.players.get(remoteId);
         } else {
           remote.target = nextState;
+          remote.lastStateReceivedAt = performance.now();
         }
 
         if(remote){
@@ -382,18 +445,19 @@ export class Multiplayer {
         }
 
         this.checkSharedFall(nextState);
-        this.checkRemoteWorldEvent(nextState,data.id);
+        this.checkRemoteWorldEvent(nextState,remoteId);
         break;
       }
 
       case "player_left": {
-        if (!data.id) return;
-        this.roomPlayerOrder=this.roomPlayerOrder.filter(id=>id!==String(data.id));
-        const remote = this.players.get(data.id);
+        if (data.id === undefined || data.id === null || String(data.id).trim() === "") return;
+        const remoteId = String(data.id);
+        this.roomPlayerOrder=this.roomPlayerOrder.filter(id=>id!==remoteId);
+        const remote = this.players.get(remoteId);
         if (!remote) return;
 
         this.disposeRemotePlayer(remote);
-        this.players.delete(data.id);
+        this.players.delete(remoteId);
         this.updateCount();
         break;
       }
@@ -408,7 +472,7 @@ export class Multiplayer {
   updateCount() {
     this.onCount(Math.min(10, this.players.size + (this.playerId ? 1 : 0)), 10);
     this.onRoster([
-      {id:this.playerId, name:this.getPlayerName(), self:true},
+      ...(this.playerId ? [{id:this.playerId, name:this.getPlayerName(), self:true}] : []),
       ...Array.from(this.players.values()).map(remote=>({
         id:remote.id,
         name:remote.name || "Player",
@@ -418,8 +482,10 @@ export class Multiplayer {
   }
 
   normalizeState(state) {
-    const x = Number(state?.x);
-    const z = Number(state?.z);
+    const validPosition = typeof state?.x === "number" && Number.isFinite(state.x) &&
+      typeof state?.z === "number" && Number.isFinite(state.z);
+    const x = validPosition ? state.x : 0;
+    const z = validPosition ? state.z : 0;
     const yaw = Number(state?.yaw);
 
     const fallSequence = Number(state?.fallSequence);
@@ -428,13 +494,10 @@ export class Multiplayer {
     return {
       x: Number.isFinite(x) ? x : 0,
       z: Number.isFinite(z) ? z : 0,
+      validPosition,
       yaw: Number.isFinite(yaw) ? yaw : 0,
       pitch: Number.isFinite(Number(state?.pitch)) ? Number(state.pitch) : 0,
-      level: state?.level==="house" || state?.level==="apartment"
-        ? "house"
-        : state?.level==="poolrooms"
-          ? "poolrooms"
-          : "backrooms",
+      level: normalizeRemoteGameLevel(state?.level),
       crouched: Boolean(state?.crouched),
       spiderCaught: Boolean(state?.spiderCaught),
       moving: Boolean(state?.moving),
@@ -550,19 +613,20 @@ export class Multiplayer {
   }
 
   addOrUpdatePlayer(player) {
-    if (!player?.id || player.id === this.playerId) return;
-    const roomId=String(player.id);
+    if (player?.id === undefined || player?.id === null) return;
+    const roomId = String(player.id);
+    if (!roomId || (this.playerId !== null && roomId === String(this.playerId))) return;
     if(!this.roomPlayerOrder.includes(roomId)) this.roomPlayerOrder.push(roomId);
 
-    let remote = this.players.get(player.id);
+    let remote = this.players.get(roomId);
 
     if (!remote) {
       const group = new THREE.Group();
-      group.name = "RemoteHazmatPlayer_" + player.id;
+      group.name = "RemoteHazmatPlayer_" + roomId;
       this.scene.add(group);
 
       remote = {
-        id: player.id,
+        id: roomId,
         name: player.name || "Player",
         group,
         model: null,
@@ -578,14 +642,15 @@ export class Multiplayer {
         movingBlend:0,
         playAnimation:null,
         animationName:"",
+        lastStateReceivedAt:0,
       };
 
-      this.players.set(player.id, remote);
+      this.players.set(roomId, remote);
       this.createNameplate(remote);
 
       createHazmatCharacter()
         .then(character=>{
-          if(!this.players.has(player.id)){
+          if(!this.players.has(roomId)){
             disposeRemoteCharacterInstance(character.model);
             character.mixer?.stopAllAction();
             return;
@@ -610,6 +675,7 @@ export class Multiplayer {
 
     if(player.state){
       remote.target = this.normalizeState(player.state);
+      remote.lastStateReceivedAt = performance.now();
       if(!remote.hasInitialState){
         remote.current={...remote.target};
         remote.movingBlend=remote.current.moving ? 1 : 0;
@@ -679,12 +745,15 @@ export class Multiplayer {
   sendState(force = false) {
     if (!this.socket || this.socket.readyState !== WebSocket.OPEN) return;
 
+    const level = serializeGameLevel(this.getLevel());
+    if (!level) return;
+
     const state = {
       x: Number(this.player.pos.x.toFixed(3)),
       z: Number(this.player.pos.z.toFixed(3)),
       yaw: Number(this.player.yaw.toFixed(2)),
       pitch: Number(this.player.pitch.toFixed(2)),
-      level: this.getLevel?.()==="house" || this.getLevel?.()==="apartment" ? "house" : "backrooms",
+      level,
       crouched: Boolean(this.player.crouched),
       spiderCaught: Boolean(this.player.spiderCaught),
       moving: Math.hypot(this.player.vel.x,this.player.vel.z)>.35,
@@ -746,6 +815,8 @@ export class Multiplayer {
       this.sendState();
     }
 
+    const localLevel = normalizeGameLevel(this.getLevel());
+    const stateNow = performance.now();
     for (const remote of this.players.values()) {
       remote.current.x = THREE.MathUtils.lerp(
         remote.current.x,
@@ -762,6 +833,7 @@ export class Multiplayer {
       remote.current.pitch+=
         (remote.target.pitch-remote.current.pitch)*turnAlpha;
       remote.current.level=remote.target.level;
+      remote.current.validPosition=remote.target.validPosition;
       remote.current.crouched=remote.target.crouched;
       remote.current.spiderCaught=remote.target.spiderCaught;
 
@@ -783,15 +855,18 @@ export class Multiplayer {
       );
       remote.group.rotation.y = remote.current.yaw + Math.PI;
 
-      const sameLevel = remote.current.level === (this.getLevel?.()||"backrooms");
+      const sameLevel = remote.current.level !== null && remote.current.level === localLevel;
       const dx = remote.current.x - this.player.pos.x;
       const dz = remote.current.z - this.player.pos.z;
       const nearby = dx * dx + dz * dz < REMOTE_RENDER_DISTANCE * REMOTE_RENDER_DISTANCE;
-      remote.group.visible = sameLevel && nearby;
+      const stateAge = stateNow - remote.lastStateReceivedAt;
+      const stateFresh = Number.isFinite(stateAge) && stateAge >= 0 && stateAge <= 3500;
+      const stateRenderable = remote.current.validPosition === true && stateFresh && sameLevel && nearby;
+      remote.group.visible = stateRenderable;
 
       if(remote.nameplate){
-        remote.nameplate.sprite.visible = sameLevel && nearby;
-        remote.nameplate.material.opacity = sameLevel && nearby
+        remote.nameplate.sprite.visible = stateRenderable;
+        remote.nameplate.material.opacity = stateRenderable
           ? Math.min(1,Math.max(0,(45-Math.sqrt(dx*dx+dz*dz))/15))
           : 0;
       }
@@ -821,7 +896,7 @@ export class Multiplayer {
             remote.current.z-Math.cos(remote.current.yaw)*.20
           );
         }
-        const beamEnabled=remote.current.flashlight && sameLevel && nearby;
+        const beamEnabled=remote.current.flashlight && stateRenderable;
         updateRemoteFlashlight(
           remote.remoteLight,
           remote.remoteLight.origin,
@@ -859,5 +934,11 @@ export class Multiplayer {
       this.disposeRemotePlayer(remote);
     }
     this.players.clear();
+    this.roomPlayerOrder = [];
+    this.playerId = null;
+    this.lastRemoteWorldEventSequences.clear();
+    this.lastRemoteWorldEventSequence = 0;
+    this.onCount(0, 10);
+    this.onRoster([]);
   }
 }

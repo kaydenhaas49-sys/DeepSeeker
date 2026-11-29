@@ -24,6 +24,7 @@ The user explicitly authorized this staged repair program and directed autonomou
 ## Design
 
 - Use a single validated level set: `backrooms`, `house`, `poolrooms`. Accept `apartment` only as a compatibility alias for `house`; an absent legacy level may default to Backrooms, but an unknown explicit level is invalid and must not make a player eligible.
+- Serialize local levels with a strict canonical serializer; normalize incoming legacy absence to Backrooms and explicit unknown values to invalid. Drop invalid/stale remote records from AI candidate snapshots.
 - Elect the authority deterministically from the connected roster's join order. In solo mode, local simulation is authoritative. In configured multiplayer, a closed/missing socket, missing room identity or uncertain roster means **no local authority**; this prevents network partitions from creating competing local simulations.
 - Build a normalized local-plus-remote player candidate list on the current authority. Exclude wrong-level, caught, stale, invalid and inactive players. Cache line-of-sight checks at a bounded cadence. Select visible candidates by distance with a configurable switch margin; preserve the current target when it remains eligible and a challenger is not meaningfully better. Recent validated sound can seed investigation when no player is visible.
 - Keep the spider independent of the player rendering model: pass an adapter containing stable player ID, position, eye height, stance, sprint and flashlight state to the hunter and surface encounter paths.

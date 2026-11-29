@@ -14,6 +14,51 @@ export function normalizeGameLevel(value) {
   return GAME_LEVELS.has(level) ? level : null;
 }
 
+export function serializeGameLevel(value) {
+  return normalizeGameLevel(value);
+}
+
+export function normalizeRemoteGameLevel(value) {
+  if (value === undefined) return "backrooms";
+  return normalizeGameLevel(value);
+}
+
+export function getFreshPlayerSnapshots(records, nowMs, maxAgeMs = 3500) {
+  if (!Number.isFinite(nowMs) || !Number.isFinite(maxAgeMs) || maxAgeMs < 0) {
+    return Object.freeze([]);
+  }
+
+  const snapshots = [];
+  for (const record of records || []) {
+    if (!record || !normalizeId(record.id)) continue;
+    if (record.active !== true || record.caught === true) continue;
+    if (record.validPosition !== true) continue;
+    if (typeof record.x !== "number" || !Number.isFinite(record.x)) continue;
+    if (typeof record.z !== "number" || !Number.isFinite(record.z)) continue;
+
+    const receivedAtMs = record.receivedAtMs;
+    if (
+      typeof receivedAtMs !== "number" ||
+      !Number.isFinite(receivedAtMs) ||
+      receivedAtMs < 0 ||
+      receivedAtMs > nowMs ||
+      nowMs - receivedAtMs > maxAgeMs
+    ) continue;
+
+    const level = normalizeRemoteGameLevel(record.level);
+    if (!level) continue;
+
+    snapshots.push(Object.freeze({
+      ...record,
+      id: normalizeId(record.id),
+      level,
+      receivedAtMs,
+    }));
+  }
+
+  return Object.freeze(snapshots);
+}
+
 export function selectConnectedAuthority(joinOrder, connectedIds) {
   const connected = new Set(
     Array.from(connectedIds || [])
@@ -27,8 +72,7 @@ export function selectConnectedAuthority(joinOrder, connectedIds) {
     if (connected.has(normalized)) return normalized;
   }
 
-  for (const id of connected) return id;
-  return null;
+  return Array.from(connected).sort((a, b) => a < b ? -1 : a > b ? 1 : 0)[0] || null;
 }
 
 export function isLocalWorldAuthority({

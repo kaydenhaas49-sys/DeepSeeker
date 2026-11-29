@@ -53,18 +53,18 @@
 ### Task 2: Multiplayer level, authority and remote-state lifecycle
 
 **Files:**
-- Modify: `multiplayer.js`
+- Modify: `multiplayer.js`, `multiplayerPolicy.js`
 - Test: `tests/multiplayerPolicy.test.mjs`
 
 **Interfaces:** consume Task 1 policy functions.
 
-- [ ] Add `configuredRoomWithoutOpenSocketHasNoAuthority` and `sendsCanonicalPoolroomsLevel` before integration; these tests must first fail against current code.
-- [ ] Run that test and observe the expected failure against the current behavior.
-- [ ] Integrate canonical level normalization in both `sendState` and `normalizeState`.
-- [ ] Make disconnected configured rooms non-authoritative; preserve local authority only when multiplayer is not configured (solo).
-- [ ] Track remote state receipt time and expose a read-only normalized eligible-player snapshot for `main.js`; remove/clear stale remote entries with disconnect cleanup.
-- [ ] Add tests for missing socket, reconnect identity, roster order, aliases and Poolrooms.
-- [ ] Run all policy tests and top-level JS syntax checks.
+- [x] Add `serializesCanonicalPoolroomsLevel`, `defaultsOnlyMissingLegacyLevelToBackrooms`, `keepsUnknownRemoteLevelInvalid`, and `filtersStaleOrInvalidPlayerSnapshots` before integration.
+- [x] Run the new tests and observe the expected missing-export assertions.
+- [x] Implement `serializeGameLevel(value)`, `normalizeRemoteGameLevel(value)` and `getFreshPlayerSnapshots(records, nowMs, maxAgeMs = 3500)` in `multiplayerPolicy.js`; tests cover strict outbound values, legacy absence, explicit unknown values, freshness, level validity and caught/invalid-position records.
+- [x] Integrate canonical level normalization in both `sendState` and `normalizeState`.
+- [x] Use Task 1 authority policy in `getWorldAuthorityId()` and `isWorldAuthority()`; multiplayer configured with a closed socket or no room ID does not locally simulate. Authority fallback ordering is locale-independent.
+- [x] Track remote state receipt time, preserve position validity, and expose immutable player snapshots for `main.js`; filter stale snapshots and clear remote entries on disconnect.
+- [x] Run all policy tests and top-level JS syntax checks; interface check and `git diff --check` pass.
 - [ ] Commit `fix: keep multiplayer authority and levels consistent`.
 
 ### Task 3: Guest noise and all-player spider targeting
