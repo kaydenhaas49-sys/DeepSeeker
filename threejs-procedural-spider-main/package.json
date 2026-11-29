@@ -1,0 +1,29 @@
+{
+  "name": "procedural-spider",
+  "version": "1.0.0",
+  "description": "A self-stabilizing procedural spider you can walk, climb, and leap across any terrain. Analytic IK legs, a flexible articulated body, and jumps that latch onto walls. Built with Three.js.",
+  "type": "module",
+  "author": "Majid Manzarpour (https://x.com/majidmanzarpour)",
+  "homepage": "https://proceduralspider.netlify.app",
+  "license": "MIT",
+  "keywords": [
+    "three.js",
+    "procedural-animation",
+    "inverse-kinematics",
+    "spider",
+    "creature",
+    "webgl",
+    "gamedev"
+  ],
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --port 4173"
+  },
+  "dependencies": {
+    "three": "^0.169.0"
+  },
+  "devDependencies": {
+    "vite": "^5.4.0"
+  }
+}
