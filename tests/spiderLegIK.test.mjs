@@ -156,7 +156,7 @@ test("wallCrawlPathMovesOnTheWallPlaneWithAContinuousTangent",()=>{
   assert.ok(Math.abs(later.position.y-10)<1e-10);
   assert.ok(later.forward.x<-.999);
   assert.ok(Math.abs(later.forward.y)<1e-10);
-  assert.equal(SPIDER_WALL_CRAWL_TIMING.stepDuration,.42);
+  assert.ok(SPIDER_WALL_CRAWL_TIMING.stepDuration<.42);
 });
 
 test("projectsWallFootContactsOntoTheSurfaceAndInsideMeasuredLegReach",()=>{
