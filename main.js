@@ -19,7 +19,7 @@ import { SecurityCameraSystem } from "./securityCameras.js?v=20261030-finish-pas
 import { createFunnyDuckEntity, getArachnophobiaMode, setArachnophobiaMode, preloadBiscuitTexture } from "./entityMode.js?v=20261030-finish-pass7";
 import { SpiderHunter } from "./spiderHunter.js?v=20261030-finish-pass7";
 import { SpiderSurfaceController } from "./spiderSurface.js?v=20261102-hand-beam-qte-fix";
-import { SpiderLegIK, SPIDER_WALL_REACH_LEG_LAYOUT, getSequentialWallReachState } from "./spiderLegIK.js";
+import { SpiderLegIK, SPIDER_WALL_REACH_LEG_LAYOUT, getSequentialWallReachState, applyProceduralFootSwingTarget } from "./spiderLegIK.js";
 import { selectSpiderTarget } from "./multiplayerPolicy.js";
 import {
   SpiderCatchGate,
@@ -9729,17 +9729,17 @@ function updateAdminBackroomsTestMapCrawler(dt){
     );
 
     if(state.phase==="climbing"){
-      leg.target.lerpVectors(leg.floorAnchor,leg.wallTarget,state.progress);
-      const arc=Math.sin(Math.PI*state.progress);
-      leg.target.y+=arc*.42;
-      leg.target.z+=arc*.32;
+      applyProceduralFootSwingTarget(
+        leg.target,leg.floorAnchor,leg.wallTarget,state.progress,
+        {liftY:.42,liftZ:.32}
+      );
       movingLeg=leg.id;
       movingMode="REACHING";
     }else if(state.phase==="releasing"){
-      leg.target.lerpVectors(leg.wallTarget,leg.floorAnchor,state.progress);
-      const arc=Math.sin(Math.PI*state.progress);
-      leg.target.y+=arc*.38;
-      leg.target.z+=arc*.26;
+      applyProceduralFootSwingTarget(
+        leg.target,leg.wallTarget,leg.floorAnchor,state.progress,
+        {liftY:.38,liftZ:.26}
+      );
       movingLeg=leg.id;
       movingMode="RELEASING";
     }else if(state.phase==="wall"){

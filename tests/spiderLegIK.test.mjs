@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
-import { SpiderLegIK, SPIDER_WALL_REACH_LEG_LAYOUT, SPIDER_WALL_REACH_TIMING, getSequentialWallReachState } from "../spiderLegIK.js";
+import { SpiderLegIK, SPIDER_WALL_REACH_LEG_LAYOUT, SPIDER_WALL_REACH_TIMING, getSequentialWallReachState, applyProceduralFootSwingTarget } from "../spiderLegIK.js";
 
 function makeChain(){
   const rig=new THREE.Group();
@@ -103,4 +103,31 @@ test("wallReachMovesOneLegAtATimeAndReleasesInReverseOrder",()=>{
   assert.equal(getSequentialWallReachState(releaseBase+.1,count-1,count).phase,"releasing");
   assert.equal(getSequentialWallReachState(releaseBase+.1,0,count).phase,"wall");
   assert.equal(getSequentialWallReachState(releaseBase+(count-1)*stepInterval+moveDuration+.2,0,count).phase,"floor");
+});
+
+
+test("usesTheUploadedProceduralSpiderFootfallCurveForWorldSpaceWallTargets",()=>{
+  const from=new THREE.Vector3(1,2,3);
+  const to=new THREE.Vector3(9,6,-1);
+  const target=new THREE.Vector3();
+  const progress=.25;
+  applyProceduralFootSwingTarget(target,from,to,progress,{liftY:.42,liftZ:.32});
+
+  const eased=progress*progress*(3-2*progress);
+  const lift=Math.sin(Math.PI*Math.pow(progress,.82));
+  assert.ok(Math.abs(target.x-(from.x+(to.x-from.x)*eased))<1e-10);
+  assert.ok(Math.abs(target.y-(from.y+(to.y-from.y)*eased+lift*.42))<1e-10);
+  assert.ok(Math.abs(target.z-(from.z+(to.z-from.z)*eased+lift*.32))<1e-10);
+
+  applyProceduralFootSwingTarget(target,from,to,0,{liftY:.42,liftZ:.32});
+  assert.ok(target.distanceTo(from)<1e-10);
+  applyProceduralFootSwingTarget(target,from,to,1,{liftY:.42,liftZ:.32});
+  assert.ok(target.distanceTo(to)<1e-10);
+});
+
+test("wallReachExposesRawStepProgressForTheReferenceFootfallCurve",()=>{
+  const {moveDuration}=SPIDER_WALL_REACH_TIMING;
+  const state=getSequentialWallReachState(moveDuration*.25,0,8);
+  assert.equal(state.phase,"climbing");
+  assert.ok(Math.abs(state.progress-.25)<1e-10);
 });

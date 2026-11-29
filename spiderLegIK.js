@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { smooth as referenceFootfallSmooth } from "./threejs-procedural-spider-main/src/core/dynamics.js";
 
 export const SPIDER_WALL_REACH_LEG_LAYOUT=Object.freeze([
   Object.freeze({id:"L1",side:"left",chain:["L_Leg1","L_Leg11","L_Leg12","L_Leg13","L_Leg14"],wallHeight:7.3}),
@@ -35,7 +36,7 @@ export function getSequentialWallReachState(
   if(phase<sequenceDuration){
     if(phase<climbStart)return {phase:"floor",progress:0};
     if(phase<climbStart+moveDuration){
-      return {phase:"climbing",progress:easeWallReachProgress((phase-climbStart)/moveDuration)};
+      return {phase:"climbing",progress:THREE.MathUtils.clamp((phase-climbStart)/moveDuration,0,1)};
     }
     return {phase:"wall",progress:1};
   }
@@ -43,18 +44,33 @@ export function getSequentialWallReachState(
   const lowerStart=releaseStart+(count-1-index)*stepInterval;
   if(phase<lowerStart)return {phase:"wall",progress:1};
   if(phase<lowerStart+moveDuration){
-    return {phase:"releasing",progress:easeWallReachProgress((phase-lowerStart)/moveDuration)};
+    return {phase:"releasing",progress:THREE.MathUtils.clamp((phase-lowerStart)/moveDuration,0,1)};
   }
   if(phase<releaseStart+sequenceDuration)return {phase:"floor",progress:0};
   return {phase:"floor",progress:0};
 }
 
-// Match the reference project's smooth footfall timing: feet ease into and out of
-// a step instead of moving at a constant speed. The wall-reach test keeps its
-// deliberate one-leg-at-a-time sequence and world-space contact anchors.
-function easeWallReachProgress(value){
-  const t=THREE.MathUtils.clamp(Number(value)||0,0,1);
-  return t*t*(3-2*t);
+/**
+ * Apply the uploaded reference project's procedural footfall curve to a
+ * world-space contact transition. Its Spider.js uses smooth(t) for travel and
+ * sin(pi * t^0.82) for the swing lift.
+ *
+ * DeepSeeker retains its authored one-leg-at-a-time sequence and five-bone
+ * CCD rig; only the end-effector trajectory is adapted from the reference.
+ */
+export function applyProceduralFootSwingTarget(
+  out,
+  from,
+  to,
+  progress,
+  {liftY=0,liftZ=0}={}
+){
+  const t=THREE.MathUtils.clamp(Number(progress)||0,0,1);
+  out.lerpVectors(from,to,referenceFootfallSmooth(t));
+  const lift=Math.sin(Math.PI*Math.pow(t,.82));
+  out.y+=lift*liftY;
+  out.z+=lift*liftZ;
+  return out;
 }
 
 function finiteVector3(value){
