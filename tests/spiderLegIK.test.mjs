@@ -489,3 +489,37 @@ test("productionWallCrawlUsesTheTestMapsSingleFrontToBackFootStepping",()=>{
   assert.equal(gait.initialized,false);
   assert.equal(gait.activeLegIndex,-1);
 });
+
+
+test("productionWallApproachMovesIntoTheTestMapsCloseWallContactClearance",()=>{
+  const entity=new THREE.Group();
+  entity.position.set(0,.08,0);
+  const wall=new THREE.Mesh(
+    new THREE.BoxGeometry(12,4.25,.2),
+    new THREE.MeshBasicMaterial()
+  );
+  wall.position.set(0,2.125,-3);
+  wall.updateMatrixWorld(true);
+  const controller=new SpiderSurfaceController({
+    entity,
+    getWallMeshes:()=>[wall],
+    isBlocked:()=>false,
+    moveOnPlane:(dt,x,z)=>{
+      entity.position.x=x;
+      entity.position.z=z;
+      return true;
+    },
+    groundY:.08,
+    bodyRadius:1.0
+  });
+  assert.equal(controller.startAmbush(),true);
+  const route=controller.route;
+  assert.ok(route.wallPoint,"the route should retain the actual wall contact point");
+  assert.ok(route.bodyOffset>1.4,"ground approach should respect the collision radius");
+  controller.update(.05,{pos:new THREE.Vector3(0,0,5)});
+  assert.equal(controller.phase,"wall");
+  const bodyToWall=entity.position.clone().sub(controller.wallSurfacePoint);
+  const normalDistance=bodyToWall.dot(controller.wallNormal);
+  assert.ok(Math.abs(normalDistance-.42)<.015,
+    "the body should close to the same 0.42m clearance used by the test map");
+});
