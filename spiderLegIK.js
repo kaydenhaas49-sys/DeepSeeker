@@ -288,13 +288,15 @@ export class SpiderGroundGait {
     walkLift=.17,
     runLift=.30,
     lungeLift=.42,
+    bodyDrop=.16,
+    bodyBob=.025,
   }={}){
     if(!entity?.isObject3D||!model?.isObject3D){
       throw new TypeError("SpiderGroundGait requires an entity and model Object3D");
     }
-    if(![groundY,reachRatio,stanceRatio,walkStride,runStride,walkLift,runLift,lungeLift].every(Number.isFinite)||
+    if(![groundY,reachRatio,stanceRatio,walkStride,runStride,walkLift,runLift,lungeLift,bodyDrop,bodyBob].every(Number.isFinite)||
        reachRatio<=0||reachRatio>1||stanceRatio<=0||stanceRatio>=1||
-       walkStride<=0||runStride<=0||walkLift<0||runLift<0||lungeLift<0){
+       walkStride<=0||runStride<=0||walkLift<0||runLift<0||lungeLift<0||bodyDrop<0||bodyBob<0){
       throw new TypeError("SpiderGroundGait tuning values are invalid");
     }
     this.entity=entity;
@@ -307,6 +309,8 @@ export class SpiderGroundGait {
     this.walkLift=walkLift;
     this.runLift=runLift;
     this.lungeLift=lungeLift;
+    this.bodyDrop=bodyDrop;
+    this.bodyBob=bodyBob;
     this.phase=0;
     this.initialized=false;
     this.legs=[];
@@ -385,6 +389,8 @@ export class SpiderGroundGait {
     const stride=running?this.runStride:this.walkStride;
     const lift=lunge?this.lungeLift:running?this.runLift:this.walkLift;
     this.phase=(this.phase+delta*moveSpeed/stride)%1;
+    this.entity.position.y=this.groundY-this.bodyDrop+Math.sin(this.phase*Math.PI*4)*this.bodyBob;
+    this.entity.updateMatrixWorld(true);
 
     const travel=forward?.isVector3?forward.clone():new THREE.Vector3(
       Math.sin(this.entity.rotation.y),0,Math.cos(this.entity.rotation.y)
