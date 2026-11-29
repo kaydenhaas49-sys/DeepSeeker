@@ -4,6 +4,13 @@ import { normalizeSpiderHunterState } from "./spiderSnapshot.js";
 
 const HUNTER_MODES_FOR_SNAPSHOT = new Set(["hidden", "roam", "investigate", "hunt", "enrage"]);
 
+export function shouldStartSpiderLunge({mode,distance,targetVisible,cooldown}={}){
+  return (mode==="hunt"||mode==="enrage")&&
+    targetVisible===true&&
+    Number.isFinite(distance)&&distance>=3.6&&distance<=8.2&&
+    Number.isFinite(cooldown)&&cooldown<=0;
+}
+
 /**
  * SpiderHunter
  * A self-contained spider enemy controller for DeepSeeker.
@@ -74,6 +81,10 @@ export class SpiderHunter {
     this.tutorialTime = 0;
     this.tutorialStatic = false;
     this.chaseStarted = false;
+    this.lungeActive=false;
+    this.lungeElapsed=0;
+    this.lungeDuration=.46;
+    this.lungeCooldown=2.6;
 
     this.pathCell = Math.max(0.75,pathCell);
     this.pathRadiusCells = Math.max(7,pathRadiusCells);
@@ -94,6 +105,10 @@ export class SpiderHunter {
   setMode(mode) {
     if(this.mode===mode) return;
     this.mode=mode;
+    if(mode!=="hunt"&&mode!=="enrage"){
+      this.lungeActive=false;
+      this.lungeElapsed=0;
+    }
     this.path.length=0;
     this.pathIndex=0;
     this.hasPathTarget=false;
@@ -138,6 +153,9 @@ export class SpiderHunter {
     this.investigateSearchTimer=0;
     this.tutorialStatic=false;
     this.chaseStarted=false;
+    this.lungeActive=false;
+    this.lungeElapsed=0;
+    this.lungeCooldown=2.6+Math.random()*1.5;
     this.speed=0;
     this.visualRig.setFrozen(false);
     this.setMode("roam");
@@ -205,6 +223,8 @@ export class SpiderHunter {
     this.speed = 0;
     this.tutorialTime = 0;
     this.chaseStarted = false;
+    this.lungeActive=false;
+    this.lungeElapsed=0;
     this.position.y = 0.02;
     this.group.rotation.x = 0;
     this.group.rotation.z = 0;
@@ -255,6 +275,7 @@ export class SpiderHunter {
     this.tutorialTime = 0;
     this.path.length = 0;
     this.pathIndex = 0;
+    this.lungeCooldown=Math.min(this.lungeCooldown,1.35);
     this.setMode("hunt");
     this.visualRig.root.visible = true;
     this.group.visible = true;
@@ -349,13 +370,40 @@ export class SpiderHunter {
       return;
     }
 
-    const speed=this.mode==="enrage"?7.2:5.1;
+    const baseSpeed=this.mode==="enrage"?7.2:5.1;
+    if(!this.lungeActive){
+      this.lungeCooldown=Math.max(0,this.lungeCooldown-dt);
+      if(shouldStartSpiderLunge({
+        mode:this.mode,distance,targetVisible:visible,cooldown:this.lungeCooldown
+      })){
+        this.lungeActive=true;
+        this.lungeElapsed=0;
+        this.path.length=0;
+        this.pathIndex=0;
+        this.hasPathTarget=false;
+      }
+    }
+
+    let movementSpeed=baseSpeed;
+    if(this.lungeActive){
+      this.lungeElapsed+=dt;
+      const progress=THREE.MathUtils.clamp(this.lungeElapsed/this.lungeDuration,0,1);
+      // A sharp acceleration followed by a clean recovery makes the burst
+      // read as a spider lunge without teleporting or bypassing pathfinding.
+      movementSpeed+=3.1*Math.sin(Math.PI*progress);
+      if(progress>=1){
+        this.lungeActive=false;
+        this.lungeElapsed=0;
+        this.lungeCooldown=5.4+Math.random()*2.6;
+      }
+    }
+
     this.updatePath(dt,this.lastKnownTarget.x,this.lastKnownTarget.z);
-    const moved=this.followPath(dt,speed);
+    const moved=this.followPath(dt,movementSpeed,this.lungeActive?13.5:4.8);
     if(!moved && !this.path.length) this.speed=THREE.MathUtils.damp(this.speed,0,8,dt);
     const waypoint=this.path[this.pathIndex];
-    if(waypoint) this.faceToward({x:waypoint[0],z:waypoint[1]},9);
-    else this.faceToward(this.lastKnownTarget,7);
+    if(waypoint) this.faceToward({x:waypoint[0],z:waypoint[1]},this.lungeActive?13:9);
+    else this.faceToward(this.lastKnownTarget,this.lungeActive?13:7);
     this.animateLegs(dt,Math.max(this.speed,.15));
   }
 
@@ -716,7 +764,7 @@ export class SpiderHunter {
     return bestFallback===startNode?[]:reconstruct(bestFallback);
   }
 
-  followPath(dt,speed) {
+  followPath(dt,speed,acceleration=4.8) {
     if(!this.path.length || this.pathIndex>=this.path.length){
       this.speed=THREE.MathUtils.damp(this.speed,0,5,dt);
       return false;
@@ -749,11 +797,11 @@ export class SpiderHunter {
         this.speed=THREE.MathUtils.damp(this.speed,0,5,dt);
         return false;
       }
-      return this.followPath(dt,speed);
+      return this.followPath(dt,speed,acceleration);
     }
 
     // Ease into movement and turns instead of instantly changing speed each frame.
-    this.speed=THREE.MathUtils.damp(this.speed,speed,4.8,dt);
+    this.speed=THREE.MathUtils.damp(this.speed,speed,acceleration,dt);
     const step=Math.min(distance,Math.max(0,this.speed*dt));
     const inv=1/Math.max(distance,.001);
     if(!this.tryMove(dx*inv*step,dz*inv*step)){
