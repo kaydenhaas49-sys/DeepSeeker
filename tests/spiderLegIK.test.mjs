@@ -389,8 +389,8 @@ test("surfaceWallClimbMovesAtTheSlowerEightLegClimbPace",()=>{
   controller.wallNormal.set(0,0,1);
   controller.ceilingY=4.25;
   controller.update(.1,{pos:new THREE.Vector3(0,0,5)});
-  assert.ok(Math.abs(entity.position.y-.225)<1e-8,
-    "a 0.1 second climb step should be 0.145m, not the old 0.325m");
+  assert.ok(Math.abs(entity.position.y-.1525)<1e-8,
+    "the controller's 0.05 second frame cap should limit the climb to 0.0725m");
 });
 
 test("backroomsGroundChaseRunsBeforeTheSurfaceAmbushCanStart",()=>{
