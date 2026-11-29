@@ -1,0 +1,36 @@
+name: Inspect Spider-Psionic rig
+
+on:
+  push:
+    branches:
+      - research/spider-locomotion-20261128
+    paths:
+      - "assets/Spider-Psionic.zip"
+      - "scripts/inspect-spider-rig.mjs"
+      - ".github/workflows/spider-rig-inspection.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect-rig:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Install matching Three.js parser
+        run: npm install --no-save --no-audit --no-fund three@0.165.0
+      - name: Inspect the bundled FBX skeleton
+        run: node scripts/inspect-spider-rig.mjs
+      - name: Upload rig inspection report
+        uses: actions/upload-artifact@v4
+        with:
+          name: spider-rig-inspection
+          path: spider-rig-inspection.json
+          if-no-files-found: error

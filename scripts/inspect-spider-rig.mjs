@@ -1,0 +1,158 @@
+import * as THREE from "three";
+import { execFileSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
+
+const archivePath = "assets/Spider-Psionic.zip";
+const entries = execFileSync("unzip", ["-Z1", archivePath], { encoding: "utf8" })
+  .split(/\r?\n/)
+  .filter(name => /\.fbx$/i.test(name));
+
+if (!entries.length) {
+  throw new Error(`No FBX files found in ${archivePath}`);
+}
+
+// FBXLoader only needs a texture object while building materials. The rig
+// inspection intentionally skips image decoding and GPU/WebGL initialization.
+globalThis.window = globalThis.window || { URL: globalThis.URL };
+const originalTextureLoad = THREE.TextureLoader.prototype.load;
+THREE.TextureLoader.prototype.load = function () {
+  return new THREE.Texture();
+};
+
+function objectPath(object) {
+  const names = [];
+  for (let node = object; node; node = node.parent) {
+    if (node.name) names.unshift(node.name);
+  }
+  return names.join("/");
+}
+
+function worldPosition(object) {
+  const position = new THREE.Vector3();
+  object.getWorldPosition(position);
+  return { x: +position.x.toFixed(6), y: +position.y.toFixed(6), z: +position.z.toFixed(6) };
+}
+
+function depthOf(object) {
+  let depth = 0;
+  for (let node = object.parent; node; node = node.parent) depth++;
+  return depth;
+}
+
+function inspect(root, source) {
+  root.updateMatrixWorld(true);
+  const all = [];
+  root.traverse(object => all.push(object));
+  const bones = all.filter(object => object.isBone);
+  const boneIndex = new Map(bones.map((bone, index) => [bone, index]));
+  const skinnedMeshes = all.filter(object => object.isSkinnedMesh && object.skeleton);
+  const skeletons = [...new Set(skinnedMeshes.map(mesh => mesh.skeleton))];
+  const boneRows = bones.map((bone, index) => {
+    const boneChildren = bone.children.filter(child => child.isBone);
+    return {
+      index,
+      name: bone.name || `(unnamed-${index})`,
+      parentIndex: boneIndex.has(bone.parent) ? boneIndex.get(bone.parent) : null,
+      parentName: bone.parent?.name || null,
+      depth: depthOf(bone),
+      childBoneIndices: boneChildren.map(child => boneIndex.get(child)),
+      childNames: boneChildren.map(child => child.name),
+      position: worldPosition(bone),
+      isLeaf: boneChildren.length === 0,
+    };
+  });
+  const empties = all.filter(object =>
+    !object.isBone && !object.isMesh && !object.isLine && !object.isPoints &&
+    object.children.length === 0
+  ).map(object => ({
+    name: object.name || "(unnamed)",
+    path: objectPath(object),
+    position: worldPosition(object),
+  }));
+  const locatorCandidates = all.filter(object =>
+    !object.isBone && /foot|toe|tars|locat|effector|ankle|ik[_ -]?target/i.test(object.name || "")
+  ).map(object => ({
+    name: object.name,
+    type: object.type,
+    path: objectPath(object),
+    position: worldPosition(object),
+    parentName: object.parent?.name || null,
+  }));
+  const leafChains = [];
+  for (const leaf of bones.filter(bone => bone.children.every(child => !child.isBone))) {
+    const chain = [leaf];
+    let cursor = leaf;
+    while (cursor.parent?.isBone && cursor.parent.children.filter(child => child.isBone).length === 1) {
+      cursor = cursor.parent;
+      chain.unshift(cursor);
+      if (chain.length > 12) break;
+    }
+    if (chain.length >= 3) {
+      leafChains.push({
+        length: chain.length,
+        names: chain.map(bone => bone.name),
+        indices: chain.map(bone => boneIndex.get(bone)),
+        start: worldPosition(chain[0]),
+        end: worldPosition(chain.at(-1)),
+        rootPath: objectPath(chain[0]),
+      });
+    }
+  }
+  const animationClips = (root.animations || []).map(clip => ({
+    name: clip.name,
+    duration: clip.duration,
+    tracks: clip.tracks.length,
+  }));
+  return {
+    source,
+    objectCount: all.length,
+    boneCount: bones.length,
+    skinnedMeshCount: skinnedMeshes.length,
+    skeletonCount: skeletons.length,
+    skeletons: skeletons.map((skeleton, index) => ({
+      index,
+      boneCount: skeleton.bones.length,
+      meshNames: skinnedMeshes.filter(mesh => mesh.skeleton === skeleton).map(mesh => mesh.name),
+      boneNames: skeleton.bones.map(bone => bone.name),
+    })),
+    boneRows,
+    leafChains,
+    locatorCandidates,
+    emptyLeafObjects: empties,
+    animationClips,
+  };
+}
+
+const results = [];
+const loader = new FBXLoader();
+for (const entry of entries) {
+  const buffer = execFileSync("unzip", ["-p", archivePath, entry], {
+    maxBuffer: 256 * 1024 * 1024,
+  });
+  const arrayBuffer = buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength);
+  const root = loader.parse(arrayBuffer, "assets/");
+  results.push(inspect(root, entry));
+}
+
+THREE.TextureLoader.prototype.load = originalTextureLoad;
+const report = {
+  generatedAt: new Date().toISOString(),
+  threeVersion: THREE.REVISION,
+  archive: archivePath,
+  fbxFiles: results,
+};
+writeFileSync("spider-rig-inspection.json", JSON.stringify(report, null, 2));
+console.log(JSON.stringify({
+  threeVersion: report.threeVersion,
+  fbxFiles: results.map(result => ({
+    source: result.source,
+    bones: result.boneCount,
+    skinnedMeshes: result.skinnedMeshCount,
+    skeletons: result.skeletonCount,
+    chains: result.leafChains.length,
+    locators: result.locatorCandidates.length,
+    animations: result.animationClips,
+  })),
+  report: "spider-rig-inspection.json",
+}, null, 2));
