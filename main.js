@@ -19,7 +19,7 @@ import { SecurityCameraSystem } from "./securityCameras.js?v=20261030-finish-pas
 import { createFunnyDuckEntity, getArachnophobiaMode, setArachnophobiaMode, preloadBiscuitTexture } from "./entityMode.js?v=20261030-finish-pass7";
 import { SpiderHunter, shouldStartSpiderSurfaceAmbush } from "./spiderHunter.js?v=20261129-real-backrooms-ground-chase";
 import { SpiderSurfaceController } from "./spiderSurface.js?v=20261102-hand-beam-qte-fix";
-import { SpiderLegIK, SpiderGroundGait, SPIDER_WALL_REACH_LEG_LAYOUT, SPIDER_WALL_CRAWL_TIMING, getWallCrawlPathPose, projectWallFootTargetToReach, sortWallReachLegsFrontToBack, applyProceduralFootSwingTarget } from "./spiderLegIK.js?v=20261129-real-backrooms-ground-gait";
+import { SpiderLegIK, SpiderGroundGait, SpiderSurfaceGait, SPIDER_WALL_REACH_LEG_LAYOUT, SPIDER_WALL_CRAWL_TIMING, getWallCrawlPathPose, projectWallFootTargetToReach, sortWallReachLegsFrontToBack, applyProceduralFootSwingTarget } from "./spiderLegIK.js?v=20261129-real-backrooms-surface-gait";
 import { selectSpiderTarget } from "./multiplayerPolicy.js";
 import {
   SpiderCatchGate,
@@ -5714,6 +5714,7 @@ const SPIDER_GROUND_OFFSET=.08;
 const SPIDER_IK_PROTOTYPE_ENABLED=new URLSearchParams(location.search).get("spider-ik-prototype")==="1";
 let spiderLegIKPrototype=null;
 let spiderGroundGait=null;
+let spiderSurfaceGait=null;
 const SPIDER_BASE_TARGET_SPAN=8.2;
 const SPIDER_SCALE_MULTIPLIER=1.5;
 const SPIDER_TARGET_SPAN=SPIDER_BASE_TARGET_SPAN*SPIDER_SCALE_MULTIPLIER;
@@ -5792,11 +5793,12 @@ function setupSpiderGroundGait(model){
       maxStepAngle:.42,
       tolerance:.06,
       reachRatio:.91,
-      walkStride:1.55,
-      runStride:2.15,
-      walkLift:.17,
-      runLift:.30,
-      lungeLift:.42
+      stanceRatio:.58,
+      walkStride:3.0,
+      runStride:4.0,
+      walkLift:.12,
+      runLift:.20,
+      lungeLift:.28
     });
     console.info("[DeepSeeker] Eight-leg ground gait ready",{
       legs:spiderGroundGait.legs.map(leg=>leg.id),
@@ -5806,6 +5808,32 @@ function setupSpiderGroundGait(model){
   }catch(error){
     console.warn("[DeepSeeker] Eight-leg ground gait unavailable; using authored animation",error);
     spiderGroundGait=null;
+    return false;
+  }
+}
+
+function setupSpiderSurfaceGait(model){
+  spiderSurfaceGait=null;
+  if(arachnophobiaMode||!model)return false;
+  try{
+    spiderSurfaceGait=new SpiderSurfaceGait(spiderEntity,model,{
+      activeJointCount:3,
+      iterations:12,
+      maxStepAngle:.40,
+      tolerance:.06,
+      reachRatio:.90,
+      stanceRatio:.58,
+      cycleDistance:1.8,
+      stepLift:.14
+    });
+    console.info("[DeepSeeker] Eight-leg wall/ceiling gait ready",{
+      legs:spiderSurfaceGait.legs.map(leg=>leg.id),
+      activeJointCount:3
+    });
+    return true;
+  }catch(error){
+    console.warn("[DeepSeeker] Eight-leg surface gait unavailable; retaining surface controller fallback",error);
+    spiderSurfaceGait=null;
     return false;
   }
 }
@@ -6535,11 +6563,11 @@ function setSpiderAnimation(name,forceRestart=false){
   if(!action||!actualName)return;
 
   const timeScale=name==="drag" ? .38 :
-    name==="stalk" ? .56 :
-    name==="run" ? 1.48 :
-    name==="chase" ? 1.10 :
-    name==="lunge" ? 1.18 :
-    name==="runby" ? 1.25 :
+    name==="stalk" ? .48 :
+    name==="run" ? .92 :
+    name==="chase" ? .72 :
+    name==="lunge" ? .90 :
+    name==="runby" ? .95 :
     (actualName==="attack1"||actualName==="attack2") ? .62 : .78;
 
   // Chase and run deliberately share the authored walk clip, but their playback
@@ -8646,6 +8674,7 @@ function finishSpiderModel(model,animations,sourceName){
   }
 
   setupSpiderGroundGait(visualRoot);
+  setupSpiderSurfaceGait(visualRoot);
 
   console.log("[DeepSeeker] Spider-Psionic rig loaded",{
     source:sourceName,
@@ -11640,26 +11669,68 @@ function animate(){
             spiderRevealLight.visible=false;spiderRevealLight.intensity=0;
             resolveSpiderSurfaceEvent(surfaceEvent);
 
-            // Keep the authored eight-leg gait active during ground-level
-            // approach phases. Wall, ceiling and airborne pounce phases use
-            // their own surface orientation and must not be pinned to the floor.
-            const groundApproachSpeed=
-              spiderSurfaceController.phase==="ground-approach" ? 3.1 :
-              spiderSurfaceController.phase==="approach" ? 3.0 :
-              spiderSurfaceController.phase==="fallback" ? 2.4 : 0;
-            if(spiderGroundGait&&!arachnophobiaMode&&groundApproachSpeed>0&&
-               spiderCaughtFreezeTimer<=0){
-              const forward=new THREE.Vector3(
-                Math.sin(spiderEntity.rotation.y),0,Math.cos(spiderEntity.rotation.y)
+            // Each surface has its own contact plane. Ground gait is not reused
+            // after the body rotates onto a wall or ceiling.
+            const surfacePhase=spiderSurfaceController.phase;
+            if(spiderSurfaceGait&&!arachnophobiaMode&&spiderCaughtFreezeTimer<=0&&
+               !spiderRemoteCatchState&&surfacePhase==="wall"){
+              const normal=spiderSurfaceController.wallNormal.clone().normalize();
+              const planePoint=spiderEntity.position.clone().addScaledVector(
+                normal,-(SPIDER_RADIUS+.48)
               );
-              spiderGroundGait.update(dt,{
-                speed:groundApproachSpeed,
-                forward,
-                lunge:false
+              spiderSurfaceGait.update(dt,{
+                speed:1.45,
+                forward:new THREE.Vector3(0,1,0),
+                normal,
+                planePoint,
+                cycleDistance:1.8,
+                lift:.14
               });
-              setSpiderAnimation(groundApproachSpeed>=5.9?"run":"chase");
-            }else{
               spiderGroundGait?.reset();
+              setSpiderAnimation("chase");
+            }else if(spiderSurfaceGait&&!arachnophobiaMode&&
+               spiderCaughtFreezeTimer<=0&&!spiderRemoteCatchState&&
+               (surfacePhase==="ceiling-approach"||surfacePhase==="ceiling-retreat")){
+              const retreat=surfacePhase==="ceiling-retreat";
+              const target=retreat?spiderSurfaceController.retreatTarget:huntInfo.target.pos;
+              const forward=new THREE.Vector3(
+                target.x-spiderEntity.position.x,0,target.z-spiderEntity.position.z
+              );
+              const normal=spiderSurfaceController.down;
+              const planePoint=new THREE.Vector3(
+                spiderEntity.position.x,spiderSurfaceController.ceilingY-.025,
+                spiderEntity.position.z
+              );
+              spiderSurfaceGait.update(dt,{
+                speed:retreat?1.55:1.45,
+                forward,
+                normal,
+                planePoint,
+                cycleDistance:1.9,
+                lift:.13
+              });
+              spiderGroundGait?.reset();
+              setSpiderAnimation("chase");
+            }else{
+              spiderSurfaceGait?.reset();
+              const groundApproachSpeed=
+                surfacePhase==="ground-approach" ? 3.1 :
+                surfacePhase==="approach" ? 3.0 :
+                surfacePhase==="fallback" ? 2.4 : 0;
+              if(spiderGroundGait&&!arachnophobiaMode&&groundApproachSpeed>0&&
+                 spiderCaughtFreezeTimer<=0){
+                const forward=new THREE.Vector3(
+                  Math.sin(spiderEntity.rotation.y),0,Math.cos(spiderEntity.rotation.y)
+                );
+                spiderGroundGait.update(dt,{
+                  speed:groundApproachSpeed,
+                  forward,
+                  lunge:false
+                });
+                setSpiderAnimation("chase");
+              }else{
+                spiderGroundGait?.reset();
+              }
             }
           }else{
             normalSpiderHunter.updateHunter(dt,t,huntInfo.target,{
