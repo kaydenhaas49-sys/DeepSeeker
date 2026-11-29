@@ -5750,7 +5750,7 @@ function setupSpiderLegIKPrototype(model){
   }
   try{
     model.updateMatrixWorld(true);
-    const solver=new SpiderLegIK(chain,{iterations:5,maxStepAngle:.24,tolerance:.025});
+    const solver=new SpiderLegIK(chain,{iterations:8,maxStepAngle:.32,tolerance:.06});
     spiderLegIKPrototype={
       solver,chainNames,locator,
       phase:0,previousCycle:0,initialized:false,

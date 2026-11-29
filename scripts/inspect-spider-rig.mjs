@@ -71,7 +71,7 @@ function inspect(root, source) {
     if (!locator || locator.isBone) throw new Error("The authored L1 foot locator is missing");
     const restQuaternions = chain.map(bone => bone.quaternion.clone());
     const settings = [
-      { name: "runtime", iterations: 5, maxStepAngle: 0.24, tolerance: 0.025 },
+      { name: "runtime", iterations: 8, maxStepAngle: 0.32, tolerance: 0.06 },
       { name: "balanced", iterations: 8, maxStepAngle: 0.32, tolerance: 0.06 },
       { name: "extended", iterations: 24, maxStepAngle: 0.4, tolerance: 0.15 },
     ];

@@ -37,3 +37,6 @@ The checked-in archive was parsed with the matching Three.js r165 FBXLoader in G
 The opt-in prototype targets the authored front-left chain L_Leg1 → L_Leg11 → L_Leg12 → L_Leg13 → L_Leg14 and its L1 locator. A custom CCD pass accepts the locator's world position, avoiding a synthetic target bone in the skinned skeleton. It runs after the animation mixer, is authority-only in multiplayer, skips surface transitions and catch presentation, and is enabled with ?spider-ik-prototype=1. The stride uses the gameplay yaw convention (+Z forward). All other legs and the default game path remain unchanged.
 
 The solver has synthetic-chain unit tests for chain validation, convergence, root pinning, unreachable-target clamping, and invalid input. These verify the IK math and integration contract, not the imported model's visual quality in a browser. The opt-in single-leg prototype still needs visual testing at normal play speeds and around corners before expanding to more legs.
+
+
+The selected eight-iteration runtime setting reduced the rest-pose L1 locator error from 0.396 to 0.223 game units in the scaled FBX probe (no reach clamp, finite bone rotations). This remains a single-leg, opt-in prototype; animation-phase and browser play tests are still required.
