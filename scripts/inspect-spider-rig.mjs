@@ -69,30 +69,52 @@ function inspect(root, source) {
     }
     const locator = root.getObjectByName("L1");
     if (!locator || locator.isBone) throw new Error("The authored L1 foot locator is missing");
+    const restQuaternions = chain.map(bone => bone.quaternion.clone());
+    const settings = [
+      { name: "runtime", iterations: 5, maxStepAngle: 0.24, tolerance: 0.025 },
+      { name: "balanced", iterations: 8, maxStepAngle: 0.32, tolerance: 0.06 },
+      { name: "extended", iterations: 24, maxStepAngle: 0.4, tolerance: 0.15 },
+    ];
+    const probes = settings.map(setting => {
+      chain.forEach((bone, index) => bone.quaternion.copy(restQuaternions[index]));
+      root.updateMatrixWorld(true);
+      const target = locator.getWorldPosition(new THREE.Vector3());
+      const before = chain.at(-1).getWorldPosition(new THREE.Vector3()).distanceTo(target);
+      const solver = new SpiderLegIK(chain, setting);
+      const result = solver.solve(target);
+      root.updateMatrixWorld(true);
+      const after = chain.at(-1).getWorldPosition(new THREE.Vector3()).distanceTo(target);
+      const finitePose = chain.every(bone =>
+        Number.isFinite(bone.quaternion.x) && Number.isFinite(bone.quaternion.y) &&
+        Number.isFinite(bone.quaternion.z) && Number.isFinite(bone.quaternion.w)
+      );
+      if (!finitePose || !Number.isFinite(after) || after >= before) {
+        throw new Error("One-leg FBX IK did not improve its locator error for " + setting.name);
+      }
+      return {
+        name: setting.name,
+        iterations: setting.iterations,
+        maxStepAngle: setting.maxStepAngle,
+        tolerance: setting.tolerance,
+        maxReach: solver.maxReach,
+        initialError: before,
+        finalError: after,
+        improvement: before - after,
+        clamped: result.clamped,
+        solverReportedSolved: result.solved,
+        finitePose,
+      };
+    });
+    chain.forEach((bone, index) => bone.quaternion.copy(restQuaternions[index]));
     root.updateMatrixWorld(true);
-    const target = locator.getWorldPosition(new THREE.Vector3());
-    const before = chain.at(-1).getWorldPosition(new THREE.Vector3()).distanceTo(target);
-    const solver = new SpiderLegIK(chain, { iterations: 24, maxStepAngle: 0.4, tolerance: 0.15 });
-    const result = solver.solve(target);
-    root.updateMatrixWorld(true);
-    const after = chain.at(-1).getWorldPosition(new THREE.Vector3()).distanceTo(target);
-    const finitePose = chain.every(bone =>
-      Number.isFinite(bone.quaternion.x) && Number.isFinite(bone.quaternion.y) &&
-      Number.isFinite(bone.quaternion.z) && Number.isFinite(bone.quaternion.w)
-    );
-    if (!finitePose || !Number.isFinite(after) || after >= before) {
-      throw new Error(`One-leg FBX IK did not improve its locator error (before=${before}, after=${after})`);
-    }
+    const runtimeProbe = probes.find(probe => probe.name === "runtime");
+    if (!runtimeProbe) throw new Error("Missing runtime IK probe");
     return {
       chain: chainNames,
       locator: locator.name,
-      maxReach: solver.maxReach,
-      initialError: before,
-      finalError: after,
-      improvement: before - after,
-      clamped: result.clamped,
-      solverReportedSolved: result.solved,
-      finitePose,
+      gameplayScale,
+      probes,
+      runtimeProbe,
     };
   })();
   const boneRows = bones.map((bone, index) => {
