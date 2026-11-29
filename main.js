@@ -19,7 +19,7 @@ import { SecurityCameraSystem } from "./securityCameras.js?v=20261030-finish-pas
 import { createFunnyDuckEntity, getArachnophobiaMode, setArachnophobiaMode, preloadBiscuitTexture } from "./entityMode.js?v=20261030-finish-pass7";
 import { SpiderHunter } from "./spiderHunter.js?v=20261030-finish-pass7";
 import { SpiderSurfaceController } from "./spiderSurface.js?v=20261102-hand-beam-qte-fix";
-import { SpiderLegIK, SPIDER_WALL_REACH_LEG_LAYOUT, getSequentialWallReachState, applyProceduralFootSwingTarget } from "./spiderLegIK.js";
+import { SpiderLegIK, SPIDER_WALL_REACH_LEG_LAYOUT, getSequentialWallReachState, getWallReachBodyProgress, sortWallReachLegsFrontToBack, applyProceduralFootSwingTarget } from "./spiderLegIK.js";
 import { selectSpiderTarget } from "./multiplayerPolicy.js";
 import {
   SpiderCatchGate,
@@ -9637,6 +9637,7 @@ function createAdminBackroomsTestMapCrawler(){
   const wallFront=ADMIN_BACKROOMS_TEST_MAP_ORIGIN.z-16*ADMIN_BACKROOMS_TEST_MAP_SCALE;
   const wallZ=wallFront+.12;
   const floorY=ADMIN_BACKROOMS_TEST_MAP_ORIGIN.y+.08;
+  spiderModel.updateWorldMatrix(true,true);
   const legs=[];
 
   for(const definition of SPIDER_WALL_REACH_LEG_LAYOUT){
@@ -9657,6 +9658,7 @@ function createAdminBackroomsTestMapCrawler(){
       iterations:16,maxStepAngle:.42,tolerance:.075,maxReachRatio:.96
     });
     const rootPosition=chain[0].getWorldPosition(new THREE.Vector3());
+    const frontness=spiderModel.worldToLocal(rootPosition.clone()).z;
     const footPosition=locator.getWorldPosition(new THREE.Vector3());
     const floorAnchor=new THREE.Vector3(
       footPosition.x,
@@ -9689,6 +9691,8 @@ function createAdminBackroomsTestMapCrawler(){
       id:definition.id,
       solver,
       locator,
+      rootPosition:rootPosition.clone(),
+      frontness,
       floorAnchor,
       wallTarget,
       target:new THREE.Vector3(),
@@ -9696,16 +9700,33 @@ function createAdminBackroomsTestMapCrawler(){
     });
   }
 
-  // The body remains on the floor; only the leg chains change pose.
-  for(const leg of legs){
+  // The FBX's authored +Z axis points forward. Sort in spiderModel-local
+  // space so the four forward legs always reach before the four rear legs.
+  const orderedLegs=sortWallReachLegsFrontToBack(legs);
+  const frontLegCount=Math.ceil(orderedLegs.length/2);
+  orderedLegs.forEach((leg,index)=>{
+    leg.region=index<frontLegCount?"FRONT":"BACK";
     leg.result=leg.solver.solve(leg.floorAnchor);
-  }
+  });
+
+  const homePosition=spiderEntity.position.clone();
+  // The entity faces the wall, so local +Z becomes world -Z.
+  // Lift the body slightly while advancing it toward the wall.
+  const bodyClimbOffset=new THREE.Vector3(0,.72,.92)
+    .applyQuaternion(spiderEntity.quaternion);
+
+  console.info("[DeepSeeker] Wall reach order:",{
+    front:orderedLegs.filter(leg=>leg.region==="FRONT").map(leg=>leg.id),
+    back:orderedLegs.filter(leg=>leg.region==="BACK").map(leg=>leg.id)
+  });
 
   return {
-    legs,
+    legs:orderedLegs,
+    frontLegCount,
+    homePosition,
+    bodyClimbOffset,
     elapsed:0,
-    currentMovingLeg:"",
-    currentMode:""
+    currentStatus:""
   };
 }
 
@@ -9721,7 +9742,11 @@ function updateAdminBackroomsTestMapCrawler(dt){
   crawler.elapsed+=delta;
 
   let movingLeg="";
+  let movingGroup="";
   let movingMode="";
+
+  // Update every world-space foot target before moving the body. Feet already
+  // planted on the wall or floor remain fixed while the body transfers.
   for(let index=0;index<crawler.legs.length;index++){
     const leg=crawler.legs[index];
     const state=getSequentialWallReachState(
@@ -9734,6 +9759,7 @@ function updateAdminBackroomsTestMapCrawler(dt){
         {liftY:.42,liftZ:.32}
       );
       movingLeg=leg.id;
+      movingGroup=leg.region;
       movingMode="REACHING";
     }else if(state.phase==="releasing"){
       applyProceduralFootSwingTarget(
@@ -9741,29 +9767,78 @@ function updateAdminBackroomsTestMapCrawler(dt){
         {liftY:.38,liftZ:.26}
       );
       movingLeg=leg.id;
+      movingGroup=leg.region;
       movingMode="RELEASING";
     }else if(state.phase==="wall"){
       leg.target.copy(leg.wallTarget);
     }else{
       leg.target.copy(leg.floorAnchor);
     }
+  }
 
+  // The front legs anchor first. During the group gap, the body advances and
+  // rises toward the wall; it returns to the floor before the front legs release.
+  const desiredBodyProgress=getWallReachBodyProgress(
+    crawler.elapsed,crawler.legs.length
+  );
+  const bodyOffsetIsReachable=progress=>{
+    for(const leg of crawler.legs){
+      const candidateRoot=leg.rootPosition.clone().addScaledVector(
+        crawler.bodyClimbOffset,progress
+      );
+      const maximum=leg.solver.maxReach*leg.solver.maxReachRatio+.003;
+      if(candidateRoot.distanceTo(leg.target)>maximum)return false;
+    }
+    return true;
+  };
+
+  let bodyProgress=desiredBodyProgress;
+  if(bodyProgress>0&&!bodyOffsetIsReachable(bodyProgress)){
+    if(!bodyOffsetIsReachable(0)){
+      bodyProgress=0;
+    }else{
+      let low=0,high=bodyProgress;
+      for(let iteration=0;iteration<16;iteration++){
+        const middle=(low+high)*.5;
+        if(bodyOffsetIsReachable(middle))low=middle;
+        else high=middle;
+      }
+      bodyProgress=low;
+    }
+  }
+
+  spiderEntity.position.copy(crawler.homePosition).addScaledVector(
+    crawler.bodyClimbOffset,bodyProgress
+  );
+  spiderEntity.updateMatrixWorld(true);
+
+  // Solve after the body has reached this frame's safe position so planted
+  // end-effectors stay on their world-space contact points.
+  for(const leg of crawler.legs){
     leg.result=leg.solver.solve(leg.target);
   }
 
-  if(movingLeg!==crawler.currentMovingLeg||movingMode!==crawler.currentMode){
-    crawler.currentMovingLeg=movingLeg;
-    crawler.currentMode=movingMode;
-    if(movingLeg){
-      setAdminStatus("WALL REACH · "+movingLeg+" "+movingMode);
+  let stageStatus="";
+  if(movingLeg){
+    stageStatus="WALL REACH · "+movingGroup+" · "+movingLeg+" "+movingMode;
+  }else if(bodyProgress>.02&&bodyProgress<.98){
+    stageStatus="BODY TRANSFERRING · FRONT TO BACK";
+  }else{
+    const allOnWall=crawler.legs.every(leg=>
+      leg.solver.effector.getWorldPosition(new THREE.Vector3()).distanceTo(leg.wallTarget)<.35
+    );
+    if(allOnWall){
+      stageStatus="ALL EIGHT LEGS PLANTED · BODY CLIMBED";
+    }else if(bodyProgress>=.98){
+      stageStatus="BODY CLIMBED · REAR LEGS NEXT";
     }else{
-      const allOnWall=crawler.legs.every(leg=>
-        leg.solver.effector.getWorldPosition(new THREE.Vector3()).distanceTo(leg.wallTarget)<.35
-      );
-      setAdminStatus(allOnWall
-        ?"ALL EIGHT LEGS PLANTED ON THE WALL"
-        :"WALL REACH TEST · BODY STAYS ON FLOOR");
+      stageStatus="FRONT LEGS FIRST · BODY ON FLOOR";
     }
+  }
+
+  if(stageStatus!==crawler.currentStatus){
+    crawler.currentStatus=stageStatus;
+    setAdminStatus(stageStatus);
   }
 
   spiderEntity.visible=true;
