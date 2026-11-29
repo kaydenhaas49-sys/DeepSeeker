@@ -18,8 +18,8 @@ import { ComputerSystem } from "./computer.js?v=20261030-finish-pass7";
 import { SecurityCameraSystem } from "./securityCameras.js?v=20261030-finish-pass7";
 import { createFunnyDuckEntity, getArachnophobiaMode, setArachnophobiaMode, preloadBiscuitTexture } from "./entityMode.js?v=20261030-finish-pass7";
 import { SpiderHunter, shouldStartSpiderSurfaceAmbush } from "./spiderHunter.js?v=20261129-surface-facing-resync";
-import { SpiderSurfaceController } from "./spiderSurface.js?v=20261129-real-wall-contact";
-import { SpiderLegIK, SpiderGroundGait, SpiderSurfaceGait, SpiderWallCrawlGait, SPIDER_WALL_REACH_LEG_LAYOUT, SPIDER_WALL_CRAWL_TIMING, getWallCrawlPathPose, projectWallFootTargetToReach, sortWallReachLegsFrontToBack, applyProceduralFootSwingTarget } from "./spiderLegIK.js?v=20261129-test-map-wall-gait";
+import { SpiderSurfaceController } from "./spiderSurface.js?v=20261129-wall-climb-motion";
+import { SpiderLegIK, SpiderGroundGait, SpiderSurfaceGait, SpiderWallCrawlGait, SPIDER_WALL_REACH_LEG_LAYOUT, SPIDER_WALL_CRAWL_TIMING, getWallCrawlPathPose, projectWallFootTargetToReach, sortWallReachLegsFrontToBack, applyProceduralFootSwingTarget } from "./spiderLegIK.js?v=20261129-smaller-synced-wall-crawl";
 import { selectSpiderTarget } from "./multiplayerPolicy.js";
 import {
   SpiderCatchGate,
@@ -5707,7 +5707,7 @@ const SPIDER_CHASE_MAX_TIME=8.0;
 const SPIDER_CHASE_SPEED=3.8;
 const SPIDER_RUSH_SPEED=10.5;
 const SPIDER_RUSH_DURATION=1.35;
-const SPIDER_RADIUS=1.7;
+const SPIDER_RADIUS=1.25;
 const SPIDER_MIN_SPAWN_DISTANCE=13;
 const SPIDER_MAX_SPAWN_DISTANCE=21;
 const SPIDER_GROUND_OFFSET=.08;
@@ -5717,7 +5717,7 @@ let spiderGroundGait=null;
 let spiderSurfaceGait=null;
 let spiderWallCrawlGait=null;
 const SPIDER_BASE_TARGET_SPAN=8.2;
-const SPIDER_SCALE_MULTIPLIER=1.25;
+const SPIDER_SCALE_MULTIPLIER=.9;
 const SPIDER_TARGET_SPAN=SPIDER_BASE_TARGET_SPAN*SPIDER_SCALE_MULTIPLIER;
 let activeSpiderTarget=null;
 let spiderSelectedTargetId=null;
@@ -5955,6 +5955,7 @@ const spiderSurfaceController=new SpiderSurfaceController({
   isBlocked:(x,z)=>isSpiderBlocked(x,z),getPlayerPosition:()=>activeSpiderTarget?.pos||player.pos,
   canPlayerSee:()=>playerHasLineOfSightToSpider(spiderEntity),
   setAnimation:name=>setSpiderAnimation(name),groundY:SPIDER_GROUND_OFFSET,bodyRadius:SPIDER_RADIUS,
+  wallClimbSpeed:SPIDER_WALL_CRAWL_TIMING.climbSpeed,
   moveOnPlane:(dt,targetX,targetZ,speed)=>{
     const moved=normalSpiderHunter.tryDirectSteering(dt,targetX,targetZ,speed);
     if(!moved){normalSpiderHunter.updatePath(dt,targetX,targetZ);normalSpiderHunter.followPath(dt,speed);}
@@ -11719,7 +11720,7 @@ function animate(){
               if(bodyUp.dot(normal)<.92){
                 spiderWallCrawlGait?.reset();
                 spiderSurfaceGait?.reset();
-                spiderGroundGait?.reset();
+                spiderGroundGait?.reset({preserveEntityPosition:true});
               }else{
                 // The test map stops authored animation so it cannot overwrite
                 // the CCD joints. Production wall crawling must do the same.
@@ -11728,7 +11729,7 @@ function animate(){
                 spiderAnimationState="";
                 if(spiderWallCrawlGait){
                   spiderWallCrawlGait.update(dt,{
-                    speed:1.45,
+                    speed:SPIDER_WALL_CRAWL_TIMING.climbSpeed,
                     forward:new THREE.Vector3(0,1,0),
                     normal,
                     planePoint:spiderSurfaceController.wallSurfacePoint,
@@ -11738,7 +11739,7 @@ function animate(){
                   });
                 }else{
                   spiderSurfaceGait?.update(dt,{
-                    speed:1.45,
+                    speed:SPIDER_WALL_CRAWL_TIMING.climbSpeed,
                     forward:new THREE.Vector3(0,1,0),
                     normal,
                     planePoint:spiderSurfaceController.wallSurfacePoint,
@@ -11747,7 +11748,7 @@ function animate(){
                   });
                 }
                 spiderSurfaceGait?.reset();
-                spiderGroundGait?.reset();
+                spiderGroundGait?.reset({preserveEntityPosition:true});
               }
             }else if(spiderSurfaceGait&&!arachnophobiaMode&&
                spiderCaughtFreezeTimer<=0&&!spiderRemoteCatchState&&
@@ -11774,7 +11775,7 @@ function animate(){
                 cycleDistance:1.9,
                 lift:.13
               });
-              spiderGroundGait?.reset();
+              spiderGroundGait?.reset({preserveEntityPosition:true});
             }else{
               spiderWallCrawlGait?.reset();
               spiderSurfaceGait?.reset();

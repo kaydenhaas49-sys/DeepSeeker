@@ -426,7 +426,7 @@ test("actualSurfaceControllerFindsAClimbableWallFromTheBackroomsWallMeshes",()=>
   assert.ok(Math.abs(route.ceilingY-4.25)<1e-8);
 });
 
-test("surfaceWallClimbMovesAtTheSlowerEightLegClimbPace",()=>{
+test("surfaceWallClimbUsesTheSynchronizedTestMapPace",()=>{
   const entity=new THREE.Group();
   entity.position.set(0,.08,0);
   const controller=new SpiderSurfaceController({
@@ -440,8 +440,8 @@ test("surfaceWallClimbMovesAtTheSlowerEightLegClimbPace",()=>{
   controller.wallNormal.set(0,0,1);
   controller.ceilingY=4.25;
   controller.update(.1,{pos:new THREE.Vector3(0,0,5)});
-  assert.ok(Math.abs(entity.position.y-.1525)<1e-8,
-    "the controller's 0.05 second frame cap should limit the climb to 0.0725m");
+  assert.ok(Math.abs(entity.position.y-.1225)<1e-8,
+    "the controller should move at the shared 0.85m/s test-map crawl pace");
 });
 
 test("backroomsGroundChaseRunsBeforeTheSurfaceAmbushCanStart",()=>{
@@ -527,4 +527,38 @@ test("productionWallApproachMovesIntoTheTestMapsCloseWallContactClearance",()=>{
   const normalDistance=bodyToWall.dot(controller.wallNormal);
   assert.ok(Math.abs(normalDistance-.42)<.015,
     "the body should close to the same 0.42m clearance used by the test map");
+});
+
+
+test("surfaceWallClimbKeepsAdvancingOverMultipleFrames",()=>{
+  const entity=new THREE.Group();
+  entity.position.set(0,.08,0);
+  const controller=new SpiderSurfaceController({
+    entity,
+    getWallMeshes:()=>[],
+    groundY:.08,
+    bodyRadius:1.0
+  });
+  controller.phase="wall";
+  controller.wallApproach.set(0,.08,0);
+  controller.wallNormal.set(0,0,1);
+  controller.ceilingY=9;
+  for(let frame=0;frame<50;frame++){
+    controller.update(.05,{pos:new THREE.Vector3(0,0,5)});
+  }
+  assert.ok(entity.position.y>2.1,
+    "the body should visibly crawl upward rather than remain at the wall base");
+  assert.equal(controller.phase,"wall");
+});
+
+test("groundGaitCanResetItsLegStateWithoutSnappingAClimbingBodyToTheFloor",()=>{
+  const {entity,model}=makeEightLegGroundRig();
+  const gait=new SpiderGroundGait(entity,model,{groundY:.02,bodyDrop:.16});
+  entity.position.y=.08;
+  gait.reset({preserveEntityPosition:true});
+  assert.ok(Math.abs(entity.position.y-.08)<1e-10,
+    "surface transitions must keep their controller-owned body height");
+  gait.reset();
+  assert.ok(Math.abs(entity.position.y-.02)<1e-10,
+    "ordinary ground gait reset should still restore its normal resting height");
 });

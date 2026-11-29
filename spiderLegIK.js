@@ -14,6 +14,7 @@ export const SPIDER_WALL_REACH_LEG_LAYOUT=Object.freeze([
 
 export const SPIDER_WALL_CRAWL_TIMING=Object.freeze({
   angularSpeed:.30,
+  climbSpeed:.85,
   radiusX:3.2,
   radiusY:2.2,
   bodyCenterHeight:5.45,
@@ -370,9 +371,13 @@ export class SpiderGroundGait {
     this.initialized=true;
   }
 
-  reset(){
+  reset({preserveEntityPosition=false}={}){
+    // Surface controllers own the body's world-space position while climbing.
+    // Resetting the grounded gait must not pull a wall/ceiling pose back to
+    // floor height during the first frames of a surface transition.
     const loweredGroundY=this.groundY-this.bodyDrop;
-    if(Math.abs(this.entity.position.y-loweredGroundY)<=this.bodyDrop+.06){
+    if(!preserveEntityPosition&&
+       Math.abs(this.entity.position.y-loweredGroundY)<=this.bodyDrop+.06+1e-6){
       this.entity.position.y=this.groundY;
       this.entity.updateMatrixWorld(true);
     }
