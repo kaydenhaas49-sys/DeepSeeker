@@ -370,9 +370,13 @@ export class SpiderGroundGait {
     this.initialized=true;
   }
 
-  reset(){
+  reset({preserveEntityPosition=false}={}){
+    // Surface controllers own the body's world-space position while climbing.
+    // Resetting the grounded gait must not pull a wall/ceiling pose back to
+    // floor height during the first frames of a surface transition.
     const loweredGroundY=this.groundY-this.bodyDrop;
-    if(Math.abs(this.entity.position.y-loweredGroundY)<=this.bodyDrop+.06){
+    if(!preserveEntityPosition&&
+       Math.abs(this.entity.position.y-loweredGroundY)<=this.bodyDrop+.06){
       this.entity.position.y=this.groundY;
       this.entity.updateMatrixWorld(true);
     }
