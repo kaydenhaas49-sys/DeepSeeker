@@ -16,7 +16,7 @@ export const SPIDER_WALL_CRAWL_TIMING=Object.freeze({
   angularSpeed:.30,
   radiusX:3.2,
   radiusY:2.2,
-  bodyCenterHeight:5.9,
+  bodyCenterHeight:5.45,
   // Keep the normalized lower body close to the wall instead of hovering away from it.
   bodyClearance:.42,
   legSpreadX:1.22,
