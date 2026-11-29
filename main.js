@@ -19,7 +19,7 @@ import { SecurityCameraSystem } from "./securityCameras.js?v=20261030-finish-pas
 import { createFunnyDuckEntity, getArachnophobiaMode, setArachnophobiaMode, preloadBiscuitTexture } from "./entityMode.js?v=20261030-finish-pass7";
 import { SpiderHunter } from "./spiderHunter.js?v=20261030-finish-pass7";
 import { SpiderSurfaceController } from "./spiderSurface.js?v=20261102-hand-beam-qte-fix";
-import { SpiderLegIK, SPIDER_WALL_REACH_LEG_LAYOUT, SPIDER_WALL_CRAWL_TIMING, getWallCrawlPathPose, projectWallFootTargetToReach, sortWallReachLegsFrontToBack, applyProceduralFootSwingTarget } from "./spiderLegIK.js";
+import { SpiderLegIK, SpiderGroundGait, SPIDER_WALL_REACH_LEG_LAYOUT, SPIDER_WALL_CRAWL_TIMING, getWallCrawlPathPose, projectWallFootTargetToReach, sortWallReachLegsFrontToBack, applyProceduralFootSwingTarget } from "./spiderLegIK.js";
 import { selectSpiderTarget } from "./multiplayerPolicy.js";
 import {
   SpiderCatchGate,
@@ -5711,6 +5711,7 @@ const SPIDER_MAX_SPAWN_DISTANCE=21;
 const SPIDER_GROUND_OFFSET=.08;
 const SPIDER_IK_PROTOTYPE_ENABLED=new URLSearchParams(location.search).get("spider-ik-prototype")==="1";
 let spiderLegIKPrototype=null;
+let spiderGroundGait=null;
 const SPIDER_BASE_TARGET_SPAN=8.2;
 const SPIDER_SCALE_MULTIPLIER=1.5;
 const SPIDER_TARGET_SPAN=SPIDER_BASE_TARGET_SPAN*SPIDER_SCALE_MULTIPLIER;
@@ -5774,6 +5775,35 @@ function setupSpiderLegIKPrototype(model){
   }catch(error){
     console.warn("[DeepSeeker] Spider IK prototype setup failed",error);
     spiderLegIKPrototype=null;
+    return false;
+  }
+}
+
+function setupSpiderGroundGait(model){
+  spiderGroundGait=null;
+  if(arachnophobiaMode||!model)return false;
+  try{
+    spiderGroundGait=new SpiderGroundGait(spiderEntity,model,{
+      groundY:.02,
+      activeJointCount:3,
+      iterations:12,
+      maxStepAngle:.42,
+      tolerance:.06,
+      reachRatio:.91,
+      walkStride:1.55,
+      runStride:2.15,
+      walkLift:.17,
+      runLift:.30,
+      lungeLift:.42
+    });
+    console.info("[DeepSeeker] Eight-leg ground gait ready",{
+      legs:spiderGroundGait.legs.map(leg=>leg.id),
+      activeJointCount:3
+    });
+    return true;
+  }catch(error){
+    console.warn("[DeepSeeker] Eight-leg ground gait unavailable; using authored animation",error);
+    spiderGroundGait=null;
     return false;
   }
 }
@@ -6143,6 +6173,8 @@ const SPIDER_ANIMATION_ALIAS={
   idle:"idle1",
   stalk:"idle2",
   chase:"walk",
+  run:"walk",
+  lunge:"attack1",
   runby:"walk",
   attack:"attack1",
   hit:"hit1",
@@ -6496,9 +6528,24 @@ function setSpiderAnimation(name,forceRestart=false){
     action=actualName ? spiderActions.get(actualName) : null;
   }
 
-  if(!action || !actualName || (!forceRestart && spiderAnimationState===actualName)) return;
+  if(!action||!actualName)return;
 
-  const timeScale=name==="drag" ? 0.38 : name==="runby" ? 1.25 : name==="chase" ? 0.78 : (actualName==="attack1" || actualName==="attack2") ? 0.62 : 0.78;
+  const timeScale=name==="drag" ? .38 :
+    name==="stalk" ? .56 :
+    name==="run" ? 1.48 :
+    name==="chase" ? 1.10 :
+    name==="lunge" ? 1.18 :
+    name==="runby" ? 1.25 :
+    (actualName==="attack1"||actualName==="attack2") ? .62 : .78;
+
+  // Chase and run deliberately share the authored walk clip, but their playback
+  // rates differ. Update the rate in place instead of restarting the same clip.
+  if(!forceRestart&&spiderAnimationState===actualName){
+    action.setEffectiveTimeScale(timeScale);
+    spiderOverlapActions.get(actualName)?.setEffectiveTimeScale(timeScale);
+    return;
+  }
+
   const transitionActions=(actions)=>{
     for(const [key,item] of actions){
       if(key===actualName){
@@ -8592,7 +8639,7 @@ function finishSpiderModel(model,animations,sourceName){
     spiderWantedState="idle";
   }
 
-  setupSpiderLegIKPrototype(model);
+  setupSpiderGroundGait(visualRoot);
 
   console.log("[DeepSeeker] Spider-Psionic rig loaded",{
     source:sourceName,
@@ -11591,6 +11638,19 @@ function animate(){
               crouched:huntInfo.crouched,targetVisible:huntInfo.targetVisible
             });
             normalSpiderHunter.step(dt);
+            if(spiderGroundGait&&!arachnophobiaMode&&!spiderSurfaceController.active&&
+               spiderCaughtFreezeTimer<=0&&!spiderRemoteCatchState){
+              const forward=new THREE.Vector3(
+                Math.sin(spiderEntity.rotation.y),0,Math.cos(spiderEntity.rotation.y)
+              );
+              spiderGroundGait.update(dt,{
+                speed:normalSpiderHunter.speed,
+                forward,
+                lunge:normalSpiderHunter.lungeActive
+              });
+            }else{
+              spiderGroundGait?.reset();
+            }
             if(normalSpiderHunter.mode==="hunt"||normalSpiderHunter.mode==="enrage"){
               spiderEncounterWasTriggered=true;
               if(!spiderAmbushAttempted){
@@ -11627,11 +11687,17 @@ function animate(){
           normalSpiderHunter.visualRig.root.visible=false;
           spiderEntity.visible=true;
           if(!spiderSurfaceController.active&&spiderCaughtFreezeTimer<=0&&!spiderRemoteCatchState){
-            spiderBehaviorState=
-              normalSpiderHunter.mode==="roam" && normalSpiderHunter.speed<.15 ? "peek" :
+            spiderBehaviorState=normalSpiderHunter.lungeActive ? "lunging" :
+              normalSpiderHunter.mode==="roam"&&normalSpiderHunter.speed<.15 ? "peek" :
               normalSpiderHunter.mode==="hidden" ? "idle" : "chase";
-            if(normalSpiderHunter.mode==="roam" || normalSpiderHunter.mode==="investigate"){
-              setSpiderAnimation(normalSpiderHunter.speed>.22 ? "chase" : "stalk");
+            if(normalSpiderHunter.lungeActive){
+              setSpiderAnimation("lunge");
+            }else if(normalSpiderHunter.mode==="enrage"||normalSpiderHunter.speed>=5.9){
+              setSpiderAnimation("run");
+            }else if(normalSpiderHunter.mode==="hunt"){
+              setSpiderAnimation("chase");
+            }else if(normalSpiderHunter.mode==="roam"||normalSpiderHunter.mode==="investigate"){
+              setSpiderAnimation(normalSpiderHunter.speed>.22?"chase":"stalk");
             }
           }
           spiderVisibleToPlayer=playerHasLineOfSightToSpider(spiderEntity);
@@ -11666,6 +11732,18 @@ function animate(){
       // Clients only interpolate the authority's snapshot; AI stays host-owned.
       normalSpiderHunter.visualRig.root.visible=false;
       normalSpiderHunter.step(dt);
+      if(spiderGroundGait&&!arachnophobiaMode&&!spiderSurfaceController.active){
+        const forward=new THREE.Vector3(
+          Math.sin(spiderEntity.rotation.y),0,Math.cos(spiderEntity.rotation.y)
+        );
+        spiderGroundGait.update(dt,{
+          speed:normalSpiderHunter.speed,
+          forward,
+          lunge:false
+        });
+      }else{
+        spiderGroundGait?.reset();
+      }
     }else{
       if(normalSpiderHunter.mode!=="hidden") normalSpiderHunter.hide();
       spiderEntity.visible=false;
@@ -11694,7 +11772,7 @@ function animate(){
     resetPlayerAfterSpiderCatch();
   }
 
-  updateSpiderLegIKPrototype(dt);
+  // The full eight-leg ground gait is solved immediately after hunter movement.
 
   if(!adminBackroomsTestMapActive)publishMultiplayerSpiderSnapshot(dt);
 
