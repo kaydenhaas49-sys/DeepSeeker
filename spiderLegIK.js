@@ -14,6 +14,7 @@ export const SPIDER_WALL_REACH_LEG_LAYOUT=Object.freeze([
 
 export const SPIDER_WALL_CRAWL_TIMING=Object.freeze({
   angularSpeed:.30,
+  climbSpeed:.85,
   radiusX:3.2,
   radiusY:2.2,
   bodyCenterHeight:5.45,
