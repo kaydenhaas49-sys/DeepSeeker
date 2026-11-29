@@ -477,7 +477,12 @@ test("productionWallCrawlUsesTheTestMapsSingleFrontToBackFootStepping",()=>{
   assert.equal(result.steppingLeg,"L1");
   for(const leg of gait.legs){
     assert.ok(Number.isFinite(leg.result.distance),leg.id+" should have a finite IK result");
-    assert.ok(Math.abs(leg.target.z)<1e-8,leg.id+" foot should remain on the wall plane");
+    assert.ok(Math.abs(leg.plant.z)<1e-8,leg.id+" planted contact should remain on the wall plane");
+    if(leg.id!=="L1"){
+      assert.ok(Math.abs(leg.target.z)<1e-8,leg.id+" planted foot should stay on the wall");
+    }else{
+      assert.ok(leg.target.z>0, "the moving front foot should lift away from the wall during its swing");
+    }
     for(const distal of leg.solver.chain.slice(3)){
       assert.ok(
         distal.quaternion.angleTo(new THREE.Quaternion())<1e-12,
