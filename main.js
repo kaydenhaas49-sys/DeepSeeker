@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
-import { World, EYE, WALL_H, WALL_T, CHUNK_SIZE, MAP_MIN_CHUNK, MAP_MAX_CHUNK, mulberry32 } from "./world.js?v=20261125-play-centre-visual-upgrade1";
+import { World, EYE, WALL_H, WALL_T, CHUNK_SIZE, MAP_MIN_CHUNK, MAP_MAX_CHUNK, mulberry32 } from "./world.js?v=20261130-final-hallway-room";
 import { createTextures } from "./textures.js?v=20261030-finish-pass7";
 import { Player } from "./player.js?v=20261102-hand-beam-qte-fix";
 import { HorrorAudio } from "./audio.js?v=20261030-finish-pass7";
@@ -1923,10 +1923,10 @@ function getMissionTarget(){
   if(!missionState.breakerSolved&&!world.maintenanceDoor?.unlocked){
     return {
       x:-80,z:MAP_MIN_CHUNK*CHUNK_SIZE+3,
-      hint:"ALL RELAYS ONLINE · ENTER THE MAINTENANCE WING AND FIND THE INDOOR PLAY CENTRE"
+      hint:"ALL RELAYS ONLINE · ENTER THE MAINTENANCE WING AND FOLLOW THE FINAL HALLWAY"
     };
   }
-  return {x:-80,z:-472,title:"POOLROOMS DOOR",hint:"THE PLAY CENTRE IS CLEAR · RETURN TO THE POOLROOMS DOOR"};
+  return {x:-80,z:-472,title:"POOLROOMS DOOR",hint:"THE FINAL HALLWAY IS CLEAR · RETURN TO THE POOLROOMS DOOR"};
 }
 
 function updateMissionObjective(){
@@ -1939,24 +1939,21 @@ function updateMissionObjective(){
   if(objective&&objective.textContent!==label)objective.textContent=label;
 }
 
-function activatePlayCentreEncounter({broadcast=true}={}){
+function activateFinalHallwayRelease({broadcast=true}={}){
   if(!multiplayer.isWorldAuthority())return false;
-  if(!world.startPlayCentreEncounter())return false;
+  if(!world.startFinalHallwayEncounter())return false;
   world.completeMaintenancePuzzle("breakers");
   missionState.breakerSolved=true;
   recordMissionLog(
-    "THE SHOWTIME BUTTON",
-    "The play centre came alive. Something stepped down from the climbing frame, and the far exit released."
+    "THE FINAL HALLWAY",
+    "A dead service corridor leads to a manual release. The far maintenance door finally unlocks."
   );
-  const message="THE SHOWTIME BUTTON PRESSES IN. SOMETHING MOVES BEHIND YOU.";
-  eventText.textContent=message;
-  eventText.style.opacity="1";
-  setTimeout(()=>{
-    if(eventText.textContent===message)eventText.style.opacity="0";
-  },2600);
+  const message="THE EMERGENCY RELEASE CLUNKS. THE FAR DOOR UNLOCKS.";
+  eventText.textContent=message;eventText.style.opacity="1";
+  setTimeout(()=>{if(eventText.textContent===message)eventText.style.opacity="0";},2600);
   refreshMissionState({broadcast});
   if(broadcast&&multiplayer?.socket?.readyState===WebSocket.OPEN){
-    multiplayer.broadcastWorldEvent("maintenance_puzzle_solved","maintenance-puzzle",{playCentre:true});
+    multiplayer.broadcastWorldEvent("maintenance_puzzle_solved","maintenance-puzzle",{finalHallway:true});
   }
   if(gameStarted)void saveGame(undefined,{confirmOverwrite:false});
   return true;
@@ -3719,25 +3716,32 @@ const multiplayer=new Multiplayer({
       if(changed&&gameStarted&&!houseMode)saveGame(undefined,{confirmOverwrite:false});
       return;
     }
-    if(event?.type==="play_centre_start_attempt"){
-      if(multiplayer.isWorldAuthority())activatePlayCentreEncounter({broadcast:true});
+    if(event?.type==="final_hallway_release_attempt"){
+      if(multiplayer.isWorldAuthority()){
+        const remote=multiplayer.players.get(String(event.playerId||""));
+        const remoteState=remote?.current||remote?.target;
+        if(remoteState&&world.markFinalHallwayEntry(Number(remoteState.x),Number(remoteState.z))){
+          activateFinalHallwayRelease({broadcast:true});
+        }
+      }
       return;
     }
     if(event?.type==="maintenance_puzzle_solved"){
       if(String(event.playerId||"")===String(multiplayer.playerId||""))return;
-      world.startPlayCentreEncounter();
+      world.startFinalHallwayEncounter();
       world.completeMaintenancePuzzle("breakers");
       missionState.breakerSolved=true;
       recordMissionLog(
-        "THE SHOWTIME BUTTON",
-        "The play centre came alive. Something stepped down from the climbing frame, and the far exit released."
+        "THE FINAL HALLWAY",
+        "A dead service corridor leads to a manual release. The far maintenance door finally unlocks."
       );
       refreshMissionState({broadcast:false});
       return;
     }
     if(event?.type==="maintenance_door_toggle"){
       if(String(event.playerId||"")===String(multiplayer.playerId||""))return;
-      const door=event.payload?.door==="breaker-room"?world.breakerRoomDoor:world.maintenanceDoor;
+      const isHallwayEntry=event.payload?.door==="final-hallway-entry"||event.payload?.door==="breaker-room";
+      const door=isHallwayEntry?world.breakerRoomDoor:world.maintenanceDoor;
       if(door&&(door.unlocked||!door.requiresPower))door.targetOpen=Boolean(event.payload?.open);
       return;
     }
@@ -3939,7 +3943,7 @@ const interaction=new InteractionSystem({
       const door=target.doorState;
       if(!door)return false;
       if(door.requiresPower&&!door.unlocked){
-        const message="THE EXIT IS LOCKED. FIND THE SHOWTIME BUTTON INSIDE THE PLAY CENTRE.";
+        const message="THE FAR DOOR IS LOCKED. FIND THE EMERGENCY RELEASE AT THE END OF THE HALLWAY."; 
         eventText.textContent=message;eventText.style.opacity="1";
         setTimeout(()=>{if(eventText.textContent===message)eventText.style.opacity="0";},2600);
         return true;
@@ -3950,22 +3954,22 @@ const interaction=new InteractionSystem({
       }
       if((door===world.maintenanceDoor||door===world.breakerRoomDoor)&&multiplayer?.socket?.readyState===WebSocket.OPEN){
         multiplayer.broadcastWorldEvent("maintenance_door_toggle","maintenance-puzzle",{
-          open:door.targetOpen,door:door===world.breakerRoomDoor?"breaker-room":"maintenance"
+          open:door.targetOpen,door:door===world.breakerRoomDoor?"final-hallway-entry":"maintenance"
         });
       }
       const message=door===world.breakerRoomDoor
-        ?(door.targetOpen?"THE PLAY CENTRE OPENS.":"THE PLAY CENTRE DOOR CLOSES.")
+        ?(door.targetOpen?"THE FINAL HALLWAY OPENS.":"THE FINAL HALLWAY DOOR CLOSES.")
         :(door.targetOpen?"THE DOOR OPENS.":"THE DOOR CLOSES.");
       eventText.textContent=message;eventText.style.opacity="1";
       setTimeout(()=>{if(eventText.textContent===message)eventText.style.opacity="0";},1600);
       return true;
     }
-    if(target.type==="playCentreStart"){
+    if(target.type==="finalHallwayRelease"){
       if(multiplayer.isWorldAuthority()){
-        activatePlayCentreEncounter({broadcast:true});
+        activateFinalHallwayRelease({broadcast:true});
       }else{
-        multiplayer.broadcastWorldEvent("play_centre_start_attempt","maintenance-puzzle",{});
-        eventText.textContent="SHOWTIME REQUEST SENT.";
+        multiplayer.broadcastWorldEvent("final_hallway_release_attempt","maintenance-puzzle",{});
+        eventText.textContent="EMERGENCY RELEASE REQUEST SENT."; 
         eventText.style.opacity="1";
       }
       return true;
@@ -3983,7 +3987,7 @@ const interaction=new InteractionSystem({
     }
     if(target.type==="poolroomsDoor"){
       if(!missionState.poolroomsUnlocked){
-        eventText.textContent="THE DOOR HAS NO POWER · RESTORE ALL THREE RELAYS AND ESCAPE THE PLAY CENTRE.";
+        eventText.textContent="THE DOOR HAS NO POWER · RESTORE ALL THREE RELAYS AND REACH THE FINAL HALLWAY RELEASE.";
         eventText.style.opacity="1";
         return true;
       }
@@ -11274,7 +11278,7 @@ function animate(){
 
   // Animate room doors and update their colliders before player movement.
   world.updateRoomDoors(dt);
-  world.updatePlayCentre(dt,player.pos.x,player.pos.z,gameStarted&&!houseMode&&!poolroomsActive&&!tutorialOpenRoomActive);
+  world.updateFinalHallway(dt,player.pos.x,player.pos.z,gameStarted&&!houseMode&&!poolroomsActive&&!tutorialOpenRoomActive);
 
   player.inputEnabled=(
     gameStarted &&

@@ -2,8 +2,8 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
-import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { createTextures } from "./textures.js?v=20261030-finish-pass6";
+import { FINAL_HALLWAY_LAYOUT, canReleaseFinalHallway, isInsideFinalHallway, hasCrossedFinalHallwayExit } from "./finalHallway.js?v=20261130-final-hallway";
 
 export const CELL = 4; // meters per grid cell
 export const CHUNK_CELLS = 16; // cells per chunk side
@@ -48,27 +48,6 @@ const ROOM_DOOR_HEIGHT=2.85;
 const ROOM_WALL_THICKNESS=0.24;
 const ROOM_HEIGHT=3.35;
 const OUTER_ROOM_DOOR=Object.freeze({cx:-2,cz:-3,localX:12});
-const PLAY_CENTRE_ASSETS=Object.freeze({
-  tower:"https://cdn.3dassets.dev/assets/34619/v1/model.glb",
-  ballPit:"https://cdn.3dassets.dev/assets/34620/v1/model.glb",
-  foamPit:"https://cdn.3dassets.dev/assets/34614/v1/model.glb",
-  crawlTunnel:"https://cdn.3dassets.dev/assets/34622/v1/model.glb",
-  stepBlocks:"https://cdn.3dassets.dev/assets/34624/v1/model.glb",
-});
-const PLAY_CENTRE_MODEL_CACHE=new Map();
-function loadPlayCentreModelScene(key){
-  const url=PLAY_CENTRE_ASSETS[key];
-  if(!url)return Promise.reject(new Error("Unknown play-centre model: "+key));
-  if(!PLAY_CENTRE_MODEL_CACHE.has(url)){
-    const loader=new GLTFLoader();
-    const pending=loader.loadAsync(url).then(result=>result.scene).catch(error=>{
-      PLAY_CENTRE_MODEL_CACHE.delete(url);
-      throw error;
-    });
-    PLAY_CENTRE_MODEL_CACHE.set(url,pending);
-  }
-  return PLAY_CENTRE_MODEL_CACHE.get(url);
-}
 function isProtectedRouteCell(gx,gz){
   return (
     (gz >= 7 && gz <= 9 && gx >= -23 && gx <= 23) ||
@@ -383,9 +362,10 @@ export class World {
     this.breakerRoomBounds=[];
     this.maintenanceRoomGroup=null;
     this.breakerRoomAlarmMaterial=null;
-    this.playCentreState=null;
-    this.playCentreTransform=null;
-    this.playCentreButton=null;
+    this.finalHallwayGroup=null;
+    this.finalHallwayState=null;
+    this.finalHallwayControl=null;
+    this.finalHallwayEntryDoor=null;
 
     // Ceiling fixtures use a tiny real-light budget. They only activate when
     // the player's camera is actually looking toward them.
@@ -519,715 +499,248 @@ export class World {
       doorHeight:ROOM_DOOR_HEIGHT,roomHeight,requiresPower:true,ownerChunk:null
     },this.boundaryWallBounds);
 
-    this.breakerRoomGroup=new THREE.Group();this.breakerRoomGroup.name="IndoorPlayCentre";
+    this.breakerRoomGroup=new THREE.Group();this.breakerRoomGroup.name="FinalHallwayRoom";
     this.breakerRoomGroup.visible=true;room.add(this.breakerRoomGroup);
-    this.buildIndoorPlayCentre(centerX,backZ);
+    this.finalHallwayGroup=this.breakerRoomGroup;
+    this.buildFinalHallway(centerX,backZ);
     this.boundaryWallBounds.push(...this.breakerRoomBounds);
 
   }
 
-  buildIndoorPlayCentre(centerX,backZ){
+  buildFinalHallway(centerX,backZ){
     this.breakerRoomBounds=[];
     this.breakerRoomLights=[];
-    const group=this.breakerRoomGroup;
-    const equipmentProxyRoot=new THREE.Group();
-    equipmentProxyRoot.name="PlayCentreEquipmentProxies";
-    group.add(equipmentProxyRoot);
-    const modelAssetRoot=new THREE.Group();
-    modelAssetRoot.name="PlayCentreModelAssets";
-    modelAssetRoot.visible=false;
-    group.add(modelAssetRoot);
-    let propHost=group;
-    const wallT=.22,roomHeight=3.95,roomWidth=26.4,half=roomWidth*.5;
-    const leftX=centerX-half,rightX=centerX+half;
-    const partitionZ=this.maintenanceRoomFrontZ-35.5;
+    const group=this.finalHallwayGroup||this.breakerRoomGroup;
+    const layout=FINAL_HALLWAY_LAYOUT;
+    const corridorWidth=layout.corridorWidth;
+    const leftX=centerX-corridorWidth*.5,rightX=centerX+corridorWidth*.5;
+    const roomHeight=layout.roomHeight,wallT=layout.wallThickness;
+    const partitionZ=this.maintenanceRoomFrontZ-layout.entryOffset;
     const depth=partitionZ-backZ,midZ=(partitionZ+backZ)*.5;
 
-    // Bright, clean plastic and padded finishes make the room feel welcoming
-    // before the mascot wakes up. The shapes and layout are original to DeepSeeker.
-    // Woven fabric maps give the padded surfaces subtle fibre relief.
-    const fabricCanvas=document.createElement("canvas");
-    fabricCanvas.width=fabricCanvas.height=512;
-    const fabricCtx=fabricCanvas.getContext("2d");
-    fabricCtx.fillStyle="#e5e2dc";fabricCtx.fillRect(0,0,512,512);
-    let fabricSeed=0x41c6ce57;
-    const fabricRandom=()=>{
-      fabricSeed=(Math.imul(fabricSeed,1664525)+1013904223)>>>0;
-      return fabricSeed/4294967296;
-    };
-    for(let i=0;i<12500;i++){
-      const v=fabricRandom();
-      fabricCtx.fillStyle=v>.52?"rgba(255,255,255,.19)":"rgba(65,62,57,.10)";
-      fabricCtx.fillRect(fabricRandom()*512,fabricRandom()*512,.55+fabricRandom()*1.6,.55+fabricRandom()*1.4);
-    }
-    fabricCtx.strokeStyle="rgba(75,70,66,.16)";fabricCtx.lineWidth=1;
-    for(let y=32;y<512;y+=64){fabricCtx.beginPath();fabricCtx.moveTo(0,y);fabricCtx.lineTo(512,y);fabricCtx.stroke();}
-    const fabricMap=new THREE.CanvasTexture(fabricCanvas);
-    fabricMap.colorSpace=THREE.SRGBColorSpace;fabricMap.wrapS=fabricMap.wrapT=THREE.RepeatWrapping;
-    fabricMap.anisotropy=Math.min(this.maxAnisotropy,8);
-    const fabricBumpCanvas=document.createElement("canvas");
-    fabricBumpCanvas.width=fabricBumpCanvas.height=512;
-    const fabricBumpCtx=fabricBumpCanvas.getContext("2d");
-    fabricBumpCtx.fillStyle="#808080";fabricBumpCtx.fillRect(0,0,512,512);
-    for(let i=0;i<15000;i++){
-      const v=100+Math.floor(fabricRandom()*56);
-      fabricBumpCtx.fillStyle="rgb("+v+","+v+","+v+")";
-      fabricBumpCtx.fillRect(fabricRandom()*512,fabricRandom()*512,1,1);
-    }
-    fabricBumpCtx.strokeStyle="rgba(235,235,235,.55)";fabricBumpCtx.lineWidth=1;
-    for(let x=16;x<512;x+=64){fabricBumpCtx.beginPath();fabricBumpCtx.moveTo(x,0);fabricBumpCtx.lineTo(x,512);fabricBumpCtx.stroke();}
-    const fabricBump=new THREE.CanvasTexture(fabricBumpCanvas);
-    fabricBump.wrapS=fabricBump.wrapT=THREE.RepeatWrapping;fabricBump.anisotropy=Math.min(this.maxAnisotropy,8);
-
-    const mat=(color,roughness=.72,metalness=0,emissive=0,emissiveIntensity=0,fabric=false)=>{
-      const material=new THREE.MeshStandardMaterial({color,roughness,metalness,emissive,emissiveIntensity});
-      if(fabric){material.map=fabricMap;material.bumpMap=fabricBump;material.bumpScale=.028;}
-      return material;
-    };
-    const pink=mat(0xff72a7,.91,0,0x320b5b,.035,true);
-    const coral=mat(0xff946f,.90,0,0x5b1807,.025,true);
-    const yellow=mat(0xffd45e,.88,0,0x5a3a08,.025,true);
-    const mint=mat(0x81e4c1,.94,0,0x0e4834,.02,true);
-    const cyan=mat(0x5fc9e8,.90,0,0x07384d,.035,true);
-    const purple=mat(0xa38be8,.90,0,0x251052,.025,true);
-    const navy=mat(0x344b76,.72);
-    const cream=mat(0xffefcf,.92,0,0,0,true);
-    const white=mat(0xfff8e8,.35);
-    const dark=mat(0x18192b,.25);
-    const rubber=mat(0x30364a,.88);
-    const clearPlastic=new THREE.MeshPhysicalMaterial({
-      color:0xbbeef0,roughness:.16,metalness:.02,transparent:true,opacity:.34,
-      transmission:.22,thickness:.12,ior:1.42,side:THREE.DoubleSide,depthWrite:false
-    });
-    const foam=mat(0xf5d2dc,.96,0,0,0,true);
-    const lightStrip=new THREE.MeshStandardMaterial({
-      color:0xfff0c2,emissive:0xffc76a,emissiveIntensity:0,roughness:.3
-    });
-    this.breakerRoomLightMaterial=lightStrip;
-
-    // Layered wall vinyl: muted pastel panels, mural shapes and fine surface wear.
+    // Worn poured-concrete walls with deterministic staining.
     const wallCanvas=document.createElement("canvas");
-    wallCanvas.width=1024;wallCanvas.height=512;
+    wallCanvas.width=512;wallCanvas.height=512;
     const wallCtx=wallCanvas.getContext("2d");
-    const wallBase=wallCtx.createLinearGradient(0,0,0,512);
-    wallBase.addColorStop(0,"#f1eee6");wallBase.addColorStop(.72,"#dcebe3");wallBase.addColorStop(1,"#bdc9be");
-    wallCtx.fillStyle=wallBase;wallCtx.fillRect(0,0,1024,512);
-    const wallBands=["#e9a6bd","#efce83","#9acbb8","#91bfd1","#b9add8"];
-    for(let i=0;i<5;i++){
-      const x=i*205,band=wallCtx.createLinearGradient(x,0,x+115,0);
-      band.addColorStop(0,"rgba(255,255,255,.02)");band.addColorStop(.5,wallBands[i]);band.addColorStop(1,"rgba(255,255,255,.02)");
-      wallCtx.fillStyle=band;wallCtx.fillRect(x+42,0,112,512);
-      wallCtx.fillStyle="rgba(255,255,255,.32)";wallCtx.fillRect(x+42,0,4,512);
-      wallCtx.fillStyle="rgba(55,64,62,.10)";wallCtx.fillRect(x+150,0,2,512);
-    }
-    wallCtx.fillStyle="rgba(255,255,255,.22)";wallCtx.fillRect(0,28,1024,5);wallCtx.fillRect(0,479,1024,7);
-    for(let i=0;i<38;i++){
-      const x=(i*173+71)%1024,y=(i*97+39)%512,r=10+(i%6)*7;
-      wallCtx.beginPath();wallCtx.arc(x,y,r,0,Math.PI*2);
-      wallCtx.fillStyle=i%3===0?"rgba(255,255,255,.22)":"rgba(244,190,139,.18)";wallCtx.fill();
-    }
-    for(let i=0;i<9000;i++){
-      const v=fabricRandom();
-      wallCtx.fillStyle=v>.52?"rgba(255,255,255,.055)":"rgba(45,55,48,.045)";
-      wallCtx.fillRect(fabricRandom()*1024,fabricRandom()*512,.6+fabricRandom()*1.2,.6+fabricRandom()*1.2);
+    const wallGradient=wallCtx.createLinearGradient(0,0,0,512);
+    wallGradient.addColorStop(0,"#77766e");
+    wallGradient.addColorStop(.52,"#5e5f58");
+    wallGradient.addColorStop(1,"#41423d");
+    wallCtx.fillStyle=wallGradient;wallCtx.fillRect(0,0,512,512);
+    let textureSeed=0x6d2b79f5;
+    const random=()=>{textureSeed=(Math.imul(textureSeed,1664525)+1013904223)>>>0;return textureSeed/4294967296;};
+    for(let i=0;i<220;i++){
+      const x=random()*512,y=random()*512,w=2+random()*19,h=5+random()*92;
+      wallCtx.fillStyle=i%3===0?"rgba(22,24,21,.15)":"rgba(226,220,198,.055)";
+      wallCtx.fillRect(x,y,w,h);
     }
     const wallTexture=new THREE.CanvasTexture(wallCanvas);
-    wallTexture.colorSpace=THREE.SRGBColorSpace;wallTexture.wrapS=wallTexture.wrapT=THREE.RepeatWrapping;
-    wallTexture.repeat.set(5,2);wallTexture.anisotropy=Math.min(this.maxAnisotropy,8);
-    const wallBumpCanvas=document.createElement("canvas");
-    wallBumpCanvas.width=1024;wallBumpCanvas.height=512;
-    const wallBumpCtx=wallBumpCanvas.getContext("2d");
-    wallBumpCtx.fillStyle="#808080";wallBumpCtx.fillRect(0,0,1024,512);
-    for(let i=0;i<18000;i++){
-      const v=116+Math.floor(fabricRandom()*32);
-      wallBumpCtx.fillStyle="rgb("+v+","+v+","+v+")";
-      wallBumpCtx.fillRect(fabricRandom()*1024,fabricRandom()*512,1,1);
-    }
-    wallBumpCtx.strokeStyle="rgba(240,240,240,.4)";wallBumpCtx.lineWidth=2;
-    for(let x=0;x<=1024;x+=205){wallBumpCtx.beginPath();wallBumpCtx.moveTo(x,0);wallBumpCtx.lineTo(x,512);wallBumpCtx.stroke();}
-    const wallBump=new THREE.CanvasTexture(wallBumpCanvas);
-    wallBump.wrapS=wallBump.wrapT=THREE.RepeatWrapping;wallBump.repeat.set(5,2);
-    const wallMaterial=new THREE.MeshStandardMaterial({map:wallTexture,bumpMap:wallBump,bumpScale:.045,roughness:.93});
+    wallTexture.colorSpace=THREE.SRGBColorSpace;
+    wallTexture.wrapS=wallTexture.wrapT=THREE.RepeatWrapping;
+    wallTexture.repeat.set(2.2,Math.max(2,depth/5.5));
+    const wallMaterial=new THREE.MeshStandardMaterial({map:wallTexture,color:0xc1bcae,roughness:.96,metalness:.015});
 
-    // Ceiling tiles have proper panel bevels, fasteners and slight staining.
-    const ceilingCanvas=document.createElement("canvas");
-    ceilingCanvas.width=ceilingCanvas.height=512;
-    const ceilingCtx=ceilingCanvas.getContext("2d");
-    ceilingCtx.fillStyle="#ddd9cf";ceilingCtx.fillRect(0,0,512,512);
-    const tileSize=128;
-    for(let ty=0;ty<4;ty++)for(let tx=0;tx<4;tx++){
-      const x=tx*tileSize,y=ty*tileSize,shade=178+((tx*7+ty*11)%13);
-      ceilingCtx.fillStyle="rgb("+shade+","+(shade-3)+","+(shade-13)+")";
-      ceilingCtx.fillRect(x+4,y+4,tileSize-8,tileSize-8);
-      const bevel=ceilingCtx.createLinearGradient(x,y,x+tileSize,y+tileSize);
-      bevel.addColorStop(0,"rgba(255,255,255,.42)");bevel.addColorStop(.48,"rgba(255,255,255,.02)");bevel.addColorStop(1,"rgba(35,34,31,.28)");
-      ceilingCtx.fillStyle=bevel;ceilingCtx.fillRect(x+4,y+4,tileSize-8,tileSize-8);
-      ceilingCtx.fillStyle="rgba(35,34,31,.34)";ceilingCtx.fillRect(x,y,tileSize,4);ceilingCtx.fillRect(x,y,4,tileSize);
-      ceilingCtx.fillStyle="rgba(245,243,231,.44)";ceilingCtx.fillRect(x+4,y+4,tileSize-8,2);ceilingCtx.fillRect(x+4,y+4,2,tileSize-8);
-      for(const [sx,sy] of [[12,12],[tileSize-12,12],[12,tileSize-12],[tileSize-12,tileSize-12]]){
-        ceilingCtx.beginPath();ceilingCtx.arc(x+sx,y+sy,2.2,0,Math.PI*2);
-        ceilingCtx.fillStyle="rgba(70,70,65,.30)";ceilingCtx.fill();
-      }
+    // Dark industrial floor tiles and fine surface wear.
+    const floorCanvas=document.createElement("canvas");
+    floorCanvas.width=512;floorCanvas.height=512;
+    const floorCtx=floorCanvas.getContext("2d");
+    floorCtx.fillStyle="#383a36";floorCtx.fillRect(0,0,512,512);
+    for(let y=0;y<512;y+=128)for(let x=0;x<512;x+=128){
+      const shade=49+((x/128*7+y/128*11)%10);
+      floorCtx.fillStyle="rgb("+shade+","+shade+","+(shade-3)+")";
+      floorCtx.fillRect(x+3,y+3,122,122);
+      floorCtx.strokeStyle="rgba(11,12,11,.55)";floorCtx.lineWidth=3;
+      floorCtx.strokeRect(x+1.5,y+1.5,125,125);
+      floorCtx.strokeStyle="rgba(205,197,174,.08)";floorCtx.lineWidth=1;
+      floorCtx.strokeRect(x+5,y+5,118,118);
     }
-    for(let i=0;i<28;i++){
-      const x=fabricRandom()*512,y=fabricRandom()*512,r=5+fabricRandom()*25;
-      const stain=ceilingCtx.createRadialGradient(x,y,0,x,y,r);
-      stain.addColorStop(0,"rgba(99,91,70,.12)");stain.addColorStop(1,"rgba(99,91,70,0)");
-      ceilingCtx.fillStyle=stain;ceilingCtx.fillRect(x-r,y-r,r*2,r*2);
+    for(let i=0;i<1900;i++){
+      const shade=25+Math.floor(random()*55);
+      floorCtx.fillStyle="rgba("+shade+","+shade+","+shade+",.30)";
+      floorCtx.fillRect(random()*512,random()*512,1+random()*4,1+random()*3);
     }
-    const ceilingTexture=new THREE.CanvasTexture(ceilingCanvas);
-    ceilingTexture.colorSpace=THREE.SRGBColorSpace;ceilingTexture.wrapS=ceilingTexture.wrapT=THREE.RepeatWrapping;
-    ceilingTexture.repeat.set(5,3);
-    const ceilingMaterial=new THREE.MeshStandardMaterial({map:ceilingTexture,roughness:.96,side:THREE.DoubleSide});
-    const frameMat=mat(0x47536f,.76,.08);
-    const darkPlastic=mat(0x39435c,.8,.04);
-    const slidePink=mat(0xf56c9e,.31,.04);
-    const slideBlue=mat(0x61cce6,.28,.04);
-    const stageMat=mat(0xffc96a,.5,0,0x754313,.12);
-    const exitGlow=mat(0x93f0b4,.28,0,0x31d978,.9);
-    const buttonMat=mat(0xffdf68,.30,0,0xff9d22,1.35);
+    const floorTexture=new THREE.CanvasTexture(floorCanvas);
+    floorTexture.colorSpace=THREE.SRGBColorSpace;
+    floorTexture.wrapS=floorTexture.wrapT=THREE.RepeatWrapping;
+    floorTexture.repeat.set(1.5,Math.max(2,depth/7));
+    const floorMaterial=new THREE.MeshStandardMaterial({map:floorTexture,roughness:.99,metalness:.01});
+    const ceilingMaterial=new THREE.MeshStandardMaterial({color:0x55564f,roughness:.98});
+    const darkMetal=new THREE.MeshStandardMaterial({color:0x292c2a,roughness:.82,metalness:.28});
+    const doorMaterial=new THREE.MeshStandardMaterial({color:0x4b4f4b,roughness:.88,metalness:.14});
+    const trimMaterial=new THREE.MeshStandardMaterial({color:0x88877d,roughness:.7,metalness:.36});
+    const glassMaterial=new THREE.MeshStandardMaterial({color:0x172323,roughness:.24,metalness:.08});
+    const pipeMaterial=new THREE.MeshStandardMaterial({color:0x555b58,roughness:.75,metalness:.42});
+    const rustMaterial=new THREE.MeshStandardMaterial({color:0x664b3b,roughness:.9,metalness:.16});
+    const lampHousing=new THREE.MeshStandardMaterial({color:0x242724,roughness:.7,metalness:.25});
+    this.breakerRoomLightMaterial=new THREE.MeshStandardMaterial({
+      color:0x353328,emissive:0x000000,emissiveIntensity:0,roughness:.35
+    });
+
     const addBox=(name,sx,sy,sz,x,y,z,material,host=group)=>{
-      const rounded=/PlayCentre(?:ColourTile|WallPad|WallBumper|RaisedDeck|UpperDeckMat|SafetyRail|BallPit|FoamBlock|FoamRoller|Showtime|MascotDisplayStage)/.test(name);
-      const bevel=Math.min(.075,sx*.22,sy*.22,sz*.22);
-      const geometry=rounded&&bevel>.004?new RoundedBoxGeometry(sx,sy,sz,3,bevel):new THREE.BoxGeometry(sx,sy,sz);
-      const mesh=new THREE.Mesh(geometry,material);
-      mesh.name=name;mesh.position.set(x,y,z);mesh.castShadow=false;
-      mesh.receiveShadow=true;mesh.userData.fixtureLightOccluder=true;
-      host.add(mesh);return mesh;
-    };
-    const addSphere=(name,r,x,y,z,material,scale=null,host=group)=>{
-      const mesh=new THREE.Mesh(new THREE.SphereGeometry(r,32,24),material);
+      const mesh=new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz),material);
       mesh.name=name;mesh.position.set(x,y,z);
-      if(scale)mesh.scale.set(scale[0],scale[1],scale[2]);
-      mesh.castShadow=false;mesh.receiveShadow=true;host.add(mesh);return mesh;
-    };
-    const addCylinder=(name,rTop,rBottom,height,x,y,z,material,host=group)=>{
-      const mesh=new THREE.Mesh(new THREE.CylinderGeometry(rTop,rBottom,height,28),material);
-      mesh.name=name;mesh.position.set(x,y,z);
-      mesh.castShadow=false;mesh.receiveShadow=true;host.add(mesh);return mesh;
-    };
-    const addLink=(name,a,b,radius,material,host=group)=>{
-      const start=new THREE.Vector3(a[0],a[1],a[2]);
-      const end=new THREE.Vector3(b[0],b[1],b[2]);
-      const direction=end.clone().sub(start);
-      const mesh=new THREE.Mesh(
-        new THREE.CylinderGeometry(radius,radius,direction.length(),24),material
-      );
-      mesh.name=name;mesh.position.copy(start).add(end).multiplyScalar(.5);
-      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),direction.normalize());
       mesh.castShadow=false;mesh.receiveShadow=true;host.add(mesh);return mesh;
     };
     const addWall=(name,sx,sy,sz,x,y,z)=>{
       addBox(name,sx,sy,sz,x,y,z,wallMaterial);
-      this.breakerRoomBounds.push({
-        minX:x-sx*.5,maxX:x+sx*.5,minZ:z-sz*.5,maxZ:z+sz*.5
-      });
+      this.breakerRoomBounds.push({minX:x-sx*.5,maxX:x+sx*.5,minZ:z-sz*.5,maxZ:z+sz*.5});
     };
-    const addSlide=(name,points,material,radius=.42)=>{
-      const curve=new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p)));
-      const mesh=new THREE.Mesh(new THREE.TubeGeometry(curve,72,radius,18,false),material);
-      mesh.name=name;mesh.castShadow=true;mesh.receiveShadow=true;propHost.add(mesh);
-      return mesh;
+    const addPipe=(name,x,y,length,radius,material=pipeMaterial)=>{
+      const mesh=new THREE.Mesh(new THREE.CylinderGeometry(radius,radius,length,12),material);
+      mesh.name=name;mesh.position.set(x,y,midZ);mesh.rotation.x=Math.PI*.5;
+      mesh.castShadow=false;mesh.receiveShadow=true;group.add(mesh);
+    };
+    const addSign=(name,text,width,height,x,y,z,rotationY=0)=>{
+      const canvas=document.createElement("canvas");canvas.width=1024;canvas.height=256;
+      const ctx=canvas.getContext("2d");
+      ctx.fillStyle="#242724";ctx.fillRect(0,0,1024,256);
+      ctx.fillStyle="#343732";ctx.fillRect(18,18,988,220);
+      ctx.strokeStyle="#aaa693";ctx.lineWidth=5;ctx.strokeRect(24,24,976,208);
+      ctx.font="700 65px ui-monospace,monospace";ctx.textAlign="center";ctx.textBaseline="middle";
+      ctx.fillStyle="#d5d0bd";ctx.fillText(text,512,128,930);
+      const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;
+      const mesh=new THREE.Mesh(new THREE.PlaneGeometry(width,height),
+        new THREE.MeshStandardMaterial({map:texture,roughness:.86,emissive:0x11120f,emissiveIntensity:.12}));
+      mesh.name=name;mesh.position.set(x,y,z);mesh.rotation.y=rotationY;group.add(mesh);
     };
 
-    // Enclosed architecture and collision bounds retain the old room footprint.
-    addWall("PlayCentreLeftWall",wallT,roomHeight,depth,leftX,roomHeight*.5,midZ);
-    addWall("PlayCentreRightWall",wallT,roomHeight,depth,rightX,roomHeight*.5,midZ);
+    // A sealed, industrial corridor replaces the former playroom setpiece.
+    addWall("FinalHallwayLeftWall",wallT,roomHeight,depth,leftX,roomHeight*.5,midZ);
+    addWall("FinalHallwayRightWall",wallT,roomHeight,depth,rightX,roomHeight*.5,midZ);
     const doorLeft=centerX-ROOM_DOOR_WIDTH*.5,doorRight=centerX+ROOM_DOOR_WIDTH*.5;
-    addWall("PlayCentreEntryWallLeft",doorLeft-leftX,roomHeight,wallT,
-      (leftX+doorLeft)*.5,roomHeight*.5,partitionZ);
-    addWall("PlayCentreEntryWallRight",rightX-doorRight,roomHeight,wallT,
-      (doorRight+rightX)*.5,roomHeight*.5,partitionZ);
-    addBox("PlayCentreEntryHeader",ROOM_DOOR_WIDTH,roomHeight-ROOM_DOOR_HEIGHT,wallT,
+    addWall("FinalHallwayEntryWallLeft",doorLeft-leftX,roomHeight,wallT,(leftX+doorLeft)*.5,roomHeight*.5,partitionZ);
+    addWall("FinalHallwayEntryWallRight",rightX-doorRight,roomHeight,wallT,(doorRight+rightX)*.5,roomHeight*.5,partitionZ);
+    addBox("FinalHallwayEntryLintel",ROOM_DOOR_WIDTH,roomHeight-ROOM_DOOR_HEIGHT,wallT,
       centerX,(roomHeight+ROOM_DOOR_HEIGHT)*.5,partitionZ,wallMaterial);
     this.breakerRoomDoor=this.buildRoomDoor(group,centerX,partitionZ,{
       doorHeight:ROOM_DOOR_HEIGHT,roomHeight,requiresPower:false,ownerChunk:null
     },this.breakerRoomBounds);
-    addBox("PlayCentreCeiling",roomWidth,.12,depth-.15,centerX,3.82,midZ,ceilingMaterial);
-    addBox("PlayCentreCeilingBeam",roomWidth-.35,.10,.18,centerX,3.64,midZ,frameMat);
-    for(const name of [
-      "MaintenanceRoomBackWallLeft",
-      "MaintenanceRoomBackWallRight",
-      "MaintenanceRoomBackDoorLintel"
-    ]){
+    this.finalHallwayEntryDoor=this.breakerRoomDoor;
+
+    addBox("FinalHallwayFloor",corridorWidth-.1,.08,depth-.05,centerX,-.035,midZ,floorMaterial);
+    addBox("FinalHallwayCeiling",corridorWidth,.14,depth-.12,centerX,roomHeight,midZ,ceilingMaterial);
+    addBox("FinalHallwayCeilingSpine",.18,.10,depth-.4,centerX,roomHeight-.13,midZ,darkMetal);
+    addBox("FinalHallwayLeftSkirting",.08,.24,depth-.3,leftX+.16,.15,midZ,darkMetal);
+    addBox("FinalHallwayRightSkirting",.08,.24,depth-.3,rightX-.16,.15,midZ,darkMetal);
+
+    // Eight sealed service doors, with vision panels and worn number plates.
+    for(const side of ["left","right"]){
+      const faceX=side==="left"?leftX+wallT*.52:rightX-wallT*.52;
+      for(let index=0;index<layout.sideDoorCount;index++){
+        const z=partitionZ-5.6-index*7.4;
+        const prefix="FinalHallway"+(side==="left"?"Left":"Right")+"ServiceDoor"+String(index+1).padStart(2,"0");
+        addBox(prefix+"Leaf",.055,2.34,1.55,faceX,1.28,z,doorMaterial);
+        addBox(prefix+"FrameTop",.10,.10,1.78,faceX,2.49,z,trimMaterial);
+        addBox(prefix+"FrameBottom",.10,.08,1.78,faceX,.10,z,trimMaterial);
+        for(const offset of [-.84,.84])addBox(prefix+"FrameSide",.10,2.42,.10,faceX,1.28,z+offset,trimMaterial);
+        addBox(prefix+"VisionGlass",.06,.37,.55,faceX+(side==="left"?.045:-.045),1.77,z,glassMaterial);
+        addBox(prefix+"VisionFrame",.075,.48,.66,faceX+(side==="left"?.065:-.065),1.77,z,trimMaterial);
+        addBox(prefix+"Handle",.08,.22,.055,faceX+(side==="left"?.075:-.075),1.05,z-.49,darkMetal);
+        const plateX=faceX+(side==="left"?.09:-.09);
+        addBox(prefix+"NumberPlate",.045,.28,.60,plateX,2.38,z,trimMaterial);
+        addSign(prefix+"Label","SERVICE "+String(index+1).padStart(2,"0"),.44,.11,
+          plateX+(side==="left"?.035:-.035),2.38,z,side==="left"?Math.PI*.5:-Math.PI*.5);
+      }
+    }
+
+    // Exposed pipework and cable tray run the length of the hallway.
+    addPipe("FinalHallwayPipeLeft",centerX-1.55,3.48,depth-.55,.085);
+    addPipe("FinalHallwayPipeRight",centerX+1.55,3.48,depth-.55,.065,rustMaterial);
+    addPipe("FinalHallwayConduit",centerX,3.57,depth-.55,.035,darkMetal);
+    addBox("FinalHallwayCableTray",2.95,.12,depth-.55,centerX,3.76,midZ,darkMetal);
+    for(let z=partitionZ-2;z>backZ+1;z-=5.8){
+      addBox("FinalHallwayPipeHanger",3.15,.055,.10,centerX,3.35,z,trimMaterial);
+    }
+
+    // Floor drains and warning stripes make the corridor feel maintained poorly.
+    for(const z of [partitionZ-3.2,backZ+6.1]){
+      addBox("FinalHallwayDrainFrame",corridorWidth*.54,.035,.46,centerX,.025,z,darkMetal);
+      for(let slot=0;slot<9;slot++){
+        addBox("FinalHallwayDrainSlot",.035,.018,.36,
+          centerX-corridorWidth*.25+slot*(corridorWidth*.5/8),.044,z,trimMaterial);
+      }
+    }
+    const hazardMaterial=new THREE.MeshStandardMaterial({color:0x9b783c,roughness:.92});
+    for(let stripe=0;stripe<8;stripe++)addBox("FinalHallwayThresholdStripe",.22,.012,.62,
+      leftX+.55+stripe*.98,.012,backZ+1.28,stripe%2?darkMetal:hazardMaterial);
+
+    // Fluorescent strips turn on with the corridor entrance.
+    for(let index=0;index<layout.lightCount;index++){
+      const z=partitionZ-3.7-index*8.4;
+      addBox("FinalHallwayFluorescentHousing",1.05,.12,2.75,centerX,3.82,z,lampHousing);
+      addBox("FinalHallwayFluorescentDiffuser",.82,.035,2.36,centerX,3.74,z,this.breakerRoomLightMaterial);
+      const light=new THREE.PointLight(0xffd9ac,0,10,2);
+      light.position.set(centerX,3.35,z);light.visible=false;group.add(light);
+      this.breakerRoomLights.push({light,baseIntensity:1.9,phase:index*.83});
+    }
+    addSign("FinalHallwayEntranceSign","SERVICE CORRIDOR  /  B-09",4.7,.72,centerX,3.08,partitionZ-.19);
+    addSign("FinalHallwayExitSign","AUTHORIZED ACCESS ONLY",3.8,.54,centerX,3.38,backZ+.26,Math.PI);
+
+    // The emergency-release panel controls the existing far maintenance door.
+    const panelZ=backZ+3.15;
+    addBox("FinalHallwayReleasePanel",.17,.98,.78,rightX-.20,1.22,panelZ,darkMetal);
+    addBox("FinalHallwayReleasePanelRim",.19,1.06,.86,rightX-.20,1.22,panelZ,trimMaterial);
+    addBox("FinalHallwayReleasePanelFace",.045,.88,.68,rightX-.305,1.22,panelZ,darkMetal);
+    const labelCanvas=document.createElement("canvas");labelCanvas.width=512;labelCanvas.height=128;
+    const labelCtx=labelCanvas.getContext("2d");
+    labelCtx.fillStyle="#c8c2ad";labelCtx.font="700 34px ui-monospace,monospace";
+    labelCtx.textAlign="center";labelCtx.textBaseline="middle";
+    labelCtx.fillText("EMERGENCY",256,43);labelCtx.fillText("RELEASE",256,88);
+    const labelTexture=new THREE.CanvasTexture(labelCanvas);labelTexture.colorSpace=THREE.SRGBColorSpace;
+    const panelLabel=new THREE.Mesh(new THREE.PlaneGeometry(.56,.16),
+      new THREE.MeshBasicMaterial({map:labelTexture,transparent:true,side:THREE.DoubleSide}));
+    panelLabel.name="FinalHallwayReleaseLabel";
+    panelLabel.position.set(rightX-.34,1.62,panelZ);panelLabel.rotation.y=-Math.PI*.5;group.add(panelLabel);
+    const releaseMaterial=new THREE.MeshStandardMaterial({
+      color:0xa9362e,roughness:.38,metalness:.12,emissive:0x641410,emissiveIntensity:.9
+    });
+    const releaseButton=new THREE.Mesh(new THREE.SphereGeometry(.15,18,14),releaseMaterial);
+    releaseButton.name="FinalHallwayEmergencyRelease";
+    releaseButton.position.set(rightX-.36,1.12,panelZ);group.add(releaseButton);
+    releaseButton.userData.interactable={type:"finalHallwayRelease",prompt:"Pull the emergency release"};
+    const indicatorMaterial=new THREE.MeshStandardMaterial({
+      color:0x9c2c26,roughness:.28,emissive:0x6b1712,emissiveIntensity:.8
+    });
+    const indicator=new THREE.Mesh(new THREE.SphereGeometry(.055,12,10),indicatorMaterial);
+    indicator.name="FinalHallwayReleaseIndicator";
+    indicator.position.set(rightX-.36,1.42,panelZ);group.add(indicator);
+    this.finalHallwayControl=releaseButton;
+    this.breakerRoomAlarmMaterial=indicatorMaterial;
+    this.finalHallwayState={
+      minX:leftX,maxX:rightX,minZ:backZ,maxZ:partitionZ,backZ,
+      entered:false,started:false,released:false,escaped:false,elapsed:0,statusMaterial:indicatorMaterial
+    };
+
+    for(const name of ["MaintenanceRoomBackWallLeft","MaintenanceRoomBackWallRight","MaintenanceRoomBackDoorLintel"]){
       const wallSection=this.maintenanceRoomGroup?.getObjectByName(name);
       if(wallSection)wallSection.material=wallMaterial;
     }
-
-    const signCanvas=document.createElement("canvas");
-    signCanvas.width=1024;signCanvas.height=256;
-    const signCtx=signCanvas.getContext("2d");
-    const signGradient=signCtx.createLinearGradient(0,0,1024,256);
-    signGradient.addColorStop(0,"#e888a9");signGradient.addColorStop(.48,"#eabf68");signGradient.addColorStop(1,"#6db7ba");
-    signCtx.fillStyle="#282c3a";signCtx.fillRect(0,0,1024,256);
-    signCtx.fillStyle=signGradient;signCtx.fillRect(12,12,1000,232);
-    signCtx.strokeStyle="rgba(255,255,255,.72)";signCtx.lineWidth=8;signCtx.strokeRect(24,24,976,208);
-    signCtx.textAlign="center";signCtx.textBaseline="middle";signCtx.font="900 102px system-ui, sans-serif";
-    signCtx.fillStyle="#fff5df";signCtx.shadowColor="rgba(28,22,34,.55)";signCtx.shadowBlur=12;
-    signCtx.fillText("HAPPY HOLLOW",512,106);
-    signCtx.shadowBlur=0;signCtx.font="600 28px system-ui, sans-serif";signCtx.fillStyle="#2c3543";
-    signCtx.fillText("PLAY • LAUGH • STAY AWHILE",512,187);
-    const signTexture=new THREE.CanvasTexture(signCanvas);signTexture.colorSpace=THREE.SRGBColorSpace;
-    const signFrame=new THREE.Mesh(new THREE.BoxGeometry(8.55,2.22,.16),frameMat);
-    signFrame.name="PlayCentreFeatureSignFrame";signFrame.position.set(centerX,2.83,backZ+.17);group.add(signFrame);
-    const signMesh=new THREE.Mesh(new THREE.PlaneGeometry(8.25,1.92),
-      new THREE.MeshStandardMaterial({map:signTexture,roughness:.78,emissive:0x292018,emissiveIntensity:.22}));
-    signMesh.name="PlayCentreFeatureSign";signMesh.position.set(centerX,2.83,backZ+.263);group.add(signMesh);
-
-    // Soft, colourful floor tiles break up the large space without cluttering it.
-    addBox("PlayCentrePaddedFloor",roomWidth-.55,.08,depth-.55,centerX,-.055,midZ,foam);
-    const floorPalette=[pink,yellow,mint,cyan,purple,cream];
-    for(let row=0;row<8;row++){
-      for(let col=0;col<8;col++){
-        const x=centerX-11.2+col*3.2,z=backZ+1.55+row*3.0;
-        const tile=addBox("PlayCentreColourTile",2.84,.035,2.64,x,.012,z,
-          floorPalette[(row*3+col*2)%floorPalette.length]);
-        tile.rotation.y=((row+col)%2)*.035;
-      }
-    }
-    for(let star=0;star<12;star++){
-      const x=centerX-10.5+(star%4)*7.0;
-      const z=backZ+3.0+Math.floor(star/4)*8.6;
-      const medallion=addSphere("PlayCentreFloorMedallion",.48,x,.045,z,
-        star%2===0?yellow:cream,[1,.045,1]);
-      medallion.material.side=THREE.DoubleSide;
-    }
-
-    // Wall padding, murals and bright corner bumpers.
-    for(const side of [-1,1]){
-      const wallX=centerX+side*(half-.16);
-      for(let panel=0;panel<5;panel++){
-        const z=partitionZ-2.4-panel*4.65;
-        addBox("PlayCentreWallPad",.12,1.72,3.25,wallX,1.34,z,
-          floorPalette[(panel+(side>0?2:0))%floorPalette.length]);
-        addBox("PlayCentreWallStripe",.045,.12,3.08,
-          centerX+side*(half-.075),2.18,z,cream);
-        for(let dot=0;dot<3;dot++){
-          addSphere("PlayCentreWallBubble",.16,
-            centerX+side*(half-.055),.85+dot*.48,z-0.72+dot*.72,
-            dot%2===0?white:yellow,[.18,1,1]);
-        }
-      }
-      addBox("PlayCentreWallBumper",.24,.38,depth-1.0,wallX,.22,midZ,
-        side>0?coral:cyan);
-    }
-
-    // Overhead pastel beams, pennants and warm globe lights.
-    const pennantMaterials=[pink,yellow,mint,cyan,purple,coral];
-    for(let strand=0;strand<3;strand++){
-      const z=partitionZ-4.0-strand*((depth-8.0)/2);
-      addLink("PlayCentreBuntingCord",
-        [centerX-11.4,3.34,z],[centerX+11.4,3.34,z],.018,frameMat);
-      for(let flag=0;flag<12;flag++){
-        const x=centerX-10.4+flag*1.88;
-        const pennant=new THREE.Mesh(
-          new THREE.ConeGeometry(.22,.48,3),
-          pennantMaterials[(flag+strand)%pennantMaterials.length]
-        );
-        pennant.name="PlayCentreBunting";
-        pennant.position.set(x,3.08,z);
-        pennant.rotation.z=Math.PI;
-        group.add(pennant);
-      }
-    }
-    for(let lightIndex=0;lightIndex<6;lightIndex++){
-      const x=centerX-9.3+(lightIndex%3)*9.3;
-      const z=partitionZ-3.7-Math.floor(lightIndex/3)*(depth-7.4);
-      addCylinder("PlayCentreGlobeSocket",.12,.12,.12,x,3.48,z,frameMat);
-      const globe=addSphere("PlayCentreGlobe",.17,x,3.30,z,
-        lightStrip,[1,1,1]);
-      const light=new THREE.PointLight(
-        [0xffc8d9,0xffe2a0,0x9debd7,0x9cddff,0xc7b6ff,0xffd0a6][lightIndex],
-        0,17,1.55
-      );
-      light.name="PlayCentreColourLight";
-      light.position.set(x,3.16,z);light.visible=false;light.castShadow=false;
-      group.add(light);
-      this.breakerRoomLights.push({light,baseIntensity:2.65,phase:lightIndex*.67});
-      if(lightIndex===0)this.breakerRoomLightMaterial=globe.material;
-    }
-
-    // Keep the hand-built scene as an offline fallback. It is hidden only after
-    // every production model loads, so the room never appears half-built.
-    propHost=equipmentProxyRoot;
-    // A two-level climbing frame with padded columns, bridges, ladders and slides.
-    for(const side of [-1,1]){
-      const frameX=centerX+side*5.4,frameZ=midZ-1.0;
-      const corners=[
-        [frameX-1.95,frameZ-1.75],[frameX+1.95,frameZ-1.75],
-        [frameX-1.95,frameZ+1.75],[frameX+1.95,frameZ+1.75]
-      ];
-      corners.forEach((p,i)=>{
-        addCylinder("PlayCentreFoamSupport",.17,.22,2.9,p[0],1.45,p[1],
-          floorPalette[(i+(side>0?2:0))%floorPalette.length]);
-        addSphere("PlayCentreSupportCap",.24,p[0],2.95,p[1],yellow,[1,.48,1]);
-      });
-      addBox("PlayCentreRaisedDeck",4.25,.24,4.05,frameX,1.72,frameZ,
-        side<0?pink:cyan);
-      addBox("PlayCentreUpperDeckMat",3.92,.06,3.72,frameX,1.87,frameZ,
-        side<0?yellow:mint);
-      for(const railSide of [-1,1]){
-        addBox("PlayCentreSafetyRail",.13,.34,3.55,
-          frameX+railSide*1.96,2.17,frameZ,cream);
-        addBox("PlayCentreSafetyRail",3.8,.34,.13,
-          frameX,2.17,frameZ+railSide*1.84,cream);
-      }
-      for(let rung=0;rung<7;rung++){
-        const y=.30+rung*.23;
-        addLink("PlayCentreClimbingLadderRung",
-          [frameX+side*2.18,y,frameZ+.35],
-          [frameX+side*2.18,y,frameZ+1.42],.035,yellow);
-      }
-      for(let net=0;net<6;net++){
-        const x=frameX-1.65+net*.66;
-        addLink("PlayCentreRopeNet",
-          [x,2.04,frameZ-1.88],[x,2.04,frameZ+1.88],.018,white);
-      }
-    }
-    addBox("PlayCentreSkyBridge",7.0,.18,1.45,centerX,2.66,midZ-1.0,purple);
-    for(let post=0;post<4;post++){
-      const x=centerX-3.1+(post%2)*6.2;
-      const z=midZ-1.0+(post<2?-0.55:.55);
-      addCylinder("PlayCentreBridgePost",.075,.075,1.45,x,1.95,z,cream);
-    }
-
-    // Enclosed tube slides curve down from the raised decks into padded landing zones.
-    addSlide("PlayCentrePinkTubeSlide",[
-      [centerX-5.4,2.05,midZ-2.4],
-      [centerX-7.2,1.85,midZ-3.2],
-      [centerX-8.0,1.1,midZ-4.4],
-      [centerX-7.5,.42,midZ-5.2]
-    ],slidePink,.48);
-    addSlide("PlayCentreBlueTubeSlide",[
-      [centerX+5.4,2.05,midZ-2.1],
-      [centerX+7.1,1.85,midZ-1.0],
-      [centerX+8.0,1.12,midZ+.5],
-      [centerX+7.1,.42,midZ+1.7]
-    ],slideBlue,.48);
-    addSlide("PlayCentreCrawlTunnel",[
-      [centerX-9.5,1.05,midZ+2.0],
-      [centerX-7.6,1.30,midZ+2.3],
-      [centerX-5.7,1.18,midZ+3.2]
-    ],clearPlastic,.62);
-
-    // Ball pit with soft walls and a dense mix of bright plastic balls.
-    const pitX=centerX-8.4,pitZ=midZ+5.45;
-    addBox("PlayCentreBallPitFloor",6.0,.22,4.9,pitX,.17,pitZ,purple);
-    addBox("PlayCentreBallPitWall",6.0,.72,.22,pitX,.40,pitZ-2.45,pink);
-    addBox("PlayCentreBallPitWall",6.0,.72,.22,pitX,.40,pitZ+2.45,yellow);
-    addBox("PlayCentreBallPitWall",.22,.72,4.9,pitX-2.9,.40,pitZ,cyan);
-    addBox("PlayCentreBallPitWall",.22,.72,4.9,pitX+2.9,.40,pitZ,mint);
-    const ballMats=[pink,yellow,mint,cyan,purple,cream,coral];
-    for(let ball=0;ball<88;ball++){
-      const angle=ball*2.399963;
-      const radius=.22+((ball*17)%23)/100;
-      const x=pitX+Math.cos(angle)*(1.0+((ball*7)%11)/10);
-      const z=pitZ+Math.sin(angle)*(.55+((ball*13)%14)/10);
-      const y=.34+((ball*19)%5)*.105;
-      addSphere("PlayCentreBall",radius,x,y,z,ballMats[ball%ballMats.length]);
-    }
-
-    // Oversized foam blocks, balancing rollers and a padded rainbow arch.
-    for(let block=0;block<10;block++){
-      const x=centerX+((block%5)-2)*1.05;
-      const z=partitionZ-7.1-Math.floor(block/5)*1.05;
-      const cube=addBox("PlayCentreFoamBlock",.94,.78,.94,x,.39,z,
-        floorPalette[block%floorPalette.length]);
-      cube.rotation.y=(block%3)*.18;
-    }
-    for(let roller=0;roller<4;roller++){
-      const x=centerX+9.4,z=midZ+5.5+roller*1.55;
-      const mesh=addCylinder("PlayCentreFoamRoller",.42,.42,1.65,x,.45,z,
-        roller%2===0?coral:yellow);
-      mesh.rotation.z=Math.PI*.5;
-    }
-    const archCurve=new THREE.CatmullRomCurve3([
-      new THREE.Vector3(centerX-3.6,.12,partitionZ-1.6),
-      new THREE.Vector3(centerX-3.2,2.4,partitionZ-2.3),
-      new THREE.Vector3(centerX,3.0,partitionZ-2.8),
-      new THREE.Vector3(centerX+3.2,2.4,partitionZ-2.3),
-      new THREE.Vector3(centerX+3.6,.12,partitionZ-1.6)
-    ]);
-    const rainbow=new THREE.Mesh(new THREE.TubeGeometry(archCurve,40,.14,10,false),coral);
-    rainbow.name="PlayCentreRainbowArch";group.add(rainbow);
-
-    // The mascot remains custom and animated; only the playground props are replaced.
-    propHost=group;
-
-    // Custom soft-play mascot: oversized plush head, stitched torso and padded limbs.
-    const mascotRoot=new THREE.Group();
-    mascotRoot.name="PlayCentreMascot";
-    mascotRoot.position.set(centerX+8.0,0,backZ+6.2);
-    group.add(mascotRoot);
-    const mascotBodyMaterial=mat(0x55a9bb,.96,0,0,0,true);
-    const mascotHeadMaterial=mat(0xe38aaa,.95,0,0,0,true);
-    const mascotLimbMaterial=mat(0x4e9fb2,.96,0,0,0,true);
-    const mascotPatchMaterial=mat(0xf5e6c9,.98,0,0,0,true);
-    const mascotTrimMaterial=mat(0x7b6cb2,.95,0,0,0,true);
-    const glossy=new THREE.MeshPhysicalMaterial({color:0x211622,roughness:.12,metalness:0,clearcoat:.9,clearcoatRoughness:.08});
-    addSphere("MascotBody",.64,0,1.27,0,mascotBodyMaterial,[1.0,1.42,.80],mascotRoot);
-    addSphere("MascotBelly",.47,0,1.23,.48,mascotPatchMaterial,[1.05,1.18,.24],mascotRoot);
-    const bellySeamCurve=new THREE.EllipseCurve(0,0,.42,.51,0,Math.PI*2,false,0);
-    const bellySeamPoints=bellySeamCurve.getPoints(64).map(point=>new THREE.Vector3(point.x,point.y,0));
-    const bellySeam=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(bellySeamPoints),64,.018,8,false),mascotTrimMaterial);
-    bellySeam.name="MascotBellyStitch";bellySeam.position.set(0,1.24,.695);mascotRoot.add(bellySeam);
-
-    const mascotHead=new THREE.Group();
-    mascotHead.name="MascotHead";mascotHead.position.set(0,2.52,.02);mascotRoot.add(mascotHead);
-    addSphere("MascotHeadShape",.82,0,0,0,mascotHeadMaterial,[1.12,1.02,.96],mascotHead);
-    addSphere("MascotForeheadPatch",.37,0,.52,.48,mascotPatchMaterial,[1.12,.48,.22],mascotHead);
-    addSphere("MascotMuzzleLeft",.27,-.20,-.20,.70,mascotPatchMaterial,[1.12,.83,.52],mascotHead);
-    addSphere("MascotMuzzleRight",.27,.20,-.20,.70,mascotPatchMaterial,[1.12,.83,.52],mascotHead);
-    const mascotNose=addSphere("MascotNose",.145,0,-.11,.99,coral,[1.12,.78,.74],mascotHead);
-    mascotNose.material=mat(0xff6f82,.22,0,0x2b0810,.08);
-    addSphere("MascotMouth",.23,0,-.43,.80,dark,[1.42,.67,.30],mascotHead);
-    addBox("MascotFrontToothLeft",.13,.17,.07,-.105,-.40,1.005,white,mascotHead);
-    addBox("MascotFrontToothRight",.13,.17,.07,.105,-.40,1.005,white,mascotHead);
-    const mascotEyeIris=[];
-    const browMaterial=mat(0x68405d,.94,0,0,0,true);
-    for(const side of [-1,1]){
-      const ear=new THREE.Group();ear.name=side<0?"MascotLeftEar":"MascotRightEar";
-      ear.position.set(side*.58,.60,-.02);ear.rotation.z=side<0?-.22:.16;mascotHead.add(ear);
-      addSphere("MascotEarOuter",.31,0,.48,0,mascotTrimMaterial,[.72,1.92,.62],ear);
-      addSphere("MascotEarInner",.19,0,.49,.16,mascotHeadMaterial,[.62,1.55,.40],ear);
-      addSphere("MascotEarTip",.13,0,.86,.02,mascotPatchMaterial,[.48,.72,.46],ear);
-      addSphere("MascotEyeSocket",.255,side*.31,.12,.66,mascotTrimMaterial,[1.08,1.18,.40],mascotHead);
-      addSphere("MascotEyeWhite",.205,side*.31,.12,.77,white,[1,1.08,.45],mascotHead);
-      const irisMaterial=new THREE.MeshStandardMaterial({color:0xe9b74e,roughness:.24,emissive:0x241100,emissiveIntensity:.16});
-      mascotEyeIris.push(irisMaterial);
-      addSphere("MascotEyeIris",.125,side*.31,.105,.875,irisMaterial,[1,1,.42],mascotHead);
-      addSphere("MascotEyePupil",.072,side*.31,.09,.923,glossy,[1,1,.38],mascotHead);
-      addSphere("MascotEyeCatchlight",.042,side*.275,.165,.95,white,[1,1,.45],mascotHead);
-      addSphere("MascotCheek",.145,side*.54,-.24,.70,coral,[1.1,.8,.38],mascotHead);
-      const browCurve=new THREE.CatmullRomCurve3([
-        new THREE.Vector3(side*.53,.36,.76),new THREE.Vector3(side*.34,.45,.82),new THREE.Vector3(side*.15,.39,.84)
-      ]);
-      const brow=new THREE.Mesh(new THREE.TubeGeometry(browCurve,20,.045,10,false),browMaterial);
-      brow.name="MascotEyebrow";mascotHead.add(brow);
-    }
-    const smileCurve=new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-.34,-.40,.91),new THREE.Vector3(-.20,-.49,1.00),
-      new THREE.Vector3(0,-.53,1.035),new THREE.Vector3(.20,-.49,1.00),new THREE.Vector3(.34,-.40,.91)
-    ]);
-    const smile=new THREE.Mesh(new THREE.TubeGeometry(smileCurve,36,.028,10,false),glossy);
-    smile.name="MascotSmile";mascotHead.add(smile);
-
-    const addMascotCapsule=(name,a,b,radius,material,host)=>{
-      const start=new THREE.Vector3(a[0],a[1],a[2]),end=new THREE.Vector3(b[0],b[1],b[2]);
-      const direction=end.clone().sub(start),length=direction.length();
-      const capsule=new THREE.Mesh(new THREE.CapsuleGeometry(radius,Math.max(.01,length-radius*2),8,24),material);
-      capsule.name=name;capsule.position.copy(start).add(end).multiplyScalar(.5);
-      capsule.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),direction.normalize());
-      capsule.castShadow=true;capsule.receiveShadow=true;host.add(capsule);return capsule;
-    };
-    const mascotArms=[];
-    for(const side of [-1,1]){
-      const arm=new THREE.Group();arm.name=side<0?"MascotLeftArm":"MascotRightArm";
-      arm.position.set(side*.52,1.88,.02);mascotRoot.add(arm);
-      addMascotCapsule("MascotUpperArm",[0,0,0],[side*.13,-.68,.08],.19,mascotLimbMaterial,arm);
-      addSphere("MascotElbow",.205,side*.13,-.68,.08,coral,null,arm);
-      addMascotCapsule("MascotForearm",[side*.13,-.68,.08],[side*.28,-1.28,.18],.165,mascotHeadMaterial,arm);
-      const cuff=addCylinder("MascotWristCuff",.17,.17,.13,side*.28,-1.24,.18,cream,arm);
-      cuff.rotation.z=side*.12;
-      addSphere("MascotHand",.31,side*.28,-1.43,.20,yellow,[1.18,.92,.80],arm);
-      for(let finger=0;finger<4;finger++){
-        addSphere("MascotFinger",.085,side*.28+(finger-1.5)*.13,-1.60,.28,yellow,[.9,1.0,.9],arm);
-      }
-      mascotArms.push(arm);
-    }
-    for(const side of [-1,1]){
-      addMascotCapsule("MascotLeg",[side*.25,.80,0],[side*.31,.22,.09],.22,mascotTrimMaterial,mascotRoot);
-      const shoe=addBox("MascotShoe",.66,.28,.84,side*.34,.14,.28,coral,mascotRoot);
-      shoe.rotation.y=side*.10;
-      addSphere("MascotShoeToe",.24,side*.34,.12,.62,yellow,[1.25,.68,1.35],mascotRoot);
-    }
-    addSphere("MascotTail",.23,0,.95,-.56,mascotPatchMaterial,[1.12,1,.84],mascotRoot);
-    addSphere("MascotChestBadge",.19,0,1.71,.67,yellow,[1,1,.32],mascotRoot);
-    const badgeCanvas=document.createElement("canvas");badgeCanvas.width=badgeCanvas.height=128;
-    const badgeCtx=badgeCanvas.getContext("2d");
-    badgeCtx.fillStyle="#e9b957";badgeCtx.fillRect(0,0,128,128);
-    badgeCtx.strokeStyle="#fff2d1";badgeCtx.lineWidth=9;badgeCtx.strokeRect(8,8,112,112);
-    badgeCtx.fillStyle="#3f4b61";badgeCtx.font="900 78px system-ui";badgeCtx.textAlign="center";badgeCtx.textBaseline="middle";
-    badgeCtx.fillText("H",64,65);
-    const badgeTexture=new THREE.CanvasTexture(badgeCanvas);badgeTexture.colorSpace=THREE.SRGBColorSpace;
-    const badgeFace=new THREE.Mesh(new THREE.PlaneGeometry(.34,.34),
-      new THREE.MeshStandardMaterial({map:badgeTexture,roughness:.52,emissive:0x201500,emissiveIntensity:.16}));
-    badgeFace.name="MascotBadgeLetter";badgeFace.position.set(0,1.71,.77);mascotRoot.add(badgeFace);
-    // A large showtime plunger starts the encounter and releases the far exit.
-    const buttonRoot=new THREE.Group();
-    buttonRoot.name="PlayCentreShowtimeButton";
-    buttonRoot.position.set(centerX-8.7,0,partitionZ-3.75);
-    group.add(buttonRoot);
-    addBox("ShowtimePedestal",.95,.78,.95,0,.39,0,purple,buttonRoot);
-    addBox("ShowtimePedestalTop",1.10,.12,1.10,0,.83,0,cream,buttonRoot);
-    const button=addCylinder("ShowtimeButton",.34,.40,.34,0,1.04,0,buttonMat,buttonRoot);
-    button.position.y=1.08;
-    addSphere("ShowtimeButtonCap",.32,0,1.25,0,yellow,[1,.35,1],buttonRoot);
-    const buttonGlow=new THREE.PointLight(0xffcc63,1.1,5,1.8);
-    buttonGlow.name="ShowtimeButtonGlow";
-    buttonGlow.position.set(0,1.42,0);buttonRoot.add(buttonGlow);
-    buttonRoot.userData.interactable={
-      type:"playCentreStart",
-      prompt:"Press the showtime button",
-    };
-    this.playCentreButton=buttonRoot;
-
-    // Decorative shapes and padded stage make the mascot part of the room.
-    addCylinder("MascotDisplayStage",1.75,1.75,.26,
-      centerX+8.0,.13,backZ+6.2,stageMat);
-    addBox("MascotDisplayBackdrop",4.2,3.2,.20,
-      centerX+8.0,1.82,backZ+7.6,purple);
-    for(let star=0;star<5;star++){
-      addSphere("PlayCentreBackdropDot",.18,
-        centerX+6.5+star*.75,2.65+(star%2)*.28,backZ+7.47,
-        star%2===0?yellow:cream,[1,.35,.25]);
-    }
-
-    this.playCentreState={
-      centerX,backZ,partitionZ,
-      minX:leftX+1.3,maxX:rightX-1.3,
-      minZ:backZ+1.3,maxZ:partitionZ-1.3,
-      monsterRoot:mascotRoot,monsterHead:mascotHead,mascotArms,
-      mascotEyes:mascotEyeIris,
-      buttonRoot,button,buttonGlow,
-      started:false,sequenceActive:false,escaped:false,
-      playerEntered:false,elapsed:0
-    };
-    this.breakerRoomAlarmMaterial=buttonMat;
     this.breakerRoomBeacon=null;
-
-    // Expand the complete indoor playground while keeping its rear wall fixed.
-    // The 1.5x footprint makes the play area roughly 3.4x its previous floor area.
-    const playgroundScaleX=1.5,playgroundScaleZ=1.5;
-    this.playCentreTransform={
-      centerX,anchorZ:backZ,scaleX:playgroundScaleX,scaleZ:playgroundScaleZ
-    };
-    group.position.set(
-      centerX*(1-playgroundScaleX),0,backZ*(1-playgroundScaleZ)
-    );
-    group.scale.set(playgroundScaleX,1,playgroundScaleZ);
-
-    const transformBounds=bounds=>{
-      if(!bounds)return;
-      const minX=centerX+(bounds.minX-centerX)*playgroundScaleX;
-      const maxX=centerX+(bounds.maxX-centerX)*playgroundScaleX;
-      const minZ=backZ+(bounds.minZ-backZ)*playgroundScaleZ;
-      const maxZ=backZ+(bounds.maxZ-backZ)*playgroundScaleZ;
-      Object.assign(bounds,{
-        minX:Math.min(minX,maxX),maxX:Math.max(minX,maxX),
-        minZ:Math.min(minZ,maxZ),maxZ:Math.max(minZ,maxZ)
-      });
-    };
-    this.breakerRoomBounds.forEach(transformBounds);
-    if(this.breakerRoomDoor){
-      transformBounds(this.breakerRoomDoor.closedCollisionBounds);
-      this.breakerRoomDoor.frontZ=backZ+(partitionZ-backZ)*playgroundScaleZ;
-      this.breakerRoomDoor.doorZ=this.breakerRoomDoor.frontZ;
-      this.breakerRoomDoor.doorWidth*=playgroundScaleX;
-    }
-
-    this.loadPlayCentreModels({
-      parent:group,proxyRoot:equipmentProxyRoot,assetRoot:modelAssetRoot,
-      centerX,midZ,partitionZ,pitX,pitZ
-    });
   }
 
-  loadPlayCentreModels({parent,proxyRoot,assetRoot,centerX,midZ,partitionZ,pitX,pitZ}){
-    const modelKeys=["tower","ballPit","foamPit","crawlTunnel","stepBlocks"];
-    Promise.all(modelKeys.map(key=>loadPlayCentreModelScene(key))).then(models=>{
-      if(!parent.parent)return;
-      const [tower,ballPit,foamPit,crawlTunnel,stepBlocks]=models;
-      const addModel=(source,name,x,y,z,scale,rotationY=0)=>{
-        const instance=source.clone(true);
-        instance.name=name;instance.position.set(x,y,z);instance.rotation.y=rotationY;
-        instance.scale.setScalar(scale);
-        instance.traverse(node=>{
-          if(!node.isMesh)return;
-          node.castShadow=true;node.receiveShadow=true;node.frustumCulled=true;
-        });
-        assetRoot.add(instance);
-      };
-      addModel(tower,"PlayCentreTowerLeft",centerX-5.25,0,midZ-1.6,1.10,0);
-      addModel(tower,"PlayCentreTowerRight",centerX+5.25,0,midZ-1.6,1.10,Math.PI);
-      addModel(ballPit,"PlayCentreBallPitModel",pitX,0,pitZ,1.45,0);
-      addModel(foamPit,"PlayCentreFoamPitModel",centerX+8.25,0,midZ+5.35,1.08,0);
-      addModel(crawlTunnel,"PlayCentreCrawlTunnelModel",centerX-7.6,0,midZ+.75,1.15,Math.PI*.5);
-      addModel(stepBlocks,"PlayCentrePaddedStepBlocks",centerX+.15,0,partitionZ-7.15,1.18,0);
-      assetRoot.visible=true;proxyRoot.visible=false;
-      parent.userData.playCentreProductionAssetsLoaded=true;
-      console.info("[DeepSeeker] Indoor play-centre GLB assets loaded.");
-    }).catch(error=>{
-      assetRoot.visible=false;proxyRoot.visible=true;
-      console.warn("[DeepSeeker] Play-centre models unavailable; keeping the local fallback props.",error);
-    });
-  }
-
-  startPlayCentreEncounter(){
-    const state=this.playCentreState;
-    if(!state||state.started||state.escaped)return false;
-    state.started=true;
-    state.sequenceActive=true;
-    state.elapsed=0;
-    state.monsterRoot.visible=true;
-    state.monsterRoot.position.set(
-      state.centerX+8.0,0,state.backZ+6.2
-    );
-    state.monsterHead.rotation.set(0,0,0);
-    state.mascotEyes?.forEach(iris=>{
-      iris.emissive.setHex(0xa71b34);
-      iris.emissiveIntensity=1.25;
-    });
-    if(state.button){
-      state.button.position.y=.88;
-      state.button.material.color.setHex(0xf58ab4);
-    }
-    if(state.buttonGlow)state.buttonGlow.intensity=.12;
+  markFinalHallwayEntry(px,pz){
+    const state=this.finalHallwayState;
+    if(!isInsideFinalHallway(px,pz,state))return false;
+    state.entered=true;
     return true;
   }
 
-  updatePlayCentre(dt,px,pz,enabled=true){
-    const state=this.playCentreState;
+  startFinalHallwayEncounter(){
+    const state=this.finalHallwayState;
+    if(!canReleaseFinalHallway(state))return false;
+    state.started=true;state.elapsed=0;return true;
+  }
+
+  updateFinalHallway(dt,px,pz,enabled=true){
+    const state=this.finalHallwayState;
     if(!state||!enabled)return;
-    const transform=this.playCentreTransform;
-    const playerX=transform
-      ?transform.centerX+(px-transform.centerX)/transform.scaleX:px;
-    const playerZ=transform
-      ?transform.anchorZ+(pz-transform.anchorZ)/transform.scaleZ:pz;
-    const inside=playerX>state.minX&&playerX<state.maxX&&
-      playerZ>state.minZ&&playerZ<state.maxZ;
-    if(inside)state.playerEntered=true;
-    if(!state.playerEntered||state.escaped)return;
-    state.elapsed+=dt;
-    const mascot=state.monsterRoot;
-    const head=state.monsterHead;
-    const moving=state.sequenceActive;
-    const time=state.elapsed;
-    head.rotation.y=moving?Math.sin(time*3.2)*.08:Math.sin(time*1.2)*.12;
-    head.rotation.z=Math.sin(time*(moving?8.0:1.5))*(moving?.045:.018);
-    mascot.position.y=Math.sin(time*(moving?10.0:1.7))*(moving?.075:.025);
-    state.mascotArms.forEach((arm,index)=>{
-      arm.rotation.z=(index===0?-1:1)*Math.sin(time*(moving?8.5:1.3))*(moving?.42:.035);
-      arm.rotation.x=Math.sin(time*(moving?7.0:1.0)+index)*.10;
-    });
-    if(!moving)return;
-    const dx=playerX-mascot.position.x,dz=playerZ-mascot.position.z;
-    const distance=Math.hypot(dx,dz);
-    if(distance>.85){
-      const speed=2.75;
-      const step=Math.min(distance-.72,speed*dt);
-      mascot.position.x+=dx/distance*step;
-      mascot.position.z+=dz/distance*step;
-      mascot.position.x=THREE.MathUtils.clamp(mascot.position.x,state.minX,state.maxX);
-      mascot.position.z=THREE.MathUtils.clamp(mascot.position.z,state.minZ,state.maxZ);
-      mascot.rotation.y=Math.atan2(dx,dz);
-    }
-    const leftRoom=playerX<state.minX-2.8||playerX>state.maxX+2.8||
-      playerZ<state.backZ-.85||playerZ>state.partitionZ+1.65;
-    if(leftRoom&&this.maintenanceDoor?.openProgress>.70){
-      state.sequenceActive=false;
-      state.escaped=true;
-      mascot.visible=false;
-    }
+    this.markFinalHallwayEntry(px,pz);
+    if(state.entered&&!state.released)state.elapsed+=Math.max(0,dt||0);
+    if(hasCrossedFinalHallwayExit({
+      released:state.released,
+      doorOpen:(this.maintenanceDoor?.openProgress||0)>.70,
+      playerZ:pz,backZ:state.backZ
+    }))state.escaped=true;
   }
 
   buildRoomDoor(parent,centerX,frontZ,options={},boundsTarget=null){
@@ -1315,10 +828,9 @@ export class World {
   }
 
   setMaintenancePuzzleType(_type,seed=1){
-    this.maintenancePuzzleType="breakers";
+    this.maintenancePuzzleType="breakers"; // retain the legacy save identifier
     this.maintenancePuzzleSeed=(Number(seed)>>>0);
-    this.breakerProgress=0;
-    this.breakerFailTimer=0;
+    this.breakerProgress=0;this.breakerFailTimer=0;
     for(const door of this.roomDoors){
       if(!door)continue;
       door.targetOpen=false;door.openProgress=0;
@@ -1331,35 +843,21 @@ export class World {
       if(index>=0)this.boundaryWallBounds.splice(index,1);
     }
     this.boundaryWallBounds.push(...this.breakerRoomBounds);
-    if(this.breakerRoomGroup)this.breakerRoomGroup.visible=true;
-    if(this.playCentreState){
-      this.playCentreState.started=false;
-      this.playCentreState.sequenceActive=false;
-      this.playCentreState.escaped=false;
-      this.playCentreState.playerEntered=false;
-      if(this.playCentreState.monsterRoot)this.playCentreState.monsterRoot.visible=true;
-      if(this.playCentreState.buttonRoot)this.playCentreState.buttonRoot.visible=true;
-      if(this.playCentreState.button){
-        this.playCentreState.button.position.y=1.08;
-        this.playCentreState.button.material.color.setHex(0xffdf68);
-      }
-      if(this.playCentreState.buttonGlow)this.playCentreState.buttonGlow.intensity=1.1;
-      this.playCentreState.mascotEyes?.forEach(iris=>{
-        iris.emissive.setHex(0x241100);
-        iris.emissiveIntensity=.16;
-      });
+    if(this.finalHallwayGroup)this.finalHallwayGroup.visible=true;
+    if(this.finalHallwayState){
+      Object.assign(this.finalHallwayState,{entered:false,started:false,released:false,escaped:false,elapsed:0});
+      if(this.finalHallwayControl)this.finalHallwayControl.visible=true;
+      this.finalHallwayState.statusMaterial?.color.setHex(0x9c2c26);
+      this.finalHallwayState.statusMaterial?.emissive.setHex(0x6b1712);
     }
   }
 
   restoreMaintenancePuzzleState(state={}){
-    // Restore the play-centre entrance and exit state alongside their colliders.
     const roomDoor=this.breakerRoomDoor;
     if(roomDoor){
       roomDoor.targetOpen=Boolean(state.breakerRoomDoorOpen);
       roomDoor.openProgress=roomDoor.targetOpen?1:0;
-      if(roomDoor.group){
-        roomDoor.group.rotation.y=roomDoor.openProgress*Math.PI*.49*roomDoor.rotationSign;
-      }
+      if(roomDoor.group)roomDoor.group.rotation.y=roomDoor.openProgress*Math.PI*.49*roomDoor.rotationSign;
       if(roomDoor.closedCollisionBounds&&roomDoor.collisionBounds){
         Object.assign(roomDoor.collisionBounds,roomDoor.openProgress>.82
           ?{minX:1e9,maxX:1e9+1,minZ:1e9,maxZ:1e9+1}
@@ -1368,28 +866,19 @@ export class World {
     }
     if(state.unlocked){
       this.completeMaintenancePuzzle(this.maintenancePuzzleType);
-      if(this.playCentreState){
-        this.playCentreState.started=true;
-        this.playCentreState.sequenceActive=false;
-        this.playCentreState.escaped=true;
-        if(this.playCentreState.monsterRoot)this.playCentreState.monsterRoot.visible=false;
-        if(this.playCentreState.buttonRoot)this.playCentreState.buttonRoot.visible=true;
-        if(this.playCentreState.button){
-          this.playCentreState.button.position.y=.88;
-          this.playCentreState.button.material.color.setHex(0xf58ab4);
-        }
-        if(this.playCentreState.buttonGlow)this.playCentreState.buttonGlow.intensity=.12;
+      if(this.finalHallwayState){
+        this.finalHallwayState.entered=true;
+        this.finalHallwayState.started=true;
+        this.finalHallwayState.escaped=true;
       }
       return;
     }
     this.breakerProgress=0;
-    if(this.playCentreState){
-      this.playCentreState.started=false;
-      this.playCentreState.sequenceActive=false;
-      this.playCentreState.escaped=false;
-      this.playCentreState.playerEntered=false;
-      if(this.playCentreState.monsterRoot)this.playCentreState.monsterRoot.visible=true;
-      if(this.playCentreState.buttonRoot)this.playCentreState.buttonRoot.visible=true;
+    if(this.finalHallwayState){
+      Object.assign(this.finalHallwayState,{entered:false,started:false,released:false,escaped:false,elapsed:0});
+      if(this.finalHallwayControl)this.finalHallwayControl.visible=true;
+      this.finalHallwayState.statusMaterial?.color.setHex(0x9c2c26);
+      this.finalHallwayState.statusMaterial?.emissive.setHex(0x6b1712);
     }
   }
 
@@ -1397,6 +886,12 @@ export class World {
     if(type!==this.maintenancePuzzleType||!this.maintenanceDoor)return false;
     this.maintenanceDoor.unlocked=true;this.maintenanceDoor.targetOpen=true;
     if(this.maintenanceDoor.interactable)this.maintenanceDoor.interactable.prompt="Open door";
+    if(this.finalHallwayState){
+      this.finalHallwayState.released=true;
+      this.finalHallwayState.statusMaterial?.color.setHex(0x81d7a2);
+      this.finalHallwayState.statusMaterial?.emissive.setHex(0x247846);
+    }
+    if(this.finalHallwayControl)this.finalHallwayControl.visible=false;
     return true;
   }
 
@@ -1600,10 +1095,13 @@ export class World {
     this.breakerRoomLightMaterial.emissiveIntensity=breakerRoomLightsOn?1.05:0;
     const lightFlickerTime=performance.now()*.004;
     if(this.breakerRoomAlarmMaterial){
-      const active=Boolean(this.playCentreState?.sequenceActive);
+      const active=Boolean(this.finalHallwayState?.entered&&!this.finalHallwayState?.released);
+      const released=Boolean(this.finalHallwayState?.released);
+      this.breakerRoomAlarmMaterial.color.setHex(released?0x81d7a2:0x9c2c26);
+      this.breakerRoomAlarmMaterial.emissive.setHex(released?0x247846:0x6b1712);
       this.breakerRoomAlarmMaterial.emissiveIntensity=active
         ?(1.0+.35*Math.sin(lightFlickerTime*2.2))
-        :(.70+.12*Math.sin(lightFlickerTime*.8));
+        :(released?.92:(.70+.12*Math.sin(lightFlickerTime*.8)));
     }
     for(const item of this.breakerRoomLights){
       item.light.visible=breakerRoomLightsOn;
@@ -1623,9 +1121,9 @@ export class World {
       }
       if(door.interactable){
         door.interactable.prompt=door.requiresPower&&!door.unlocked
-          ?"Find the showtime button"
+          ?"Find the emergency release in the final hallway"
           :door===this.breakerRoomDoor
-            ?(door.targetOpen?"Close play centre":"Enter play centre")
+            ?(door.targetOpen?"Close final hallway":"Enter final hallway")
             :(door.targetOpen?"Close door":"Open door");
       }
     }
@@ -1840,8 +1338,8 @@ export class World {
   getInteractables() {
     return [
       ...this.roomDoors.filter(door=>door.group?.parent).map(door=>door.group),
-      ...(this.playCentreButton?.parent&&this.playCentreButton.visible&&!this.playCentreState?.started
-        ?[this.playCentreButton]:[]),
+      ...(this.finalHallwayControl?.parent&&this.finalHallwayControl.visible
+        ?[this.finalHallwayControl]:[]),
     ];
   }
 

@@ -21,11 +21,7 @@ The old Godot prototype and unrelated reference-project files are not part of th
 
 ## Campaign progression
 
-The classroom/playtest demo follows players through three signal relays
-and the indoor play centre. Restoring all three relays opens the route into
-its colourful play structure. Press the showtime button, escape the mascot,
-and reach the far exit to continue toward the Poolrooms. The Poolrooms are
-planned as a later update and are not accessible in this build.
+The classroom/playtest demo follows players through three signal relays and the maintenance wing. Restoring all three relays opens the route into the final service hallway. Follow the corridor to its emergency-release panel, unlock the far maintenance door, and continue toward the sealed Poolrooms entrance. The Poolrooms remain future content and are not accessible in this build.
 
 Decorative assets load automatically from 3DAssets.dev's CC0 CDN. They are
 optional during boot, so a failed prop request cannot block the main menu or
@@ -66,16 +62,6 @@ Then open http://localhost:8000. This starts the static web server only; multipl
 
 Keep the individual `THIRD_PARTY_LICENSE_*.txt` files with the assets they cover. The spider model is loaded from `assets/Spider-Psionic.zip`.
 
-## Indoor play-centre models
+## Final hallway
 
-The indoor play-centre uses individually loaded GLB props from the 3DAssets.dev
-“Trampoline Park and Soft Play” pack. The models are published under CC0 1.0
-Universal and are loaded with Three.js GLTFLoader. A procedural local fallback
-remains visible until every model has loaded, so blocked or unavailable CDN
-requests do not break the room.
-
-- Soft Play Frame Tower with Slide — https://3dassets.dev/assets/trampoline-park-and-soft-play-soft-play-frame-tower-wi-509d6838
-- Ball Pit Frame with Balls — https://3dassets.dev/assets/trampoline-park-and-soft-play-ball-pit-frame-with-ball-2c1d5d6a
-- Foam Pit Frame with Foam Cubes — https://3dassets.dev/assets/trampoline-park-and-soft-play-foam-pit-frame-with-cube-e95382a8
-- Crawl Tunnel — https://3dassets.dev/assets/trampoline-park-and-soft-play-crawl-tunnel-5b9b0685
-- Padded Step Block Set — https://3dassets.dev/assets/trampoline-park-and-soft-play-padded-step-block-set-9e83671b
+The former indoor play-centre has been removed. The maintenance-wing setpiece is now a fully procedural industrial service corridor with sealed side doors, exposed ceiling pipework, worn floor tiles, flickering fluorescent fixtures, and a manual emergency-release panel at the far exit. The room uses local geometry and materials; it no longer downloads play-centre props or falls back to playground equipment.
