@@ -608,8 +608,12 @@ export class World {
     addWall("FinalHallwayLeftWall",wallT,roomHeight,depth,leftX,roomHeight*.5,midZ);
     addWall("FinalHallwayRightWall",wallT,roomHeight,depth,rightX,roomHeight*.5,midZ);
     const doorLeft=centerX-ROOM_DOOR_WIDTH*.5,doorRight=centerX+ROOM_DOOR_WIDTH*.5;
-    addWall("FinalHallwayEntryWallLeft",doorLeft-leftX,roomHeight,wallT,(leftX+doorLeft)*.5,roomHeight*.5,partitionZ);
-    addWall("FinalHallwayEntryWallRight",rightX-doorRight,roomHeight,wallT,(doorRight+rightX)*.5,roomHeight*.5,partitionZ);
+    const outerLeft=centerX-this.maintenanceRoomWidth*.5;
+    const outerRight=centerX+this.maintenanceRoomWidth*.5;
+    // Tie the corridor entry partition into the maintenance room perimeter,
+    // so players cannot bypass the hallway through the unused side pockets.
+    addWall("FinalHallwayEntryWallLeft",doorLeft-outerLeft,roomHeight,wallT,(outerLeft+doorLeft)*.5,roomHeight*.5,partitionZ);
+    addWall("FinalHallwayEntryWallRight",outerRight-doorRight,roomHeight,wallT,(doorRight+outerRight)*.5,roomHeight*.5,partitionZ);
     addBox("FinalHallwayEntryLintel",ROOM_DOOR_WIDTH,roomHeight-ROOM_DOOR_HEIGHT,wallT,
       centerX,(roomHeight+ROOM_DOOR_HEIGHT)*.5,partitionZ,wallMaterial);
     this.breakerRoomDoor=this.buildRoomDoor(group,centerX,partitionZ,{
@@ -1101,7 +1105,7 @@ export class World {
       this.breakerRoomAlarmMaterial.emissive.setHex(released?0x247846:0x6b1712);
       this.breakerRoomAlarmMaterial.emissiveIntensity=active
         ?(1.0+.35*Math.sin(lightFlickerTime*2.2))
-        :(released?.92:(.70+.12*Math.sin(lightFlickerTime*.8)));
+        :(released ? .92 : (.70+.12*Math.sin(lightFlickerTime*.8)));
     }
     for(const item of this.breakerRoomLights){
       item.light.visible=breakerRoomLightsOn;

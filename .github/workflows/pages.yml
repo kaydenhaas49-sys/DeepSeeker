@@ -10,6 +10,7 @@ on:
       - fix/real-backrooms-wall-crawl-20261129
       - fix/spider-wall-motion-scale-20261129
       - fix/spider-locomotion-audit-20261130
+      - feat/final-hallway-room-20261130
   workflow_dispatch:
 
 permissions:
