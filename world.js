@@ -2,7 +2,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { createTextures } from "./textures.js?v=20261030-finish-pass6";
-import { FINAL_HALLWAY_LAYOUT, canReleaseFinalHallway, isInsideFinalHallway, hasCrossedFinalHallwayExit } from "./finalHallway.js?v=20261130-final-hallway";
+import { FINAL_HALLWAY_LAYOUT, canReleaseFinalHallway, isInsideFinalHallway, hasCrossedFinalHallwayExit } from "./finalHallway.js?v=20261130-ruined-metal-bridge";
 
 export const CELL = 4; // meters per grid cell
 export const CHUNK_CELLS = 16; // cells per chunk side
@@ -461,10 +461,13 @@ export class World {
 
   buildOuterMaintenanceRoom(centerX,minZ,boundaryThickness){
     const roomWidth=48,roomDepth=72,roomHeight=4.25,wallT=ROOM_WALL_THICKNESS;
-    const frontZ=minZ+boundaryThickness,backZ=frontZ-roomDepth,centerZ=(backZ+frontZ)*.5;
+    const frontZ=minZ+boundaryThickness,backZ=frontZ-roomDepth;
+    const partitionZ=frontZ-FINAL_HALLWAY_LAYOUT.entryOffset;
+    const approachDepth=frontZ-partitionZ+.6,approachCenterZ=(frontZ+partitionZ)*.5;
+    const spanDepth=partitionZ-backZ,spanCenterZ=(partitionZ+backZ)*.5;
     this.maintenanceRoomFrontZ=frontZ;this.maintenanceRoomBackZ=backZ;
     this.maintenanceRoomCenterX=centerX;this.maintenanceRoomWidth=roomWidth;
-    this.maintenanceRoomDepth=roomDepth;this.maintenanceRoomCenterZ=centerZ;
+    this.maintenanceRoomDepth=roomDepth;this.maintenanceRoomCenterZ=(backZ+frontZ)*.5;
     const room=this.maintenanceRoomGroup=new THREE.Group();
     room.name="OuterMaintenanceRoom";this.boundaryGroup.add(room);
     const addBox=(name,sx,sy,sz,x,y,z,material,host=room)=>{
@@ -472,22 +475,45 @@ export class World {
       mesh.name=name;mesh.position.set(x,y,z);mesh.castShadow=false;mesh.receiveShadow=true;
       mesh.userData.fixtureLightOccluder=true;host.add(mesh);return mesh;
     };
-    addBox("MaintenanceRoomFloor",roomWidth-.08,.07,roomDepth-.05,centerX,-.025,centerZ,this.materials.floor);
-    addBox("MaintenanceRoomLeftWall",wallT,roomHeight,roomDepth,centerX-roomWidth*.5,roomHeight*.5,centerZ,this.materials.wall);
-    addBox("MaintenanceRoomRightWall",wallT,roomHeight,roomDepth,centerX+roomWidth*.5,roomHeight*.5,centerZ,this.materials.wall);
-    addBox("MaintenanceRoomCeiling",roomWidth,.13,roomDepth-.18,centerX,roomHeight,centerZ,this.materials.ceiling);
+    const steel=new THREE.MeshStandardMaterial({color:0x343b3d,roughness:.88,metalness:.34});
+    const bulkhead=new THREE.MeshStandardMaterial({color:0x202729,roughness:.96,metalness:.18});
+    const voidMaterial=new THREE.MeshStandardMaterial({color:0x080d10,roughness:1,metalness:0});
+    // Keep a solid approach, then open the old room floor into a deep shaft
+    // beneath the bridge span. The bridge deck is built separately above it.
+    addBox("MaintenanceRoomApproachDeck",roomWidth-.08,.08,approachDepth,
+      centerX,-.025,approachCenterZ,this.materials.floor);
+    addBox("MaintenanceBridgeAbyss",roomWidth+8,.8,spanDepth+12,
+      centerX,-22,spanCenterZ,voidMaterial);
     const leftEdge=centerX-roomWidth*.5,rightEdge=centerX+roomWidth*.5;
+    addBox("MaintenanceApproachLeftWall",wallT,roomHeight,approachDepth,
+      leftEdge,roomHeight*.5,approachCenterZ,this.materials.wall);
+    addBox("MaintenanceApproachRightWall",wallT,roomHeight,approachDepth,
+      rightEdge,roomHeight*.5,approachCenterZ,this.materials.wall);
     this.boundaryWallBounds.push(
-      {minX:leftEdge-wallT*.5,maxX:leftEdge+wallT*.5,minZ:backZ,maxZ:frontZ},
-      {minX:rightEdge-wallT*.5,maxX:rightEdge+wallT*.5,minZ:backZ,maxZ:frontZ}
+      {minX:leftEdge-wallT*.5,maxX:leftEdge+wallT*.5,minZ:partitionZ,maxZ:frontZ},
+      {minX:rightEdge-wallT*.5,maxX:rightEdge+wallT*.5,minZ:partitionZ,maxZ:frontZ}
     );
+    // Distant shaft walls and high ribs frame the open span without enclosing it.
+    addBox("MaintenanceShaftLeftWall",.45,24,spanDepth+5,leftEdge,8,spanCenterZ,bulkhead);
+    addBox("MaintenanceShaftRightWall",.45,24,spanDepth+5,rightEdge,8,spanCenterZ,bulkhead);
+    addBox("MaintenanceShaftUpperBeam",roomWidth,1.2,1.1,centerX,18,partitionZ-1.2,steel);
+    addBox("MaintenanceShaftUpperBeamFar",roomWidth,1.2,1.1,centerX,18,backZ+1.2,steel);
+    for(let i=0;i<4;i++){
+      const z=partitionZ-5-i*8.2;
+      for(const side of [-1,1]){
+        addBox("MaintenanceShaftRib",.65,19,.65,centerX+side*21.5,8.5,z,steel);
+      }
+      if(i!==2)addBox("MaintenanceShaftCrossRib",roomWidth-1,.5,.5,centerX,17.7,z,steel);
+    }
 
     this.maintenanceEntryDoor=this.buildRoomDoor(room,centerX,frontZ,{
       doorHeight:ROOM_DOOR_HEIGHT,roomHeight,requiresPower:false,ownerChunk:null
     },this.boundaryWallBounds);
     const doorLeft=centerX-ROOM_DOOR_WIDTH*.5,doorRight=centerX+ROOM_DOOR_WIDTH*.5;
-    addBox("MaintenanceRoomBackWallLeft",doorLeft-leftEdge,roomHeight,wallT,(leftEdge+doorLeft)*.5,roomHeight*.5,backZ,this.materials.wall);
-    addBox("MaintenanceRoomBackWallRight",rightEdge-doorRight,roomHeight,wallT,(doorRight+rightEdge)*.5,roomHeight*.5,backZ,this.materials.wall);
+    addBox("MaintenanceRoomBackWallLeft",doorLeft-leftEdge,roomHeight,wallT,
+      (leftEdge+doorLeft)*.5,roomHeight*.5,backZ,this.materials.wall);
+    addBox("MaintenanceRoomBackWallRight",rightEdge-doorRight,roomHeight,wallT,
+      (doorRight+rightEdge)*.5,roomHeight*.5,backZ,this.materials.wall);
     addBox("MaintenanceRoomBackDoorLintel",ROOM_DOOR_WIDTH,roomHeight-ROOM_DOOR_HEIGHT,wallT,
       centerX,(roomHeight+ROOM_DOOR_HEIGHT)*.5,backZ,this.materials.wall);
     this.boundaryWallBounds.push(
@@ -498,12 +524,11 @@ export class World {
       doorHeight:ROOM_DOOR_HEIGHT,roomHeight,requiresPower:true,ownerChunk:null
     },this.boundaryWallBounds);
 
-    this.breakerRoomGroup=new THREE.Group();this.breakerRoomGroup.name="FinalHallwayRoom";
+    this.breakerRoomGroup=new THREE.Group();this.breakerRoomGroup.name="FinalHallwayBridge";
     this.breakerRoomGroup.visible=true;room.add(this.breakerRoomGroup);
     this.finalHallwayGroup=this.breakerRoomGroup;
     this.buildFinalHallway(centerX,backZ);
     this.boundaryWallBounds.push(...this.breakerRoomBounds);
-
   }
 
   buildFinalHallway(centerX,backZ){
@@ -511,212 +536,225 @@ export class World {
     this.breakerRoomLights=[];
     const group=this.finalHallwayGroup||this.breakerRoomGroup;
     const layout=FINAL_HALLWAY_LAYOUT;
-    const corridorWidth=layout.corridorWidth;
-    const leftX=centerX-corridorWidth*.5,rightX=centerX+corridorWidth*.5;
-    const roomHeight=layout.roomHeight,wallT=layout.wallThickness;
+    const bridgeWidth=layout.bridgeWidth;
+    const leftX=centerX-bridgeWidth*.5,rightX=centerX+bridgeWidth*.5;
     const partitionZ=this.maintenanceRoomFrontZ-layout.entryOffset;
     const depth=partitionZ-backZ,midZ=(partitionZ+backZ)*.5;
+    const trussX=bridgeWidth*.5+.35,trussHeight=layout.trussHeight;
+    let seed=0x41b7d39;
+    const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
 
-    // Worn poured-concrete walls with deterministic staining.
-    const wallCanvas=document.createElement("canvas");
-    wallCanvas.width=512;wallCanvas.height=512;
-    const wallCtx=wallCanvas.getContext("2d");
-    const wallGradient=wallCtx.createLinearGradient(0,0,0,512);
-    wallGradient.addColorStop(0,"#77766e");
-    wallGradient.addColorStop(.52,"#5e5f58");
-    wallGradient.addColorStop(1,"#41423d");
-    wallCtx.fillStyle=wallGradient;wallCtx.fillRect(0,0,512,512);
-    let textureSeed=0x6d2b79f5;
-    const random=()=>{textureSeed=(Math.imul(textureSeed,1664525)+1013904223)>>>0;return textureSeed/4294967296;};
-    for(let i=0;i<220;i++){
-      const x=random()*512,y=random()*512,w=2+random()*19,h=5+random()*92;
-      wallCtx.fillStyle=i%3===0?"rgba(22,24,21,.15)":"rgba(226,220,198,.055)";
-      wallCtx.fillRect(x,y,w,h);
-    }
-    const wallTexture=new THREE.CanvasTexture(wallCanvas);
-    wallTexture.colorSpace=THREE.SRGBColorSpace;
-    wallTexture.wrapS=wallTexture.wrapT=THREE.RepeatWrapping;
-    wallTexture.repeat.set(2.2,Math.max(2,depth/5.5));
-    const wallMaterial=new THREE.MeshStandardMaterial({map:wallTexture,color:0xc1bcae,roughness:.96,metalness:.015});
-
-    // Dark industrial floor tiles and fine surface wear.
-    const floorCanvas=document.createElement("canvas");
-    floorCanvas.width=512;floorCanvas.height=512;
-    const floorCtx=floorCanvas.getContext("2d");
-    floorCtx.fillStyle="#383a36";floorCtx.fillRect(0,0,512,512);
-    for(let y=0;y<512;y+=128)for(let x=0;x<512;x+=128){
-      const shade=49+((x/128*7+y/128*11)%10);
-      floorCtx.fillStyle="rgb("+shade+","+shade+","+(shade-3)+")";
-      floorCtx.fillRect(x+3,y+3,122,122);
-      floorCtx.strokeStyle="rgba(11,12,11,.55)";floorCtx.lineWidth=3;
-      floorCtx.strokeRect(x+1.5,y+1.5,125,125);
-      floorCtx.strokeStyle="rgba(205,197,174,.08)";floorCtx.lineWidth=1;
-      floorCtx.strokeRect(x+5,y+5,118,118);
-    }
-    for(let i=0;i<1900;i++){
-      const shade=25+Math.floor(random()*55);
-      floorCtx.fillStyle="rgba("+shade+","+shade+","+shade+",.30)";
-      floorCtx.fillRect(random()*512,random()*512,1+random()*4,1+random()*3);
-    }
-    const floorTexture=new THREE.CanvasTexture(floorCanvas);
-    floorTexture.colorSpace=THREE.SRGBColorSpace;
-    floorTexture.wrapS=floorTexture.wrapT=THREE.RepeatWrapping;
-    floorTexture.repeat.set(1.5,Math.max(2,depth/7));
-    const floorMaterial=new THREE.MeshStandardMaterial({map:floorTexture,roughness:.99,metalness:.01});
-    const ceilingMaterial=new THREE.MeshStandardMaterial({color:0x55564f,roughness:.98});
-    const darkMetal=new THREE.MeshStandardMaterial({color:0x292c2a,roughness:.82,metalness:.28});
-    const doorMaterial=new THREE.MeshStandardMaterial({color:0x4b4f4b,roughness:.88,metalness:.14});
-    const trimMaterial=new THREE.MeshStandardMaterial({color:0x88877d,roughness:.7,metalness:.36});
-    const glassMaterial=new THREE.MeshStandardMaterial({color:0x172323,roughness:.24,metalness:.08});
-    const pipeMaterial=new THREE.MeshStandardMaterial({color:0x555b58,roughness:.75,metalness:.42});
-    const rustMaterial=new THREE.MeshStandardMaterial({color:0x664b3b,roughness:.9,metalness:.16});
-    const lampHousing=new THREE.MeshStandardMaterial({color:0x242724,roughness:.7,metalness:.25});
+    const steel=new THREE.MeshStandardMaterial({color:0x3b4649,roughness:.79,metalness:.68});
+    const darkSteel=new THREE.MeshStandardMaterial({color:0x1e282b,roughness:.9,metalness:.54});
+    const rust=new THREE.MeshStandardMaterial({color:0x704638,roughness:.94,metalness:.38});
+    const rustDark=new THREE.MeshStandardMaterial({color:0x392d29,roughness:.97,metalness:.22});
+    const deckMaterials=[
+      new THREE.MeshStandardMaterial({color:0x424b4d,roughness:.92,metalness:.52}),
+      new THREE.MeshStandardMaterial({color:0x343d40,roughness:.94,metalness:.48}),
+      new THREE.MeshStandardMaterial({color:0x514a40,roughness:.96,metalness:.34})
+    ];
+    const hazard=new THREE.MeshStandardMaterial({color:0x9a793d,roughness:.94,metalness:.18});
+    const lampHousing=new THREE.MeshStandardMaterial({color:0x20282a,roughness:.82,metalness:.45});
     this.breakerRoomLightMaterial=new THREE.MeshStandardMaterial({
-      color:0x353328,emissive:0x000000,emissiveIntensity:0,roughness:.35
+      color:0x6b4a30,emissive:0x6d3218,emissiveIntensity:.45,roughness:.48,metalness:.24
     });
 
-    const addBox=(name,sx,sy,sz,x,y,z,material,host=group)=>{
+    const addBox=(name,sx,sy,sz,x,y,z,material,rotation=null)=>{
       const mesh=new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz),material);
       mesh.name=name;mesh.position.set(x,y,z);
-      mesh.castShadow=false;mesh.receiveShadow=true;host.add(mesh);return mesh;
+      if(rotation)mesh.rotation.set(rotation.x||0,rotation.y||0,rotation.z||0);
+      mesh.castShadow=false;mesh.receiveShadow=true;group.add(mesh);return mesh;
     };
-    const addWall=(name,sx,sy,sz,x,y,z)=>{
-      addBox(name,sx,sy,sz,x,y,z,wallMaterial);
-      this.breakerRoomBounds.push({minX:x-sx*.5,maxX:x+sx*.5,minZ:z-sz*.5,maxZ:z+sz*.5});
+    const addBeam=(name,start,end,width,height,material)=>{
+      const a=new THREE.Vector3(...start),b=new THREE.Vector3(...end);
+      const direction=new THREE.Vector3().subVectors(b,a);
+      const mesh=new THREE.Mesh(new THREE.BoxGeometry(direction.length(),height,width),material);
+      mesh.name=name;mesh.position.copy(a).add(b).multiplyScalar(.5);
+      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(1,0,0),direction.normalize());
+      mesh.castShadow=false;mesh.receiveShadow=true;group.add(mesh);return mesh;
     };
-    const addPipe=(name,x,y,length,radius,material=pipeMaterial)=>{
-      const mesh=new THREE.Mesh(new THREE.CylinderGeometry(radius,radius,length,12),material);
-      mesh.name=name;mesh.position.set(x,y,midZ);mesh.rotation.x=Math.PI*.5;
-      mesh.castShadow=false;mesh.receiveShadow=true;group.add(mesh);
+    const addCable=(name,start,end,radius,material)=>{
+      const a=new THREE.Vector3(...start),b=new THREE.Vector3(...end);
+      const direction=new THREE.Vector3().subVectors(b,a);
+      const mesh=new THREE.Mesh(new THREE.CylinderGeometry(radius,radius,direction.length(),8),material);
+      mesh.name=name;mesh.position.copy(a).add(b).multiplyScalar(.5);
+      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),direction.normalize());
+      group.add(mesh);return mesh;
     };
-    const addSign=(name,text,width,height,x,y,z,rotationY=0)=>{
-      const canvas=document.createElement("canvas");canvas.width=1024;canvas.height=256;
-      const ctx=canvas.getContext("2d");
-      ctx.fillStyle="#242724";ctx.fillRect(0,0,1024,256);
-      ctx.fillStyle="#343732";ctx.fillRect(18,18,988,220);
-      ctx.strokeStyle="#aaa693";ctx.lineWidth=5;ctx.strokeRect(24,24,976,208);
-      ctx.font="700 65px ui-monospace,monospace";ctx.textAlign="center";ctx.textBaseline="middle";
-      ctx.fillStyle="#d5d0bd";ctx.fillText(text,512,128,930);
+    const addRailCollision=(x,z0,z1)=>{
+      this.breakerRoomBounds.push({minX:x-.17,maxX:x+.17,minZ:Math.min(z0,z1),maxZ:Math.max(z0,z1)});
+    };
+
+    // Six lanes of heavy plates. The center remains crossable; missing outer
+    // plates expose the dark shaft and leave folded, rusted fragments behind.
+    const panelCount=Math.ceil(depth/layout.deckPanelLength);
+    const panelLength=depth/panelCount,columns=6,panelWidth=(bridgeWidth-.28)/columns;
+    for(let row=0;row<panelCount;row++){
+      const z=partitionZ-(row+.5)*panelLength;
+      for(let col=0;col<columns;col++){
+        const x=leftX+.14+(col+.5)*panelWidth;
+        const edge=col===0||col===columns-1;
+        const missing=edge&&((col===0&&[2,6,9].includes(row))||(col===columns-1&&[4,8].includes(row)));
+        if(missing){
+          addBox("BridgeBrokenDeckStub",panelWidth*.72,.10,panelLength*.52,
+            x+(col===0?.19:-.19),-.12,z+(row%2?.34:-.34),rust,
+            {x:(row%2?.10:-.08),z:(col===0?.22:-.22)});
+          continue;
+        }
+        const plate=addBox("BridgeDeckPlate",panelWidth-.055,.14,panelLength-.07,
+          x,.015,z,deckMaterials[(row+col)%deckMaterials.length],{z:(random()-.5)*.012});
+        plate.userData.bridgeDeckPlate=true;
+        if(random()<.22){
+          addBox("BridgeDeckRustPatch",panelWidth*.55,.012,panelLength*.38,
+            x+(random()-.5)*.22,.091,z+(random()-.5)*.32,rustDark,{z:(random()-.5)*.04});
+        }
+      }
+    }
+
+    // Heavy I-girders and transverse members make the bridge look load-bearing.
+    for(const x of [centerX-4.18,centerX-1.42,centerX+1.42,centerX+4.18]){
+      addBeam("BridgeMainLongitudinalGirder",[x,-.28,partitionZ],[x,-.28,backZ],.42,.58,steel);
+      addBeam("BridgeGirderLowerFlange",[x,-.59,partitionZ],[x,-.59,backZ],.66,.11,darkSteel);
+    }
+    const crossCount=Math.ceil(depth/2.7);
+    for(let i=0;i<=crossCount;i++){
+      const z=partitionZ-i*depth/crossCount;
+      addBeam("BridgeTransverseCrossbeam",[leftX-.25,-.34,z],[rightX+.25,-.34,z],.30,.38,
+        i%3===0?rust:darkSteel);
+    }
+
+    // Tall steel side trusses with one missing diagonal and a sheared rail section.
+    for(const side of [-1,1]){
+      const x=centerX+side*trussX;
+      addBeam("BridgeTrussBottomChord",[x,.18,partitionZ],[x,.18,backZ],.28,.34,darkSteel);
+      addBeam("BridgeTrussTopChord",[x,trussHeight,partitionZ],[x,trussHeight,backZ],.30,.38,steel);
+      for(let i=0;i<=layout.supportFrames;i++){
+        const z=partitionZ-i*depth/layout.supportFrames;
+        addBeam("BridgeTrussVertical",[x,.22,z],[x,trussHeight,z],.24,.28,i===3?rust:steel);
+        if(i<layout.supportFrames){
+          const nextZ=partitionZ-(i+1)*depth/layout.supportFrames;
+          if(!(i===4&&side===-1)){
+            addBeam("BridgeTrussDiagonal",[x,.25,z],[x,trussHeight,nextZ],.19,.24,side===1&&i===2?rust:darkSteel);
+          }
+          if(i!==1||side!==-1){
+            addBeam("BridgeTrussDiagonal",[x,trussHeight,z],[x,.25,nextZ],.17,.22,steel);
+          }
+        }
+      }
+      const railSegments=layout.supportFrames+1;
+      for(let i=0;i<railSegments;i++){
+        const z0=partitionZ-i*depth/railSegments,z1=partitionZ-(i+1)*depth/railSegments;
+        const damaged=(side===-1&&i===2)||(side===1&&i===4);
+        if(!damaged){
+          const railX=centerX+side*(bridgeWidth*.5-.12);
+          addBeam("BridgeHandrail",[railX,1.12,z0],[railX,1.12,z1],.12,.12,steel);
+          addRailCollision(railX,z0,z1);
+        }else{
+          const railX=centerX+side*(bridgeWidth*.5-.12);
+          addBeam("BridgeCollapsedHandrail",[railX,1.0,z0],[railX+(side===-1?.72:-.62),.32,(z0+z1)*.5],.13,.13,rust);
+        }
+      }
+      for(let i=0;i<=layout.supportFrames*2;i++){
+        const z=partitionZ-i*depth/(layout.supportFrames*2);
+        const damaged=(side===1&&i===7)||(side===-1&&i===4);
+        if(!damaged){
+          const railX=centerX+side*(bridgeWidth*.5-.12);
+          addBeam("BridgeRailingPost",[railX,.14,z],[railX,1.12,z],.10,.10,steel);
+        }
+      }
+    }
+
+    // Overhead cross-ties keep the truss rigid, but one has collapsed.
+    for(let i=0;i<=layout.supportFrames;i++){
+      const z=partitionZ-i*depth/layout.supportFrames;
+      if(i!==3)addBeam("BridgeOverheadCrossTie",
+        [centerX-trussX,trussHeight,z],[centerX+trussX,trussHeight,z],.22,.24,darkSteel);
+      if(i===1||i===4){
+        const bend=i===1?1:-1;
+        addCable("BridgeDanglingCable",
+          [centerX+trussX*.86,trussHeight-.25,z],
+          [centerX+trussX*.86+.65*bend,1.15,z-1.8],.035,rust);
+      }
+    }
+
+    // Deep supports descend into the dark; one is visibly torn away.
+    for(const side of [-1,1]){
+      for(let i=1;i<=3;i++){
+        const z=partitionZ-i*depth/4,x=centerX+side*5.65;
+        if(i===2&&side===1){
+          addBeam("BridgeShearedSupport",[x,-7,z],[x+side*.85,-.25,z+.7],.42,.48,rust);
+        }else{
+          addBeam("BridgeDeepSupport",[x,-16,z],[x,-.25,z],.48,.52,darkSteel);
+        }
+      }
+    }
+    for(const [x,z,angle] of [
+      [leftX+.48,partitionZ-depth*.24,-.38],
+      [rightX-.42,partitionZ-depth*.65,.42]
+    ]){
+      addBox("BridgeHangingPlate",1.25,.10,2.05,x,-.62,z,rust,{z:angle});
+      addCable("BridgeHangingPlateCable",[x,-.18,z],[x+.35,-2.2,z-.35],.028,darkSteel);
+    }
+
+    // Faded threshold markings and battered span identification.
+    for(let i=0;i<8;i++){
+      addBox("BridgeThresholdStripe",.22,.012,.66,leftX+.55+i*1.04,.095,
+        partitionZ-.52,i%2?darkSteel:hazard,{y:-.10});
+    }
+    const addSign=(name,label,x,y,z,rotationY=0)=>{
+      const canvas=document.createElement("canvas");canvas.width=768;canvas.height=192;
+      const ctx=canvas.getContext("2d");ctx.fillStyle="#252d30";ctx.fillRect(0,0,768,192);
+      ctx.fillStyle="#6e6550";ctx.font="700 46px ui-monospace,monospace";
+      ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText(label,384,96,700);
       const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;
-      const mesh=new THREE.Mesh(new THREE.PlaneGeometry(width,height),
-        new THREE.MeshStandardMaterial({map:texture,roughness:.86,emissive:0x11120f,emissiveIntensity:.12}));
+      const mesh=new THREE.Mesh(new THREE.PlaneGeometry(2.8,.70),
+        new THREE.MeshStandardMaterial({map:texture,roughness:.92,metalness:.24,side:THREE.DoubleSide}));
       mesh.name=name;mesh.position.set(x,y,z);mesh.rotation.y=rotationY;group.add(mesh);
     };
+    addSign("BridgeSpanSign","SPAN 04  /  LOAD LIMIT 5T",centerX,trussHeight-.55,partitionZ-1.2);
+    addSign("BridgeExitSign","FAR ACCESS  /  MANUAL RELEASE",centerX,2.7,backZ+1.0,Math.PI);
 
-    // A sealed, industrial corridor replaces the former playroom setpiece.
-    addWall("FinalHallwayLeftWall",wallT,roomHeight,depth,leftX,roomHeight*.5,midZ);
-    addWall("FinalHallwayRightWall",wallT,roomHeight,depth,rightX,roomHeight*.5,midZ);
-    const doorLeft=centerX-ROOM_DOOR_WIDTH*.5,doorRight=centerX+ROOM_DOOR_WIDTH*.5;
-    const outerLeft=centerX-this.maintenanceRoomWidth*.5;
-    const outerRight=centerX+this.maintenanceRoomWidth*.5;
-    // Tie the corridor entry partition into the maintenance room perimeter,
-    // so players cannot bypass the hallway through the unused side pockets.
-    addWall("FinalHallwayEntryWallLeft",doorLeft-outerLeft,roomHeight,wallT,(outerLeft+doorLeft)*.5,roomHeight*.5,partitionZ);
-    addWall("FinalHallwayEntryWallRight",outerRight-doorRight,roomHeight,wallT,(doorRight+outerRight)*.5,roomHeight*.5,partitionZ);
-    addBox("FinalHallwayEntryLintel",ROOM_DOOR_WIDTH,roomHeight-ROOM_DOOR_HEIGHT,wallT,
-      centerX,(roomHeight+ROOM_DOOR_HEIGHT)*.5,partitionZ,wallMaterial);
-    this.breakerRoomDoor=this.buildRoomDoor(group,centerX,partitionZ,{
-      doorHeight:ROOM_DOOR_HEIGHT,roomHeight,requiresPower:false,ownerChunk:null
-    },this.breakerRoomBounds);
-    this.finalHallwayEntryDoor=this.breakerRoomDoor;
-
-    addBox("FinalHallwayFloor",corridorWidth-.1,.08,depth-.05,centerX,-.035,midZ,floorMaterial);
-    addBox("FinalHallwayCeiling",corridorWidth,.14,depth-.12,centerX,roomHeight,midZ,ceilingMaterial);
-    addBox("FinalHallwayCeilingSpine",.18,.10,depth-.4,centerX,roomHeight-.13,midZ,darkMetal);
-    addBox("FinalHallwayLeftSkirting",.08,.24,depth-.3,leftX+.16,.15,midZ,darkMetal);
-    addBox("FinalHallwayRightSkirting",.08,.24,depth-.3,rightX-.16,.15,midZ,darkMetal);
-
-    // Eight sealed service doors, with vision panels and worn number plates.
-    for(const side of ["left","right"]){
-      const faceX=side==="left"?leftX+wallT*.52:rightX-wallT*.52;
-      for(let index=0;index<layout.sideDoorCount;index++){
-        const z=partitionZ-5.6-index*7.4;
-        const prefix="FinalHallway"+(side==="left"?"Left":"Right")+"ServiceDoor"+String(index+1).padStart(2,"0");
-        addBox(prefix+"Leaf",.055,2.34,1.55,faceX,1.28,z,doorMaterial);
-        addBox(prefix+"FrameTop",.10,.10,1.78,faceX,2.49,z,trimMaterial);
-        addBox(prefix+"FrameBottom",.10,.08,1.78,faceX,.10,z,trimMaterial);
-        for(const offset of [-.84,.84])addBox(prefix+"FrameSide",.10,2.42,.10,faceX,1.28,z+offset,trimMaterial);
-        addBox(prefix+"VisionGlass",.06,.37,.55,faceX+(side==="left"?.045:-.045),1.77,z,glassMaterial);
-        addBox(prefix+"VisionFrame",.075,.48,.66,faceX+(side==="left"?.065:-.065),1.77,z,trimMaterial);
-        addBox(prefix+"Handle",.08,.22,.055,faceX+(side==="left"?.075:-.075),1.05,z-.49,darkMetal);
-        const plateX=faceX+(side==="left"?.09:-.09);
-        addBox(prefix+"NumberPlate",.045,.28,.60,plateX,2.38,z,trimMaterial);
-        addSign(prefix+"Label","SERVICE "+String(index+1).padStart(2,"0"),.44,.11,
-          plateX+(side==="left"?.035:-.035),2.38,z,side==="left"?Math.PI*.5:-Math.PI*.5);
-      }
-    }
-
-    // Exposed pipework and cable tray run the length of the hallway.
-    addPipe("FinalHallwayPipeLeft",centerX-1.55,3.48,depth-.55,.085);
-    addPipe("FinalHallwayPipeRight",centerX+1.55,3.48,depth-.55,.065,rustMaterial);
-    addPipe("FinalHallwayConduit",centerX,3.57,depth-.55,.035,darkMetal);
-    addBox("FinalHallwayCableTray",2.95,.12,depth-.55,centerX,3.76,midZ,darkMetal);
-    for(let z=partitionZ-2;z>backZ+1;z-=5.8){
-      addBox("FinalHallwayPipeHanger",3.15,.055,.10,centerX,3.35,z,trimMaterial);
-    }
-
-    // Floor drains and warning stripes make the corridor feel maintained poorly.
-    for(const z of [partitionZ-3.2,backZ+6.1]){
-      addBox("FinalHallwayDrainFrame",corridorWidth*.54,.035,.46,centerX,.025,z,darkMetal);
-      for(let slot=0;slot<9;slot++){
-        addBox("FinalHallwayDrainSlot",.035,.018,.36,
-          centerX-corridorWidth*.25+slot*(corridorWidth*.5/8),.044,z,trimMaterial);
-      }
-    }
-    const hazardMaterial=new THREE.MeshStandardMaterial({color:0x9b783c,roughness:.92});
-    for(let stripe=0;stripe<8;stripe++)addBox("FinalHallwayThresholdStripe",.22,.012,.62,
-      leftX+.55+stripe*.98,.012,backZ+1.28,stripe%2?darkMetal:hazardMaterial);
-
-    // Fluorescent strips turn on with the corridor entrance.
-    for(let index=0;index<layout.lightCount;index++){
-      const z=partitionZ-3.7-index*8.4;
-      addBox("FinalHallwayFluorescentHousing",1.05,.12,2.75,centerX,3.82,z,lampHousing);
-      addBox("FinalHallwayFluorescentDiffuser",.82,.035,2.36,centerX,3.74,z,this.breakerRoomLightMaterial);
-      const light=new THREE.PointLight(0xffd9ac,0,10,2);
-      light.position.set(centerX,3.35,z);light.visible=false;group.add(light);
-      this.breakerRoomLights.push({light,baseIntensity:1.9,phase:index*.83});
-    }
-    addSign("FinalHallwayEntranceSign","SERVICE CORRIDOR  /  B-09",4.7,.72,centerX,3.08,partitionZ-.19);
-    addSign("FinalHallwayExitSign","AUTHORIZED ACCESS ONLY",3.8,.54,centerX,3.38,backZ+.26,Math.PI);
-
-    // The emergency-release panel controls the existing far maintenance door.
-    const panelZ=backZ+3.15;
-    addBox("FinalHallwayReleasePanel",.17,.98,.78,rightX-.20,1.22,panelZ,darkMetal);
-    addBox("FinalHallwayReleasePanelRim",.19,1.06,.86,rightX-.20,1.22,panelZ,trimMaterial);
-    addBox("FinalHallwayReleasePanelFace",.045,.88,.68,rightX-.305,1.22,panelZ,darkMetal);
-    const labelCanvas=document.createElement("canvas");labelCanvas.width=512;labelCanvas.height=128;
-    const labelCtx=labelCanvas.getContext("2d");
-    labelCtx.fillStyle="#c8c2ad";labelCtx.font="700 34px ui-monospace,monospace";
-    labelCtx.textAlign="center";labelCtx.textBaseline="middle";
-    labelCtx.fillText("EMERGENCY",256,43);labelCtx.fillText("RELEASE",256,88);
-    const labelTexture=new THREE.CanvasTexture(labelCanvas);labelTexture.colorSpace=THREE.SRGBColorSpace;
-    const panelLabel=new THREE.Mesh(new THREE.PlaneGeometry(.56,.16),
-      new THREE.MeshBasicMaterial({map:labelTexture,transparent:true,side:THREE.DoubleSide}));
-    panelLabel.name="FinalHallwayReleaseLabel";
-    panelLabel.position.set(rightX-.34,1.62,panelZ);panelLabel.rotation.y=-Math.PI*.5;group.add(panelLabel);
-    const releaseMaterial=new THREE.MeshStandardMaterial({
-      color:0xa9362e,roughness:.38,metalness:.12,emissive:0x641410,emissiveIntensity:.9
-    });
-    const releaseButton=new THREE.Mesh(new THREE.SphereGeometry(.15,18,14),releaseMaterial);
-    releaseButton.name="FinalHallwayEmergencyRelease";
-    releaseButton.position.set(rightX-.36,1.12,panelZ);group.add(releaseButton);
-    releaseButton.userData.interactable={type:"finalHallwayRelease",prompt:"Pull the emergency release"};
+    // A battered lever on the right truss replaces the old wall-mounted panel.
+    const panelZ=backZ+3.25,panelX=rightX-.16;
+    addBox("BridgeReleaseHousing",.24,1.05,.82,panelX,1.24,panelZ,darkSteel);
+    addBox("BridgeReleaseRim",.28,1.13,.90,panelX-.03,1.24,panelZ,rust);
+    const face=new THREE.Mesh(new THREE.PlaneGeometry(.62,.80),
+      new THREE.MeshStandardMaterial({color:0x3a2924,roughness:.9,metalness:.2,side:THREE.DoubleSide}));
+    face.name="FinalHallwayReleasePanelFace";face.position.set(panelX-.17,1.24,panelZ);
+    face.rotation.y=-Math.PI*.5;group.add(face);
+    const lever=new THREE.Mesh(new THREE.CylinderGeometry(.065,.065,.72,10),rust);
+    lever.name="BridgeEmergencyLever";lever.position.set(panelX-.34,1.08,panelZ-.1);
+    lever.rotation.z=-.42;group.add(lever);
+    const grip=new THREE.Mesh(new THREE.SphereGeometry(.13,14,10),hazard);
+    grip.name="FinalHallwayEmergencyRelease";grip.position.set(panelX-.40,.78,panelZ-.25);
+    grip.userData.interactable={type:"finalHallwayRelease",prompt:"Pull the bridge release lever"};
+    group.add(grip);
     const indicatorMaterial=new THREE.MeshStandardMaterial({
-      color:0x9c2c26,roughness:.28,emissive:0x6b1712,emissiveIntensity:.8
+      color:0x9c2c26,roughness:.34,emissive:0x6b1712,emissiveIntensity:.8
     });
-    const indicator=new THREE.Mesh(new THREE.SphereGeometry(.055,12,10),indicatorMaterial);
-    indicator.name="FinalHallwayReleaseIndicator";
-    indicator.position.set(rightX-.36,1.42,panelZ);group.add(indicator);
-    this.finalHallwayControl=releaseButton;
-    this.breakerRoomAlarmMaterial=indicatorMaterial;
+    const indicator=new THREE.Mesh(new THREE.SphereGeometry(.06,12,10),indicatorMaterial);
+    indicator.name="FinalHallwayReleaseIndicator";indicator.position.set(panelX-.34,1.63,panelZ);
+    group.add(indicator);
+    this.finalHallwayControl=grip;this.breakerRoomAlarmMaterial=indicatorMaterial;
     this.finalHallwayState={
       minX:leftX,maxX:rightX,minZ:backZ,maxZ:partitionZ,backZ,
       entered:false,started:false,released:false,escaped:false,elapsed:0,statusMaterial:indicatorMaterial
     };
 
+    // Caged amber work lamps replace the corridor fluorescents.
+    for(let i=0;i<layout.lightCount;i++){
+      const z=partitionZ-(i+.5)*depth/layout.lightCount,side=i%2===0?-1:1;
+      const x=centerX+side*(trussX-.30);
+      addBox("BridgeWorkLampHousing",.48,.34,.48,x,trussHeight-.25,z,lampHousing);
+      addBox("BridgeWorkLampLens",.30,.10,.30,x,trussHeight-.25,z,this.breakerRoomLightMaterial);
+      const light=new THREE.PointLight(0xffbd79,0,16,2);
+      light.position.set(x,trussHeight-.62,z);light.visible=false;group.add(light);
+      this.breakerRoomLights.push({light,baseIntensity:2.2,phase:i*.91});
+    }
+
     for(const name of ["MaintenanceRoomBackWallLeft","MaintenanceRoomBackWallRight","MaintenanceRoomBackDoorLintel"]){
       const wallSection=this.maintenanceRoomGroup?.getObjectByName(name);
-      if(wallSection)wallSection.material=wallMaterial;
+      if(wallSection)wallSection.material=darkSteel;
     }
     this.breakerRoomBeacon=null;
   }
