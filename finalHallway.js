@@ -1,9 +1,9 @@
 export const FINAL_HALLWAY_LAYOUT=Object.freeze({
-  corridorWidth:9.2,
-  roomHeight:3.95,
-  wallThickness:.24,
+  bridgeWidth:9.2,
+  trussHeight:4.6,
   entryOffset:35.5,
-  sideDoorCount:4,
+  supportFrames:6,
+  deckPanelLength:3.4,
   lightCount:4
 });
 
