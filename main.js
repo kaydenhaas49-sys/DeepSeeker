@@ -6209,7 +6209,7 @@ function resolveSpiderSurfaceEvent(surfaceEvent,now=clock.elapsedTime){
     spiderPounceTargetId=null;
   }
   if(surfaceEvent.failed&&spiderSurfaceController.kind==="ambush"){
-    spiderSurfaceController.reset();
+    spiderSurfaceController.abortToGround(activeSpiderTarget);
     player.movementFrozen=false;
     // beginChase reads the current body yaw so ground locomotion cannot resume
     // with the stale heading from before the wall approach.
@@ -11712,12 +11712,32 @@ function animate(){
             // after the body rotates onto a wall or ceiling.
             const surfacePhase=spiderSurfaceController.phase;
             if((spiderWallCrawlGait||spiderSurfaceGait)&&!arachnophobiaMode&&
-               spiderCaughtFreezeTimer<=0&&!spiderRemoteCatchState&&surfacePhase==="wall"){
-              const normal=spiderSurfaceController.wallNormal.clone().normalize();
+               spiderCaughtFreezeTimer<=0&&!spiderRemoteCatchState&&
+               (surfacePhase==="wall"||surfacePhase==="corner")){
+              let normal=spiderSurfaceController.wallNormal.clone().normalize();
+              let forward=new THREE.Vector3(0,1,0);
+              let planePoint=spiderSurfaceController.wallSurfacePoint;
+              if(surfacePhase==="corner"){
+                const t=THREE.MathUtils.clamp(
+                  spiderSurfaceController.elapsed/spiderSurfaceController.cornerDuration,0,1
+                );
+                const eased=t*t*(3-2*t);
+                normal.lerp(spiderSurfaceController.down,eased).normalize();
+                const target=activeSpiderTarget?.pos||normalSpiderHunter.lastKnownTarget;
+                const ceilingForward=new THREE.Vector3(
+                  target.x-spiderEntity.position.x,0,target.z-spiderEntity.position.z
+                );
+                if(ceilingForward.lengthSq()<1e-8)ceilingForward.set(0,0,-1);
+                ceilingForward.normalize();
+                forward.lerp(ceilingForward,eased).normalize();
+                planePoint=spiderEntity.position.clone().addScaledVector(
+                  normal,-spiderSurfaceController.wallBodyClearance
+                );
+              }
               spiderEntity.updateWorldMatrix(true,true);
               const bodyUp=new THREE.Vector3(0,1,0)
                 .applyQuaternion(spiderEntity.quaternion).normalize();
-              if(bodyUp.dot(normal)<.92){
+              if(bodyUp.dot(normal)<.65){
                 spiderWallCrawlGait?.reset();
                 spiderSurfaceGait?.reset();
                 spiderGroundGait?.reset({preserveEntityPosition:true});
@@ -11730,9 +11750,9 @@ function animate(){
                 if(spiderWallCrawlGait){
                   spiderWallCrawlGait.update(dt,{
                     speed:SPIDER_WALL_CRAWL_TIMING.climbSpeed,
-                    forward:new THREE.Vector3(0,1,0),
+                    forward,
                     normal,
-                    planePoint:spiderSurfaceController.wallSurfacePoint,
+                    planePoint,
                     stride:SPIDER_WALL_CRAWL_TIMING.stride,
                     stepDuration:SPIDER_WALL_CRAWL_TIMING.stepDuration,
                     stepLift:SPIDER_WALL_CRAWL_TIMING.swingLift

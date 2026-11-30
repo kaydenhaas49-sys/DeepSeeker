@@ -812,11 +812,31 @@ export class SpiderWallCrawlGait{
 
     const roots=[];
     const homes=[];
-    for(const leg of this.legs){
-      roots.push(leg.solver.root.getWorldPosition(new THREE.Vector3()));
+    for(let index=0;index<this.legs.length;index++){
+      const leg=this.legs[index];
+      const root=leg.solver.root.getWorldPosition(new THREE.Vector3());
+      roots.push(root);
+      // During a wall-to-ceiling corner the contact plane rotates gradually.
+      // Carry planted and swinging contacts onto that moving plane each frame.
+      leg.plant.copy(projectSurfaceFootTargetToReach(
+        new THREE.Vector3(),leg.plant,root,this.normal,this.planePoint,
+        leg.solver.maxReach,this.reachRatio
+      ));
+      if(leg.stepping){
+        leg.from.copy(projectSurfaceFootTargetToReach(
+          new THREE.Vector3(),leg.from,root,this.normal,this.planePoint,
+          leg.solver.maxReach,this.reachRatio
+        ));
+        leg.to.copy(projectSurfaceFootTargetToReach(
+          new THREE.Vector3(),leg.to,root,this.normal,this.planePoint,
+          leg.solver.maxReach,this.reachRatio
+        ));
+      }else{
+        leg.target.copy(leg.plant);
+      }
       const home=this.entity.localToWorld(leg.homeLocal.clone());
       homes.push(projectSurfaceFootTargetToReach(
-        new THREE.Vector3(),home,roots.at(-1),this.normal,this.planePoint,
+        new THREE.Vector3(),home,root,this.normal,this.planePoint,
         leg.solver.maxReach,this.reachRatio
       ));
     }

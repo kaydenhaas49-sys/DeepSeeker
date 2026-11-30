@@ -1,6 +1,6 @@
 const HUNTER_MODES = new Set(["hidden", "roam", "investigate", "hunt", "enrage"]);
 const SURFACE_PHASES = new Set([
-  "idle", "approach", "wall", "corner", "ceiling-approach", "ceiling-retreat",
+  "idle", "approach", "wall-contact", "wall", "corner", "ceiling-approach", "ceiling-retreat",
   "pounce", "landed", "fallback", "fade", "complete", "ground-approach",
 ]);
 
@@ -92,11 +92,16 @@ export function normalizeSpiderSurfaceState(state) {
 
   const wallApproach = vector3(state.wallApproach);
   const wallNormal = vector3(state.wallNormal);
+  const wallContactStart = state.wallContactStart === undefined
+    ? wallApproach
+    : vector3(state.wallContactStart);
+  const wallContactElapsed = state.wallContactElapsed === undefined ? 0 : state.wallContactElapsed;
   const retreatTarget = vector3(state.retreatTarget);
   const retreatDirection = vector3(state.retreatDirection);
   const pounceStart = vector3(state.pounceStart);
   const pounceTarget = vector3(state.pounceTarget);
-  if (!wallApproach || !wallNormal || !retreatTarget || !retreatDirection || !pounceStart || !pounceTarget) return null;
+  if (!wallApproach || !wallNormal || !wallContactStart || !finiteRange(wallContactElapsed, 0, 10) ||
+      !retreatTarget || !retreatDirection || !pounceStart || !pounceTarget) return null;
 
   let surfaceFrame = null;
   if (state.surfaceFrame !== undefined && state.surfaceFrame !== null) {
@@ -143,6 +148,8 @@ export function normalizeSpiderSurfaceState(state) {
     route,
     wallApproach,
     wallNormal,
+    wallContactStart,
+    wallContactElapsed,
     retreatTarget,
     retreatDirection,
     pounceStart,

@@ -426,6 +426,37 @@ test("actualSurfaceControllerFindsAClimbableWallFromTheBackroomsWallMeshes",()=>
   assert.ok(Math.abs(route.ceilingY-4.25)<1e-8);
 });
 
+
+
+test("surfaceFadeUsesOneElapsedIncrementPerUpdate",()=>{
+  const entity=new THREE.Group();
+  const controller=new SpiderSurfaceController({entity,groundY:.08});
+  controller.phase="fade";
+  controller.elapsed=0;
+  controller.fadeDuration=1.35;
+  controller.fadeStartScale=1;
+  controller.update(.1,{pos:new THREE.Vector3(0,0,5)});
+  assert.ok(Math.abs(entity.scale.x-(1-.1/1.35))<1e-8,
+    "fade progress should advance by exactly one frame delta");
+});
+
+test("failedSurfaceTransitionReturnsTheSpiderToAnUprightGroundPose",()=>{
+  const entity=new THREE.Group();
+  entity.position.set(2,8,3);
+  entity.rotation.set(Math.PI/2,.4,-.2);
+  const controller=new SpiderSurfaceController({
+    entity,groundY:.08,getPlayerPosition:()=>new THREE.Vector3(8,0,3)
+  });
+  controller.phase="ceiling-approach";
+  controller.abortToGround();
+  assert.equal(controller.phase,"idle");
+  assert.ok(Math.abs(entity.position.y-.08)<1e-10);
+  assert.ok(Math.abs(entity.rotation.x)<1e-10);
+  assert.ok(Math.abs(entity.rotation.z)<1e-10);
+  const forward=new THREE.Vector3(0,0,1).applyQuaternion(entity.quaternion);
+  assert.ok(forward.x>.99,"the recovered spider should face its chase target");
+});
+
 test("surfaceWallClimbUsesTheSynchronizedTestMapPace",()=>{
   const entity=new THREE.Group();
   entity.position.set(0,.08,0);
@@ -522,11 +553,15 @@ test("productionWallApproachMovesIntoTheTestMapsCloseWallContactClearance",()=>{
   assert.ok(route.wallPoint,"the route should retain the actual wall contact point");
   assert.ok(route.bodyOffset>1.4,"ground approach should respect the collision radius");
   controller.update(.05,{pos:new THREE.Vector3(0,0,5)});
+  assert.equal(controller.phase,"wall-contact");
+  const approachDistance=entity.position.distanceTo(controller.wallApproach);
+  assert.ok(approachDistance>.05,"wall contact should be approached over time, not snapped instantly");
+  for(let frame=0;frame<8;frame++)controller.update(.05,{pos:new THREE.Vector3(0,0,5)});
   assert.equal(controller.phase,"wall");
   const bodyToWall=entity.position.clone().sub(controller.wallSurfacePoint);
   const normalDistance=bodyToWall.dot(controller.wallNormal);
   assert.ok(Math.abs(normalDistance-.42)<.015,
-    "the body should close to the same 0.42m clearance used by the test map");
+    "the body should close smoothly to the same 0.42m clearance used by the test map");
 });
 
 
