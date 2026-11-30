@@ -435,8 +435,8 @@ test("surfaceFadeUsesOneElapsedIncrementPerUpdate",()=>{
   controller.elapsed=0;
   controller.fadeDuration=1.35;
   controller.fadeStartScale=1;
-  controller.update(.1,{pos:new THREE.Vector3(0,0,5)});
-  assert.ok(Math.abs(entity.scale.x-(1-.1/1.35))<1e-8,
+  controller.update(.04,{pos:new THREE.Vector3(0,0,5)});
+  assert.ok(Math.abs(entity.scale.x-(1-.04/1.35))<1e-8,
     "fade progress should advance by exactly one frame delta");
 });
 
