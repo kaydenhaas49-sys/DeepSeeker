@@ -11,6 +11,7 @@ on:
       - fix/spider-wall-motion-scale-20261129
       - fix/spider-locomotion-audit-20261130
       - feat/final-hallway-room-20261130
+      - final-attempt-one
   workflow_dispatch:
 
 permissions:
