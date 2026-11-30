@@ -825,32 +825,52 @@ export class SpiderHunter {
   }
 
   tryDirectSteering(dt, targetX, targetZ, speed) {
-    const dx = targetX - this.position.x;
-    const dz = targetZ - this.position.z;
-    const distance = Math.hypot(dx, dz);
-    if (distance < 0.01) {
-      this.speed = 0;
-      return;
-    }
-
-    const inv = 1 / distance;
-    const step = Math.min(distance, speed * dt);
-    const moveX = dx * inv * step;
-    const moveZ = dz * inv * step;
-
-    if (this.tryMove(moveX, moveZ)) {
-      this.speed = speed;
+    const startX=this.position.x,startZ=this.position.z;
+    const dx=targetX-startX,dz=targetZ-startZ;
+    const distance=Math.hypot(dx,dz);
+    if(distance<.01){
+      this.speed=0;
       return true;
     }
 
-    const slideA = this.tryMove(moveX, 0);
-    const slideB = this.tryMove(0, moveZ);
-    if (slideA || slideB) {
-      this.speed = speed * 0.72;
+    const step=Math.min(distance,Math.max(0,speed*dt));
+    const inv=1/distance,moveX=dx*inv*step,moveZ=dz*inv*step;
+    let bestProgress=0,bestX=startX,bestZ=startZ;
+
+    const considerProgress=()=>{
+      const remaining=Math.hypot(targetX-this.position.x,targetZ-this.position.z);
+      const progress=distance-remaining;
+      if(progress>bestProgress){
+        bestProgress=progress;
+        bestX=this.position.x;
+        bestZ=this.position.z;
+      }
+    };
+
+    // A complete direct move is safe. A partial move means the direct route
+    // encountered an obstacle and must hand control to the pathfinder.
+    this.tryMove(moveX,moveZ);
+    const directComplete=Math.hypot(
+      this.position.x-(startX+moveX),
+      this.position.z-(startZ+moveZ)
+    )<1e-4;
+    if(directComplete){
+      this.speed=speed;
       return true;
     }
+    considerProgress();
 
-    this.speed = 0;
+    // Preserve the best useful axis slide, but never report it as a completed
+    // route: the caller must replan around the obstacle on this same frame.
+    this.position.x=startX;this.position.z=startZ;
+    this.tryMove(moveX,0);
+    considerProgress();
+    this.position.x=startX;this.position.z=startZ;
+    this.tryMove(0,moveZ);
+    considerProgress();
+
+    this.position.x=bestX;this.position.z=bestZ;
+    this.speed=bestProgress>.005?speed*.45:0;
     return false;
   }
 

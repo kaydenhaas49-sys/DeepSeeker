@@ -17,9 +17,9 @@ import { NavigationSystem } from "./navigation.js?v=20261030-finish-pass7";
 import { ComputerSystem } from "./computer.js?v=20261030-finish-pass7";
 import { SecurityCameraSystem } from "./securityCameras.js?v=20261030-finish-pass7";
 import { createFunnyDuckEntity, getArachnophobiaMode, setArachnophobiaMode, preloadBiscuitTexture } from "./entityMode.js?v=20261030-finish-pass7";
-import { SpiderHunter, shouldStartSpiderSurfaceAmbush } from "./spiderHunter.js?v=20261129-surface-facing-resync";
-import { SpiderSurfaceController } from "./spiderSurface.js?v=20261129-wall-climb-motion";
-import { SpiderLegIK, SpiderGroundGait, SpiderSurfaceGait, SpiderWallCrawlGait, SPIDER_WALL_REACH_LEG_LAYOUT, SPIDER_WALL_CRAWL_TIMING, getWallCrawlPathPose, projectWallFootTargetToReach, sortWallReachLegsFrontToBack, applyProceduralFootSwingTarget } from "./spiderLegIK.js?v=20261129-smaller-synced-wall-crawl";
+import { SpiderHunter, shouldStartSpiderSurfaceAmbush } from "./spiderHunter.js?v=20261130-obstacle-steering";
+import { SpiderSurfaceController } from "./spiderSurface.js?v=20261130-audit-stage1";
+import { SpiderLegIK, SpiderGroundGait, SpiderSurfaceGait, SpiderWallCrawlGait, SPIDER_WALL_REACH_LEG_LAYOUT, SPIDER_WALL_CRAWL_TIMING, getWallCrawlPathPose, projectWallFootTargetToReach, sortWallReachLegsFrontToBack, applyProceduralFootSwingTarget } from "./spiderLegIK.js?v=20261130-corner-contact";
 import { selectSpiderTarget } from "./multiplayerPolicy.js";
 import {
   SpiderCatchGate,
@@ -11760,9 +11760,9 @@ function animate(){
                 }else{
                   spiderSurfaceGait?.update(dt,{
                     speed:SPIDER_WALL_CRAWL_TIMING.climbSpeed,
-                    forward:new THREE.Vector3(0,1,0),
+                    forward,
                     normal,
-                    planePoint:spiderSurfaceController.wallSurfacePoint,
+                    planePoint,
                     cycleDistance:1.8,
                     lift:.14
                   });

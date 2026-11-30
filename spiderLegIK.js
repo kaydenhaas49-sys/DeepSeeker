@@ -609,6 +609,22 @@ export class SpiderSurfaceGait{
 
     let stepping=0;
     for(const leg of this.legs){
+      leg.solver.root.getWorldPosition(this._root);
+      // Keep fallback-gait contacts on the smoothly rotating wall/corner plane.
+      leg.plant.copy(projectSurfaceFootTargetToReach(
+        new THREE.Vector3(),leg.plant,this._root,this.normal,this.planePoint,
+        leg.solver.maxReach,this.reachRatio
+      ));
+      if(leg.stepping){
+        leg.from.copy(projectSurfaceFootTargetToReach(
+          new THREE.Vector3(),leg.from,this._root,this.normal,this.planePoint,
+          leg.solver.maxReach,this.reachRatio
+        ));
+        leg.to.copy(projectSurfaceFootTargetToReach(
+          new THREE.Vector3(),leg.to,this._root,this.normal,this.planePoint,
+          leg.solver.maxReach,this.reachRatio
+        ));
+      }
       const phase=(this.phase+leg.phaseOffset)%1;
       const inSwing=phase>=this.stanceRatio;
       if(inSwing&&!leg.stepping){
