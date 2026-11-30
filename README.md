@@ -21,7 +21,7 @@ The old Godot prototype and unrelated reference-project files are not part of th
 
 ## Campaign progression
 
-The classroom/playtest demo follows players through three signal relays and the maintenance wing. Restoring all three relays opens the route into the final service hallway. Follow the corridor to its emergency-release panel, unlock the far maintenance door, and continue toward the sealed Poolrooms entrance. The Poolrooms remain future content and are not accessible in this build.
+The classroom/playtest demo follows players through three signal relays and the maintenance wing. Restoring all three relays opens the route to a ruined steel bridge spanning a deep industrial shaft. Cross its damaged deck and truss structure, operate the emergency-release lever, unlock the far maintenance gate, and continue toward the sealed Poolrooms entrance. The Poolrooms remain future content and are not accessible in this build.
 
 Decorative assets load automatically from 3DAssets.dev's CC0 CDN. They are
 optional during boot, so a failed prop request cannot block the main menu or
@@ -62,6 +62,6 @@ Then open http://localhost:8000. This starts the static web server only; multipl
 
 Keep the individual `THIRD_PARTY_LICENSE_*.txt` files with the assets they cover. The spider model is loaded from `assets/Spider-Psionic.zip`.
 
-## Final hallway
+## Final bridge
 
-The former indoor play-centre has been removed. The maintenance-wing setpiece is now a fully procedural industrial service corridor with sealed side doors, exposed ceiling pipework, worn floor tiles, flickering fluorescent fixtures, and a manual emergency-release panel at the far exit. The room uses local geometry and materials; it no longer downloads play-centre props or falls back to playground equipment.
+The former indoor play-centre and service corridor have been removed. The maintenance-wing setpiece is now a procedural ruined steel bridge over a deep shaft, built from segmented deck plates, heavy longitudinal girders, transverse cross-members, tall side trusses, damaged railings, dangling cables, deep supports, and caged amber work lamps. A manual release lever at the far end opens the maintenance gate. The bridge uses local geometry and materials; it does not download play-centre props or fall back to playground equipment.
