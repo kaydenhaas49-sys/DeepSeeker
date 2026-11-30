@@ -6,6 +6,8 @@ on:
       - codex/deepseeker-complete-repair-20261128
       - final-attempt-one
       - research/spider-locomotion-20261128
+      - research/procedural-spider-gait-20261129
+      - fix/spider-locomotion-audit-20261130
       - fix/real-backrooms-wall-crawl-20261129
       - fix/spider-wall-motion-scale-20261129
   pull_request:

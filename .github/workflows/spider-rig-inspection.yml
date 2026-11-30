@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - research/spider-locomotion-20261128
+      - fix/spider-locomotion-audit-20261130
     paths:
       - "assets/Spider-Psionic.zip"
       - "scripts/inspect-spider-rig.mjs"

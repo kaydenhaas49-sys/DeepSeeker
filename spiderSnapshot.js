@@ -159,7 +159,7 @@ export function normalizeSpiderSurfaceState(state) {
   });
 }
 
-const SPIDER_WALL_GAIT_LEG_IDS = ["L1","R2","L3","R4","R1","L2","R3","L4"];
+const SPIDER_WALL_GAIT_LEG_IDS = new Set(["L1","R2","L3","R4","R1","L2","R3","L4"]);
 
 export function normalizeSpiderWallGaitState(state) {
   if(!state||typeof state!=="object"||!Array.isArray(state.legs)||state.legs.length!==8)return null;
@@ -170,9 +170,11 @@ export function normalizeSpiderWallGaitState(state) {
      !finiteRange(state.nextStepAt,0,100000))return null;
   const normal=vector3(state.normal),planePoint=vector3(state.planePoint),forward=vector3(state.forward);
   if(!normal||!planePoint||!forward)return null;
-  const legs=state.legs.map((leg,index)=>{
-    if(!leg||leg.id!==SPIDER_WALL_GAIT_LEG_IDS[index]||
+  const seenLegs=new Set();
+  const legs=state.legs.map(leg=>{
+    if(!leg||!SPIDER_WALL_GAIT_LEG_IDS.has(leg.id)||seenLegs.has(leg.id)||
        typeof leg.stepping!=="boolean"||!finiteRange(leg.stepElapsed,0,10))return null;
+    seenLegs.add(leg.id);
     const plant=vector3(leg.plant),from=vector3(leg.from),to=vector3(leg.to),target=vector3(leg.target);
     if(!plant||!from||!to||!target)return null;
     return Object.freeze({id:leg.id,plant,from,to,target,stepping:leg.stepping,stepElapsed:leg.stepElapsed});

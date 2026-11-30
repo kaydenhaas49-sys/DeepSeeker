@@ -72,6 +72,27 @@ function spiderSnapshot(overrides = {}) {
   };
 }
 
+
+
+test("fullSpiderSnapshotCarriesValidatedWallGaitAndKeepsOlderPacketsCompatible",()=>{
+  const normalizeSpiderSnapshot=requireSnapshotHelper("normalizeSpiderSnapshot");
+  const ids=["L1","R2","L3","R4","R1","L2","R3","L4"];
+  const point=(x,y,z)=>({x,y,z});
+  const wallGait={
+    initialized:true,elapsed:1.2,speed:.85,stepCursor:1,activeLegIndex:0,nextStepAt:1.3,
+    normal:point(0,0,1),planePoint:point(0,2,0),forward:point(0,1,0),
+    legs:ids.map((id,index)=>({
+      id,plant:point(index,2,0),from:point(index,2,0),to:point(index,2.5,0),
+      target:point(index,2.2,.1),stepping:index===0,stepElapsed:index===0?.1:0
+    }))
+  };
+  const packet=spiderSnapshot({wallGait});
+  assert.equal(normalizeSpiderSnapshot(packet)?.wallGait?.legs.length,8);
+  const duplicate={...wallGait,legs:wallGait.legs.map((leg,index)=>index===7?{...leg,id:"L1"}:leg)};
+  assert.equal(normalizeSpiderSnapshot(spiderSnapshot({wallGait:duplicate})),null);
+  assert.equal(normalizeSpiderSnapshot(spiderSnapshot())?.wallGait,null);
+});
+
 test("normalizesVersionedSpiderSnapshot", () => {
   const normalizeSpiderSnapshot = requireSnapshotHelper("normalizeSpiderSnapshot");
   const normalized = normalizeSpiderSnapshot(spiderSnapshot({ scale: 99, caughtElapsed: 99 }));

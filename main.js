@@ -11961,7 +11961,8 @@ function animate(){
           ? new THREE.Vector3(remoteSurface.route.wallPoint.x,remoteSurface.route.wallPoint.y,remoteSurface.route.wallPoint.z)
           : spiderEntity.position.clone().addScaledVector(normal,-.42);
         if(remotePhase==="corner"){
-          const t=THREE.MathUtils.clamp(remoteSurface.elapsed/remoteSurface.cornerDuration,0,1);
+          const packetAge=Math.min(.12,Math.max(0,(performance.now()-remoteSpiderSnapshotReceivedAt)/1000));
+          const t=THREE.MathUtils.clamp((remoteSurface.elapsed+packetAge)/remoteSurface.cornerDuration,0,1);
           const eased=t*t*(3-2*t);
           normal.lerp(new THREE.Vector3(0,-1,0),eased).normalize();
           const target=remoteSpiderSnapshot.hunter.lastKnownTarget;
