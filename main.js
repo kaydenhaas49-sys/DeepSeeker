@@ -11781,10 +11781,9 @@ function animate(){
                 if(spiderWallCrawlGait)spiderSurfaceGait?.reset();
                 spiderGroundGait?.reset({preserveEntityPosition:true});
               }
-            }else if(spiderSurfaceGait&&!arachnophobiaMode&&
+            }else if((spiderWallCrawlGait||spiderSurfaceGait)&&!arachnophobiaMode&&
                spiderCaughtFreezeTimer<=0&&!spiderRemoteCatchState&&
                (surfacePhase==="ceiling-approach"||surfacePhase==="ceiling-retreat")){
-              spiderWallCrawlGait?.reset();
               spiderMixer?.stopAllAction();
               spiderOverlapMixer?.stopAllAction();
               spiderAnimationState="";
@@ -11798,14 +11797,21 @@ function animate(){
                 spiderEntity.position.x,spiderSurfaceController.ceilingY-.025,
                 spiderEntity.position.z
               );
-              spiderSurfaceGait.update(dt,{
-                speed:retreat?1.55:1.45,
-                forward,
-                normal,
-                planePoint,
-                cycleDistance:1.9,
-                lift:.13
-              });
+              if(spiderWallCrawlGait){
+                spiderWallCrawlGait.update(dt,{
+                  speed:SPIDER_WALL_CRAWL_TIMING.climbSpeed,
+                  forward,normal,planePoint,
+                  stride:SPIDER_WALL_CRAWL_TIMING.stride,
+                  stepDuration:SPIDER_WALL_CRAWL_TIMING.stepDuration,
+                  stepLift:SPIDER_WALL_CRAWL_TIMING.swingLift
+                });
+                spiderSurfaceGait?.reset();
+              }else{
+                spiderSurfaceGait?.update(dt,{
+                  speed:retreat?1.55:1.45,
+                  forward,normal,planePoint,cycleDistance:1.9,lift:.13
+                });
+              }
               spiderGroundGait?.reset({preserveEntityPosition:true});
             }else{
               spiderWallCrawlGait?.reset();
@@ -11990,8 +11996,7 @@ function animate(){
         }
         spiderGroundGait?.reset({preserveEntityPosition:true});
       }else if((remotePhase==="ceiling-approach"||remotePhase==="ceiling-retreat")&&
-               spiderSurfaceGait&&!arachnophobiaMode){
-        spiderWallCrawlGait?.reset();
+               (spiderWallCrawlGait||spiderSurfaceGait)&&!arachnophobiaMode){
         spiderMixer?.stopAllAction();
         spiderOverlapMixer?.stopAllAction();
         spiderAnimationState="";
@@ -12005,10 +12010,21 @@ function animate(){
         const planePoint=new THREE.Vector3(
           spiderEntity.position.x,remoteSurface.ceilingY-.025,spiderEntity.position.z
         );
-        spiderSurfaceGait.update(dt,{
-          speed:remotePhase==="ceiling-retreat"?1.55:1.45,
-          forward,normal,planePoint,cycleDistance:1.9,lift:.13
-        });
+        if(spiderWallCrawlGait&&remoteSpiderSnapshot.wallGait){
+          spiderWallCrawlGait.update(dt,{
+            speed:SPIDER_WALL_CRAWL_TIMING.climbSpeed,
+            forward,normal,planePoint,
+            stride:SPIDER_WALL_CRAWL_TIMING.stride,
+            stepDuration:SPIDER_WALL_CRAWL_TIMING.stepDuration,
+            stepLift:SPIDER_WALL_CRAWL_TIMING.swingLift
+          });
+          spiderSurfaceGait?.reset();
+        }else{
+          spiderSurfaceGait?.update(dt,{
+            speed:remotePhase==="ceiling-retreat"?1.55:1.45,
+            forward,normal,planePoint,cycleDistance:1.9,lift:.13
+          });
+        }
         spiderGroundGait?.reset({preserveEntityPosition:true});
       }else if(spiderGroundGait&&!arachnophobiaMode&&remotePhase!=="wall-contact"){
         spiderWallCrawlGait?.reset();

@@ -485,6 +485,31 @@ test("backroomsGroundChaseRunsBeforeTheSurfaceAmbushCanStart",()=>{
 });
 
 
+
+
+test("wallCrawlGaitKeepsSingleFootContactsOnTheCeilingPlane",()=>{
+  const {entity,model}=makeEightLegGroundRig();
+  entity.position.set(0,1.58,0);
+  entity.updateMatrixWorld(true);
+  const gait=new SpiderWallCrawlGait(entity,model);
+  let result;
+  for(let frame=0;frame<6;frame++){
+    result=gait.update(.05,{
+      speed:SPIDER_WALL_CRAWL_TIMING.climbSpeed,
+      forward:new THREE.Vector3(0,0,-1),
+      normal:new THREE.Vector3(0,-1,0),
+      planePoint:new THREE.Vector3(0,2,0)
+    });
+  }
+  assert.equal(result.active,true);
+  assert.equal(result.stepping,1);
+  assert.equal(result.steppingLeg,"L1");
+  for(const leg of gait.legs){
+    assert.ok(Math.abs(leg.plant.y-2)<1e-8,leg.id+" planted foot should remain on the ceiling plane");
+    assert.ok(Number.isFinite(leg.result.distance));
+  }
+});
+
 test("productionWallCrawlUsesTheTestMapsSingleFrontToBackFootStepping",()=>{
   const {entity,model}=makeEightLegGroundRig();
   entity.position.set(0,0,SPIDER_WALL_CRAWL_TIMING.bodyClearance);
