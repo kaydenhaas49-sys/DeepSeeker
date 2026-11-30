@@ -35,7 +35,7 @@ assert.match(main, /radioChannelIndex=0/, "new runs must start on the mission re
 assert.match(main, /breakerRoomDoorOpen:Boolean\(world\.breakerRoomDoor\?\.targetOpen\)/, "saves must remember whether the breaker-room entrance was left open");
 assert.match(main, /breakerRoomDoorOpen:Boolean\(save\?\.breakerRoomDoorOpen\)/, "loading must pass the saved breaker-room entrance state into restoration");
 assert.match(world, /buildFinalHallway\(centerX,backZ\)/, "the maintenance setpiece must build the final hallway");
-assert.match(world, /FinalHallwayServiceDoor/, "the hallway must have sealed service doors");
+assert.match(world, /"ServiceDoor"/, "the hallway must generate sealed service doors");
 assert.match(world, /FinalHallwayCableTray/, "the hallway must have overhead cable infrastructure");
 assert.match(world, /FinalHallwayFluorescentDiffuser/, "the hallway must have fluorescent fixtures");
 assert.match(world, /FinalHallwayEmergencyRelease/, "the far end must contain the emergency-release control");
