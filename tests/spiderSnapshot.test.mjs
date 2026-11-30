@@ -113,6 +113,28 @@ test("restoresHunterModeAndPathFromSnapshot", () => {
   assert.equal(normalizeSpiderHunterState(hunterState({ path: [[0, 0], [Infinity, 1]] })), null);
 });
 
+
+
+test("normalizesAndRejectsWallGaitFootContactSnapshots",()=>{
+  const normalizeSpiderWallGaitState=requireSnapshotHelper("normalizeSpiderWallGaitState");
+  const ids=["L1","R2","L3","R4","R1","L2","R3","L4"];
+  const point=(x,y,z)=>({x,y,z});
+  const state={
+    initialized:true,elapsed:1.2,speed:.85,stepCursor:1,activeLegIndex:0,nextStepAt:1.3,
+    normal:point(0,0,1),planePoint:point(0,2,0),forward:point(0,1,0),
+    legs:ids.map((id,index)=>({
+      id,plant:point(index,2,0),from:point(index,2,0),to:point(index,2.5,0),
+      target:point(index,2.2,.1),stepping:index===0,stepElapsed:index===0?.1:0
+    }))
+  };
+  const normalized=normalizeSpiderWallGaitState(state);
+  assert.equal(normalized?.legs.length,8);
+  assert.equal(normalized?.activeLegIndex,0);
+  assert.equal(normalizeSpiderWallGaitState({...state,legs:state.legs.slice(1)}),null);
+  assert.equal(normalizeSpiderWallGaitState({...state,activeLegIndex:8}),null);
+  assert.equal(normalizeSpiderWallGaitState({...state,legs:state.legs.map((leg,index)=>index===0?{...leg,plant:{x:Infinity,y:0,z:0}}:leg)}),null);
+});
+
 test("normalizesSurfaceTransitionStateForResume", () => {
   const normalizeSpiderSurfaceState = requireSnapshotHelper("normalizeSpiderSurfaceState");
   const normalized = normalizeSpiderSurfaceState({

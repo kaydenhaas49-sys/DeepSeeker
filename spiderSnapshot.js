@@ -159,6 +159,32 @@ export function normalizeSpiderSurfaceState(state) {
   });
 }
 
+const SPIDER_WALL_GAIT_LEG_IDS = ["L1","R2","L3","R4","R1","L2","R3","L4"];
+
+export function normalizeSpiderWallGaitState(state) {
+  if(!state||typeof state!=="object"||!Array.isArray(state.legs)||state.legs.length!==8)return null;
+  if(typeof state.initialized!=="boolean"||
+     !finiteRange(state.elapsed,0,100000)||!finiteRange(state.speed,0,20)||
+     !Number.isInteger(state.stepCursor)||state.stepCursor<0||state.stepCursor>7||
+     !Number.isInteger(state.activeLegIndex)||state.activeLegIndex< -1||state.activeLegIndex>7||
+     !finiteRange(state.nextStepAt,0,100000))return null;
+  const normal=vector3(state.normal),planePoint=vector3(state.planePoint),forward=vector3(state.forward);
+  if(!normal||!planePoint||!forward)return null;
+  const legs=state.legs.map((leg,index)=>{
+    if(!leg||leg.id!==SPIDER_WALL_GAIT_LEG_IDS[index]||
+       typeof leg.stepping!=="boolean"||!finiteRange(leg.stepElapsed,0,10))return null;
+    const plant=vector3(leg.plant),from=vector3(leg.from),to=vector3(leg.to),target=vector3(leg.target);
+    if(!plant||!from||!to||!target)return null;
+    return Object.freeze({id:leg.id,plant,from,to,target,stepping:leg.stepping,stepElapsed:leg.stepElapsed});
+  });
+  if(legs.includes(null))return null;
+  return Object.freeze({
+    initialized:state.initialized,elapsed:state.elapsed,speed:state.speed,
+    stepCursor:state.stepCursor,activeLegIndex:state.activeLegIndex,
+    nextStepAt:state.nextStepAt,normal,planePoint,forward,legs:Object.freeze(legs)
+  });
+}
+
 const SPIDER_BEHAVIORS = new Set([
   "idle", "peek", "chase", "climbing", "ceiling-stalk", "pounce", "caught", "retreating", "jumpscare",
 ]);
@@ -180,10 +206,14 @@ export function normalizeSpiderSnapshot(payload) {
 
   let hunter = null;
   let surface = null;
+  let wallGait = null;
   if (schemaVersion === 1) {
     hunter = normalizeSpiderHunterState(payload.hunter);
     surface = normalizeSpiderSurfaceState(payload.surface);
-    if (!hunter || !surface) return null;
+    wallGait = payload.wallGait === undefined || payload.wallGait === null
+      ? null
+      : normalizeSpiderWallGaitState(payload.wallGait);
+    if (!hunter || !surface || (payload.wallGait !== undefined && payload.wallGait !== null && !wallGait)) return null;
   }
 
   const remoteCatch = payload.remoteCatch === undefined || payload.remoteCatch === null
@@ -236,6 +266,7 @@ export function normalizeSpiderSnapshot(payload) {
     chaseDuration,
     hunter,
     surface,
+    wallGait,
     remoteCatch,
   });
 }

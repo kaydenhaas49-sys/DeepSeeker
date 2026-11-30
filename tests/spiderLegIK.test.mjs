@@ -527,6 +527,33 @@ test("productionWallCrawlUsesTheTestMapsSingleFrontToBackFootStepping",()=>{
 });
 
 
+
+
+test("wallGaitExportsAndRestoresItsEightWorldSpaceFootContacts",()=>{
+  const {entity,model}=makeEightLegGroundRig();
+  entity.position.set(0,0,SPIDER_WALL_CRAWL_TIMING.bodyClearance);
+  entity.updateMatrixWorld(true);
+  const gait=new SpiderWallCrawlGait(entity,model);
+  for(let frame=0;frame<6;frame++){
+    gait.update(.05,{
+      speed:SPIDER_WALL_CRAWL_TIMING.climbSpeed,
+      forward:new THREE.Vector3(0,1,0),
+      normal:new THREE.Vector3(0,0,1),
+      planePoint:new THREE.Vector3(0,0,0)
+    });
+  }
+  const state=gait.exportState();
+  const second=new SpiderWallCrawlGait(entity,model);
+  assert.equal(second.restoreState(state),true);
+  assert.equal(second.activeLegIndex,gait.activeLegIndex);
+  assert.equal(second.stepCursor,gait.stepCursor);
+  for(let i=0;i<8;i++){
+    assert.ok(second.legs[i].plant.distanceTo(gait.legs[i].plant)<1e-10);
+    assert.equal(second.legs[i].stepping,gait.legs[i].stepping);
+  }
+  assert.equal(second.restoreState({...state,legs:state.legs.slice(1)}),false);
+});
+
 test("productionWallApproachMovesIntoTheTestMapsCloseWallContactClearance",()=>{
   const entity=new THREE.Group();
   entity.position.set(0,.08,0);

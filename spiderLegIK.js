@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { smooth as referenceFootfallSmooth } from "./threejs-procedural-spider-main/src/core/dynamics.js";
+import { normalizeSpiderWallGaitState } from "./spiderSnapshot.js";
 
 export const SPIDER_WALL_REACH_LEG_LAYOUT=Object.freeze([
   Object.freeze({id:"L1",side:"left",chain:["L_Leg1","L_Leg11","L_Leg12","L_Leg13","L_Leg14"],wallHeight:7.3}),
@@ -704,6 +705,7 @@ export class SpiderWallCrawlGait{
     this.normal=new THREE.Vector3(0,0,1);
     this.planePoint=new THREE.Vector3();
     this.forward=new THREE.Vector3(0,1,0);
+    this.speed=0;
     this.elapsed=0;
     this.stepCursor=0;
     this.activeLegIndex=-1;
@@ -779,6 +781,7 @@ export class SpiderWallCrawlGait{
 
   reset(){
     this.initialized=false;
+    this.speed=0;
     this.elapsed=0;
     this.stepCursor=0;
     this.activeLegIndex=-1;
@@ -787,6 +790,54 @@ export class SpiderWallCrawlGait{
       leg.stepping=false;
       leg.stepElapsed=0;
     }
+  }
+
+  exportState(){
+    const point=value=>({
+      x:Number.isFinite(value?.x)?value.x:0,
+      y:Number.isFinite(value?.y)?value.y:0,
+      z:Number.isFinite(value?.z)?value.z:0,
+    });
+    return {
+      initialized:this.initialized,
+      elapsed:Number.isFinite(this.elapsed)?Math.max(0,Math.min(100000,this.elapsed)):0,
+      speed:Number.isFinite(this.speed)?Math.max(0,Math.min(20,this.speed)):0,
+      stepCursor:this.stepCursor,
+      activeLegIndex:this.activeLegIndex,
+      nextStepAt:Number.isFinite(this.nextStepAt)?Math.max(0,Math.min(100000,this.nextStepAt)):.25,
+      normal:point(this.normal),planePoint:point(this.planePoint),forward:point(this.forward),
+      legs:this.legs.map(leg=>({
+        id:leg.id,plant:point(leg.plant),from:point(leg.from),
+        to:point(leg.to),target:point(leg.target),
+        stepping:Boolean(leg.stepping),
+        stepElapsed:Number.isFinite(leg.stepElapsed)?Math.max(0,Math.min(10,leg.stepElapsed)):0,
+      })),
+    };
+  }
+
+  restoreState(state){
+    const normalized=normalizeSpiderWallGaitState(state);
+    if(!normalized||normalized.legs.length!==this.legs.length)return false;
+    this.initialized=normalized.initialized;
+    this.elapsed=normalized.elapsed;
+    this.speed=normalized.speed;
+    this.stepCursor=normalized.stepCursor;
+    this.activeLegIndex=normalized.activeLegIndex;
+    this.nextStepAt=normalized.nextStepAt;
+    this.normal.set(normalized.normal.x,normalized.normal.y,normalized.normal.z);
+    this.planePoint.set(normalized.planePoint.x,normalized.planePoint.y,normalized.planePoint.z);
+    this.forward.set(normalized.forward.x,normalized.forward.y,normalized.forward.z);
+    for(let index=0;index<this.legs.length;index++){
+      const leg=this.legs[index],saved=normalized.legs[index];
+      if(leg.id!==saved.id)return false;
+      leg.plant.set(saved.plant.x,saved.plant.y,saved.plant.z);
+      leg.from.set(saved.from.x,saved.from.y,saved.from.z);
+      leg.to.set(saved.to.x,saved.to.y,saved.to.z);
+      leg.target.set(saved.target.x,saved.target.y,saved.target.z);
+      leg.stepping=saved.stepping;
+      leg.stepElapsed=saved.stepElapsed;
+    }
+    return true;
   }
 
   update(dt,{
@@ -822,6 +873,7 @@ export class SpiderWallCrawlGait{
     this.forward.normalize();
 
     if(!this.initialized)this._initializeContacts();
+    this.speed=moveSpeed;
     this.elapsed+=delta;
     this.entity.updateWorldMatrix(true,true);
     this.model.updateWorldMatrix(true,true);

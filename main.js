@@ -10777,6 +10777,11 @@ function restoreSpiderAuthoritySnapshot(snapshot){
   if(String(snapshot.authorityId||"")===String(multiplayer.playerId||""))return false;
   if(!normalSpiderHunter.restoreState(snapshot.hunter))return false;
   if(!spiderSurfaceController.restoreState(snapshot.surface))return false;
+  if(spiderWallCrawlGait&&snapshot.wallGait){
+    if(!spiderWallCrawlGait.restoreState(snapshot.wallGait))return false;
+  }else{
+    spiderWallCrawlGait?.reset();
+  }
   spiderEntity.position.set(snapshot.x,snapshot.y,snapshot.z);
   spiderEntity.rotation.set(snapshot.rotationX,snapshot.rotationY,snapshot.rotationZ);
   spiderEntity.scale.setScalar(snapshot.scale);
@@ -10844,6 +10849,7 @@ function spiderSnapshotPayload(active){
     jumpscareTimer:active?spiderJumpscareTimer:0,
     hunter:normalSpiderHunter.exportState(),
     surface:spiderSurfaceController.exportState(),
+    wallGait:active&&spiderWallCrawlGait?spiderWallCrawlGait.exportState():null,
     remoteCatch:spiderRemoteCatchState?{
       encounterId:spiderRemoteCatchState.encounterId,
       targetId:spiderRemoteCatchState.targetId,
@@ -10996,6 +11002,11 @@ function applyRemoteSpiderSnapshot(dt){
   const snapshotIsNew=remoteSpiderSnapshotReceivedAt!==remoteSpiderAnimationSyncAt;
   if(snapshotIsNew){
     remoteSpiderAnimationSyncAt=remoteSpiderSnapshotReceivedAt;
+    if(spiderWallCrawlGait&&snapshot.wallGait){
+      spiderWallCrawlGait.restoreState(snapshot.wallGait);
+    }else{
+      spiderWallCrawlGait?.reset();
+    }
     const sequenceChanged=snapshot.animationSequence!==remoteSpiderAnimationSequence;
     if(snapshot.animation==="static"){
       if(spiderAnimationState || spiderWantedState!=="stalk"){
@@ -11767,7 +11778,7 @@ function animate(){
                     lift:.14
                   });
                 }
-                spiderSurfaceGait?.reset();
+                if(spiderWallCrawlGait)spiderSurfaceGait?.reset();
                 spiderGroundGait?.reset({preserveEntityPosition:true});
               }
             }else if(spiderSurfaceGait&&!arachnophobiaMode&&
@@ -11936,7 +11947,71 @@ function animate(){
       // Clients only interpolate the authority's snapshot; AI stays host-owned.
       normalSpiderHunter.visualRig.root.visible=false;
       normalSpiderHunter.step(dt);
-      if(spiderGroundGait&&!arachnophobiaMode&&!spiderSurfaceController.active){
+      const remoteSurface=remoteSpiderSnapshot?.surface;
+      const remotePhase=remoteSurface?.phase;
+      if((remotePhase==="wall"||remotePhase==="corner")&&!arachnophobiaMode){
+        spiderMixer?.stopAllAction();
+        spiderOverlapMixer?.stopAllAction();
+        spiderAnimationState="";
+        let normal=new THREE.Vector3(
+          remoteSurface.wallNormal.x,remoteSurface.wallNormal.y,remoteSurface.wallNormal.z
+        ).normalize();
+        let forward=new THREE.Vector3(0,1,0);
+        let planePoint=remoteSurface.route?.wallPoint
+          ? new THREE.Vector3(remoteSurface.route.wallPoint.x,remoteSurface.route.wallPoint.y,remoteSurface.route.wallPoint.z)
+          : spiderEntity.position.clone().addScaledVector(normal,-.42);
+        if(remotePhase==="corner"){
+          const t=THREE.MathUtils.clamp(remoteSurface.elapsed/remoteSurface.cornerDuration,0,1);
+          const eased=t*t*(3-2*t);
+          normal.lerp(new THREE.Vector3(0,-1,0),eased).normalize();
+          const target=remoteSpiderSnapshot.hunter.lastKnownTarget;
+          const ceilingForward=new THREE.Vector3(
+            target.x-spiderEntity.position.x,0,target.z-spiderEntity.position.z
+          );
+          if(ceilingForward.lengthSq()<1e-8)ceilingForward.set(0,0,-1);
+          ceilingForward.normalize();
+          forward.lerp(ceilingForward,eased).normalize();
+          planePoint=spiderEntity.position.clone().addScaledVector(normal,-.42);
+        }
+        const gaitSpeed=SPIDER_WALL_CRAWL_TIMING.climbSpeed;
+        if(spiderWallCrawlGait&&remoteSpiderSnapshot.wallGait){
+          spiderWallCrawlGait.update(dt,{
+            speed:gaitSpeed,forward,normal,planePoint,
+            stride:SPIDER_WALL_CRAWL_TIMING.stride,
+            stepDuration:SPIDER_WALL_CRAWL_TIMING.stepDuration,
+            stepLift:SPIDER_WALL_CRAWL_TIMING.swingLift
+          });
+        }else{
+          spiderSurfaceGait?.update(dt,{
+            speed:gaitSpeed,forward,normal,planePoint,
+            cycleDistance:1.8,lift:.14
+          });
+        }
+        spiderGroundGait?.reset({preserveEntityPosition:true});
+      }else if((remotePhase==="ceiling-approach"||remotePhase==="ceiling-retreat")&&
+               spiderSurfaceGait&&!arachnophobiaMode){
+        spiderWallCrawlGait?.reset();
+        spiderMixer?.stopAllAction();
+        spiderOverlapMixer?.stopAllAction();
+        spiderAnimationState="";
+        const target=remotePhase==="ceiling-retreat"
+          ? remoteSurface.retreatTarget
+          : remoteSpiderSnapshot.hunter.lastKnownTarget;
+        const forward=new THREE.Vector3(
+          target.x-spiderEntity.position.x,0,target.z-spiderEntity.position.z
+        );
+        const normal=new THREE.Vector3(0,-1,0);
+        const planePoint=new THREE.Vector3(
+          spiderEntity.position.x,remoteSurface.ceilingY-.025,spiderEntity.position.z
+        );
+        spiderSurfaceGait.update(dt,{
+          speed:remotePhase==="ceiling-retreat"?1.55:1.45,
+          forward,normal,planePoint,cycleDistance:1.9,lift:.13
+        });
+        spiderGroundGait?.reset({preserveEntityPosition:true});
+      }else if(spiderGroundGait&&!arachnophobiaMode&&remotePhase!=="wall-contact"){
+        spiderWallCrawlGait?.reset();
+        spiderSurfaceGait?.reset();
         const forward=new THREE.Vector3(
           Math.sin(spiderEntity.rotation.y),0,Math.cos(spiderEntity.rotation.y)
         );
@@ -11946,7 +12021,7 @@ function animate(){
           lunge:false
         });
       }else{
-        spiderGroundGait?.reset();
+        spiderGroundGait?.reset({preserveEntityPosition:true});
       }
     }else{
       if(normalSpiderHunter.mode!=="hidden") normalSpiderHunter.hide();
