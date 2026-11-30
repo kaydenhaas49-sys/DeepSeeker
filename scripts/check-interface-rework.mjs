@@ -39,6 +39,7 @@ assert.match(world, /BridgeDeckPlate/, "the final span must use segmented bridge
 assert.match(world, /BridgeMainLongitudinalGirder/, "the bridge must use heavy longitudinal girders");
 assert.match(world, /BridgeTrussDiagonal/, "the bridge must use rigid diagonal side trusses");
 assert.match(world, /BridgeShearedSupport/, "the ruined span must show a damaged support");
+assert.match(world, /BridgeBrokenToeRail/, "damaged railing gaps must retain a lower structural edge beam");
 assert.match(world, /MaintenanceBridgeAbyss/, "the bridge must span an open shaft");
 assert.match(world, /FinalHallwayEmergencyRelease/, "the far end must contain the emergency-release control");
 assert.match(world, /type:"finalHallwayRelease"/, "the release control must be interactable");
