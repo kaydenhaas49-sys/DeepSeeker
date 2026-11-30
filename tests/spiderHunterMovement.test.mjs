@@ -20,9 +20,8 @@ test("blockedDirectSteeringKeepsProgressButRequestsPathfinding",()=>{
   const movedDirectly=hunter.tryDirectSteering(.4,1,1,1);
   assert.equal(movedDirectly,false,
     "a partial axis slide must not be reported as a clear direct route");
-  assert.ok(hunter.position.x>0,
+  assert.ok(Math.hypot(hunter.position.x,hunter.position.z)>.1,
     "useful collision sliding should be preserved while the pathfinder takes over");
-  assert.ok(Math.abs(hunter.position.z)<1e-8);
 });
 
 test("clearDirectSteeringStillUsesTheFastPath",()=>{

@@ -847,18 +847,24 @@ export class SpiderHunter {
       }
     };
 
-    // A complete direct move is safe. A partial move means the direct route
-    // encountered an obstacle and must hand control to the pathfinder.
-    this.tryMove(moveX,moveZ);
-    const directComplete=Math.hypot(
-      this.position.x-(startX+moveX),
-      this.position.z-(startZ+moveZ)
-    )<1e-4;
-    if(directComplete){
+    // Accept the fast path only when every point along the segment is clear.
+    // tryMove() can slide around collision edges, so its final position alone
+    // cannot prove that the requested straight route was unobstructed.
+    const directSteps=Math.max(1,Math.ceil(step/.20));
+    let directClear=true;
+    for(let index=1;index<=directSteps;index++){
+      const t=index/directSteps;
+      if(this.isBlocked(startX+moveX*t,startZ+moveZ*t)){
+        directClear=false;
+        break;
+      }
+    }
+    if(directClear){
+      this.position.x=startX+moveX;
+      this.position.z=startZ+moveZ;
       this.speed=speed;
       return true;
     }
-    considerProgress();
 
     // Preserve the best useful axis slide, but never report it as a completed
     // route: the caller must replan around the obstacle on this same frame.
