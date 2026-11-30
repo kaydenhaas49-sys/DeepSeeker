@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
-import { World, EYE, WALL_H, WALL_T, CHUNK_SIZE, MAP_MIN_CHUNK, MAP_MAX_CHUNK, mulberry32 } from "./world.js?v=20261130-final-hallway-room";
+import { World, EYE, WALL_H, WALL_T, CHUNK_SIZE, MAP_MIN_CHUNK, MAP_MAX_CHUNK, mulberry32 } from "./world.js?v=20261130-ruined-metal-bridge";
 import { createTextures } from "./textures.js?v=20261030-finish-pass7";
 import { Player } from "./player.js?v=20261102-hand-beam-qte-fix";
 import { HorrorAudio } from "./audio.js?v=20261030-finish-pass7";
@@ -1923,10 +1923,10 @@ function getMissionTarget(){
   if(!missionState.breakerSolved&&!world.maintenanceDoor?.unlocked){
     return {
       x:-80,z:MAP_MIN_CHUNK*CHUNK_SIZE+3,
-      hint:"ALL RELAYS ONLINE · ENTER THE MAINTENANCE WING AND FOLLOW THE FINAL HALLWAY"
+      hint:"ALL RELAYS ONLINE · ENTER THE MAINTENANCE WING AND CROSS THE RUINED BRIDGE"
     };
   }
-  return {x:-80,z:-472,title:"POOLROOMS DOOR",hint:"THE FINAL HALLWAY IS CLEAR · RETURN TO THE POOLROOMS DOOR"};
+  return {x:-80,z:-472,title:"POOLROOMS DOOR",hint:"THE RUINED BRIDGE IS CLEAR · RETURN TO THE POOLROOMS DOOR"};
 }
 
 function updateMissionObjective(){
@@ -1945,7 +1945,7 @@ function activateFinalHallwayRelease({broadcast=true}={}){
   world.completeMaintenancePuzzle("breakers");
   missionState.breakerSolved=true;
   recordMissionLog(
-    "THE FINAL HALLWAY",
+    "THE RUINED BRIDGE",
     "A dead service corridor leads to a manual release. The far maintenance door finally unlocks."
   );
   const message="THE EMERGENCY RELEASE CLUNKS. THE FAR DOOR UNLOCKS.";
@@ -3732,7 +3732,7 @@ const multiplayer=new Multiplayer({
       world.completeMaintenancePuzzle("breakers");
       missionState.breakerSolved=true;
       recordMissionLog(
-        "THE FINAL HALLWAY",
+        "THE RUINED BRIDGE",
         "A dead service corridor leads to a manual release. The far maintenance door finally unlocks."
       );
       refreshMissionState({broadcast:false});
@@ -3958,7 +3958,7 @@ const interaction=new InteractionSystem({
         });
       }
       const message=door===world.breakerRoomDoor
-        ?(door.targetOpen?"THE FINAL HALLWAY OPENS.":"THE FINAL HALLWAY DOOR CLOSES.")
+        ?(door.targetOpen?"THE BRIDGE GATE OPENS.":"THE BRIDGE GATE CLOSES.")
         :(door.targetOpen?"THE DOOR OPENS.":"THE DOOR CLOSES.");
       eventText.textContent=message;eventText.style.opacity="1";
       setTimeout(()=>{if(eventText.textContent===message)eventText.style.opacity="0";},1600);
@@ -3987,7 +3987,7 @@ const interaction=new InteractionSystem({
     }
     if(target.type==="poolroomsDoor"){
       if(!missionState.poolroomsUnlocked){
-        eventText.textContent="THE DOOR HAS NO POWER · RESTORE ALL THREE RELAYS AND REACH THE FINAL HALLWAY RELEASE.";
+        eventText.textContent="THE RELEASE LEVER HAS NO POWER · RESTORE ALL THREE RELAYS AND REACH THE BRIDGE.";
         eventText.style.opacity="1";
         return true;
       }
