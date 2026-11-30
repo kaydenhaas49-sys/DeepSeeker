@@ -1,7 +1,6 @@
 // world.js — seeded RNG, chunk layout generation, chunk meshes, chunk manager.
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { createTextures } from "./textures.js?v=20261030-finish-pass6";
 import { FINAL_HALLWAY_LAYOUT, canReleaseFinalHallway, isInsideFinalHallway, hasCrossedFinalHallwayExit } from "./finalHallway.js?v=20261130-final-hallway";
 
