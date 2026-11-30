@@ -652,6 +652,8 @@ export class World {
         }else{
           const railX=centerX+side*(bridgeWidth*.5-.12);
           addBeam("BridgeCollapsedHandrail",[railX,1.0,z0],[railX+(side===-1?.72:-.62),.32,(z0+z1)*.5],.13,.13,rust);
+          addBeam("BridgeBrokenToeRail",[railX,.12,z0],[railX,.12,z1],.16,.18,rust);
+          addRailCollision(railX,z0,z1);
         }
       }
       for(let i=0;i<=layout.supportFrames*2;i++){
