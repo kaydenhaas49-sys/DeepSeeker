@@ -28,7 +28,7 @@ import {
   normalizeSpiderCatchEvent,
 } from "./multiplayerEvents.js";
 import { normalizeSpiderSnapshot } from "./spiderSnapshot.js";
-import { ADMIN_CAVE_TEST_MAP_GLB_URL, prepareAdminCaveTestMapScene } from "./adminCaveTestMap.js?v=20261201-cave-test-map-scale-1-50";
+import { ADMIN_CAVE_TEST_MAP_GLB_URL, prepareAdminCaveTestMapScene } from "./adminCaveTestMap.js?v=20261201-cave-test-map-scale-1-10";
 import { StoryMissionWorld } from "./storyMission.js?v=20261125-beta-exit-wall-fix";
 
 let arachnophobiaMode=getArachnophobiaMode();

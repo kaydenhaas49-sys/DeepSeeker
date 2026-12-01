@@ -18,21 +18,21 @@ function makeCave(width, height, depth, position) {
   return root;
 }
 
-test("shrinks the cave to exactly one-fiftieth of its source size", () => {
-  assert.equal(ADMIN_CAVE_TEST_MAP_SCALE, 0.02);
+test("shrinks the cave to exactly one-tenth of its source size", () => {
+  assert.equal(ADMIN_CAVE_TEST_MAP_SCALE, 0.1);
   const cave = makeCave(20, 14, 90, new THREE.Vector3(12, 7, -35));
   const result = prepareAdminCaveTestMapScene(cave);
 
   assert.equal(result.horizontalAxis, "z");
-  assert.ok(Math.abs(result.dimensions.width - 0.4) < 1e-8);
-  assert.ok(Math.abs(result.dimensions.height - 0.28) < 1e-8);
-  assert.ok(Math.abs(result.dimensions.length - 1.8) < 1e-8);
-  assert.ok(Math.abs(result.bounds.minX + 0.2) < 1e-8);
-  assert.ok(Math.abs(result.bounds.maxX - 0.2) < 1e-8);
+  assert.ok(Math.abs(result.dimensions.width - 2) < 1e-8);
+  assert.ok(Math.abs(result.dimensions.height - 1.4) < 1e-8);
+  assert.ok(Math.abs(result.dimensions.length - 9) < 1e-8);
+  assert.ok(Math.abs(result.bounds.minX + 1) < 1e-8);
+  assert.ok(Math.abs(result.bounds.maxX - 1) < 1e-8);
   assert.ok(Math.abs(result.bounds.minY) < 1e-8);
-  assert.ok(Math.abs(result.bounds.maxY - 0.28) < 1e-8);
-  assert.ok(Math.abs(result.bounds.minZ + 0.9) < 1e-8);
-  assert.ok(Math.abs(result.bounds.maxZ - 0.9) < 1e-8);
+  assert.ok(Math.abs(result.bounds.maxY - 1.4) < 1e-8);
+  assert.ok(Math.abs(result.bounds.minZ + 4.5) < 1e-8);
+  assert.ok(Math.abs(result.bounds.maxZ - 4.5) < 1e-8);
 });
 
 test("rotates an X-oriented cavern so its long axis follows test-map Z", () => {
@@ -40,11 +40,11 @@ test("rotates an X-oriented cavern so its long axis follows test-map Z", () => {
   const result = prepareAdminCaveTestMapScene(cave);
 
   assert.equal(result.horizontalAxis, "x-rotated-to-z");
-  assert.ok(Math.abs(result.dimensions.width - 0.36) < 1e-8);
-  assert.ok(Math.abs(result.dimensions.length - 2.4) < 1e-8);
+  assert.ok(Math.abs(result.dimensions.width - 1.8) < 1e-8);
+  assert.ok(Math.abs(result.dimensions.length - 12) < 1e-8);
   assert.ok(Math.abs(result.bounds.minY) < 1e-8);
-  assert.ok(Math.abs(result.bounds.minX + 0.18) < 1e-8);
-  assert.ok(Math.abs(result.bounds.maxX - 0.18) < 1e-8);
+  assert.ok(Math.abs(result.bounds.minX + 0.9) < 1e-8);
+  assert.ok(Math.abs(result.bounds.maxX - 0.9) < 1e-8);
 });
 
 test("marks cave meshes as static test-map assets without enabling shadow casting", () => {
