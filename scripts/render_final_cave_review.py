@@ -9,8 +9,11 @@ Review-only cameras/lights are created in memory. The source .blend is never
 saved or modified. Cycles CPU is used so the review works without a GPU.
 """
 from pathlib import Path
+import sys
 import bpy
 from mathutils import Vector
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cave_texture_utils import relink_cave_textures
 
 ROOT = Path(__file__).resolve().parents[1]

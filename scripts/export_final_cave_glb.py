@@ -5,7 +5,10 @@ relinks image paths in memory and writes Cave.glb; it never saves Cave.blend.
 """
 
 from pathlib import Path
+import sys
 import bpy
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cave_texture_utils import relink_cave_textures
 
 ROOT = Path(__file__).resolve().parents[1]
