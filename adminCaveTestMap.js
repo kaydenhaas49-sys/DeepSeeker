@@ -1,5 +1,7 @@
 import * as THREE from "three";
 
+export const ADMIN_CAVE_TEST_MAP_SCALE = 1 / 50;
+
 export const ADMIN_CAVE_TEST_MAP_GLB_URL =
   "./assets/environment_sources/final_cave/Cave.glb?v=20261201-cave-test-map";
 
@@ -13,6 +15,8 @@ export function prepareAdminCaveTestMapScene(scene) {
     throw new TypeError("A Three.js cave scene is required.");
   }
 
+  // Keep the full cave layout, but shrink it to 1/50 scale for the test map.
+  scene.scale.multiplyScalar(ADMIN_CAVE_TEST_MAP_SCALE);
   scene.updateMatrixWorld(true);
   let bounds = new THREE.Box3().setFromObject(scene);
   if (bounds.isEmpty()) {
