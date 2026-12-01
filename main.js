@@ -28,6 +28,7 @@ import {
   normalizeSpiderCatchEvent,
 } from "./multiplayerEvents.js";
 import { normalizeSpiderSnapshot } from "./spiderSnapshot.js";
+import { ADMIN_CAVE_TEST_MAP_GLB_URL, prepareAdminCaveTestMapScene } from "./adminCaveTestMap.js?v=20261201-cave-test-map";
 import { StoryMissionWorld } from "./storyMission.js?v=20261125-beta-exit-wall-fix";
 
 let arachnophobiaMode=getArachnophobiaMode();
@@ -8995,6 +8996,8 @@ let adminBackroomsTestMapRoot=null;
 let adminBackroomsTestMapReturnState=null;
 let adminBackroomsTestMapWallCollision=null;
 let adminBackroomsTestMapCrawler=null;
+let adminBackroomsTestMapCave=null;
+let adminBackroomsTestMapCaveLoadToken=0;
 const ADMIN_BACKROOMS_TEST_MAP_ORIGIN=new THREE.Vector3(900,0,900);
 // Keep the original 32m test sample, enlarged by 1.5× to 48m per side.
 const ADMIN_BACKROOMS_TEST_MAP_SCALE=1.5;
@@ -9970,6 +9973,65 @@ function updateAdminBackroomsTestMapCrawler(dt){
   spiderEntity.updateMatrixWorld(true);
 }
 
+
+function disposeAdminTestMapAsset(assetRoot){
+  if(!assetRoot)return;
+  const geometries=new Set();
+  const materials=new Set();
+  const textures=new Set();
+  assetRoot.traverse(object=>{
+    if(object.isMesh&&object.geometry)geometries.add(object.geometry);
+    const assigned=Array.isArray(object.material)?object.material:[object.material];
+    for(const material of assigned){
+      if(!material)continue;
+      materials.add(material);
+      for(const value of Object.values(material)){
+        if(value?.isTexture)textures.add(value);
+      }
+    }
+  });
+  for(const texture of textures)texture.dispose();
+  for(const material of materials)material.dispose();
+  for(const geometry of geometries)geometry.dispose();
+}
+
+async function loadAdminBackroomsTestMapCave(root){
+  const loadToken=++adminBackroomsTestMapCaveLoadToken;
+  try{
+    const gltf=await gltfLoader.loadAsync(ADMIN_CAVE_TEST_MAP_GLB_URL);
+    if(
+      !adminBackroomsTestMapActive||
+      adminBackroomsTestMapRoot!==root||
+      loadToken!==adminBackroomsTestMapCaveLoadToken
+    ){
+      disposeAdminTestMapAsset(gltf.scene);
+      return false;
+    }
+    const prepared=prepareAdminCaveTestMapScene(gltf.scene);
+    const cave=prepared.scene;
+    cave.name="AdminBackroomsFinalCave";
+    root.add(cave);
+    root.updateMatrixWorld(true);
+    adminBackroomsTestMapCave=cave;
+    console.info("[DeepSeeker] Final cave added to the admin test map",{
+      dimensions:prepared.dimensions,
+      horizontalAxis:prepared.horizontalAxis
+    });
+    setAdminStatus("CAVE LOADED · WALK THE CAVERN AND BRIDGE");
+    return true;
+  }catch(error){
+    if(
+      adminBackroomsTestMapActive&&
+      adminBackroomsTestMapRoot===root&&
+      loadToken===adminBackroomsTestMapCaveLoadToken
+    ){
+      console.error("[DeepSeeker] Final cave failed to load in the admin test map:",error);
+      setAdminStatus("CAVE LOAD FAILED · CHECK THE PAGES BUILD AND ASSETS FOLDER");
+    }
+    return false;
+  }
+}
+
 function buildAdminBackroomsTestMap(){
   const root=new THREE.Group();
   root.name="AdminBackroomsTestMap";
@@ -10063,6 +10125,11 @@ function exitAdminBackroomsTestMap({announce=true}={}){
   if(!adminBackroomsTestMapActive)return false;
 
   adminBackroomsTestMapActive=false;
+  adminBackroomsTestMapCaveLoadToken++;
+  if(adminBackroomsTestMapCave){
+    disposeAdminTestMapAsset(adminBackroomsTestMapCave);
+    adminBackroomsTestMapCave=null;
+  }
   if(adminBackroomsTestMapWallCollision){
     const index=player.extraCollisionTests.indexOf(adminBackroomsTestMapWallCollision);
     if(index>=0)player.extraCollisionTests.splice(index,1);
@@ -10078,7 +10145,7 @@ function exitAdminBackroomsTestMap({announce=true}={}){
   if(adminBackroomsTestMapRoot){
     scene.remove(adminBackroomsTestMapRoot);
     adminBackroomsTestMapRoot.traverse(object=>{
-      if(object.isMesh)object.geometry?.dispose();
+      if(object.isMesh&&!object.userData.adminCaveAsset)object.geometry?.dispose();
     });
     const testFloorMaterial=adminBackroomsTestMapRoot.userData.adminBackroomsTestFloorMaterial;
     if(testFloorMaterial){
@@ -10183,6 +10250,7 @@ function enterAdminBackroomsTestMap(){
   player.extraCollisionTests.push(adminBackroomsTestMapWallCollision);
 
   adminBackroomsTestMapActive=true;
+  void loadAdminBackroomsTestMapCave(adminBackroomsTestMapRoot);
   if(!spiderModel){
     ensureSpiderLoading(true);
   }

@@ -65,3 +65,10 @@ Keep the individual `THIRD_PARTY_LICENSE_*.txt` files with the assets they cover
 ## Final bridge
 
 The former indoor play-centre and service corridor have been removed. The maintenance-wing setpiece is now a procedural ruined steel bridge over a deep shaft, built from segmented deck plates, heavy longitudinal girders, transverse cross-members, tall side trusses, damaged railings, dangling cables, deep supports, and caged amber work lamps. A manual release lever at the far end opens the maintenance gate. The bridge uses local geometry and materials; it does not download play-centre props or fall back to playground equipment.
+
+
+## Final cave developer test map
+
+The developer `TESTMAP` command now loads the Blender cave and its bridge around the existing spider wall-crawl test surface. The Pages build converts `assets/environment_sources/final_cave/Cave.blend` into a browser-ready `Cave.glb`; the generated GLB is not committed.
+
+The export step searches recursively under `assets/` for the source texture filenames `rock_cave_0026_01.jpg` and `Most_texture_None_color.jpg`, so they can be placed in the assets folder without preserving the original Downloads subfolders. The Blender source is excluded from the deployed website.

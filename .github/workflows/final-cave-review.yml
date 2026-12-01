@@ -7,6 +7,8 @@ on:
     paths:
       - "assets/environment_sources/final_cave/Cave.blend"
       - "scripts/render_final_cave_review.py"
+      - "scripts/cave_texture_utils.py"
+      - "assets/**"
       - ".github/workflows/final-cave-review.yml"
   workflow_dispatch:
 

@@ -30,3 +30,6 @@ __pycache__/
 /assets/Spider-Psionic/
 /assets/Spider-Psionic-runtime/
 /spider2_color.jpg
+
+# Generated browser export of the Blender cave
+/assets/environment_sources/final_cave/Cave.glb

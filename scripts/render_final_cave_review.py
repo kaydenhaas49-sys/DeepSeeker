@@ -11,12 +11,14 @@ saved or modified. Cycles CPU is used so the review works without a GPU.
 from pathlib import Path
 import bpy
 from mathutils import Vector
+from cave_texture_utils import relink_cave_textures
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "assets" / "environment_sources" / "final_cave" / "review"
 OUT.mkdir(parents=True, exist_ok=True)
 
 scene = bpy.context.scene
+relink_cave_textures(ROOT / "assets", strict=False)
 objects = [o for o in bpy.data.objects if o.type == "MESH" and o.visible_get()]
 if not objects:
     raise RuntimeError("No visible mesh objects found in the cave scene.")

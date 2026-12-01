@@ -1,0 +1,57 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import * as THREE from "three";
+import { prepareAdminCaveTestMapScene } from "../adminCaveTestMap.js";
+
+function makeCave(width, height, depth, position) {
+  const root = new THREE.Group();
+  const mesh = new THREE.Mesh(
+    new THREE.BoxGeometry(width, height, depth),
+    new THREE.MeshBasicMaterial()
+  );
+  mesh.position.copy(position);
+  root.add(mesh);
+  root.updateMatrixWorld(true);
+  return root;
+}
+
+test("centres the cave horizontally and places its lowest point on the floor", () => {
+  const cave = makeCave(20, 14, 90, new THREE.Vector3(12, 7, -35));
+  const result = prepareAdminCaveTestMapScene(cave);
+
+  assert.equal(result.horizontalAxis, "z");
+  assert.ok(Math.abs(result.bounds.minX + 10) < 1e-8);
+  assert.ok(Math.abs(result.bounds.maxX - 10) < 1e-8);
+  assert.ok(Math.abs(result.bounds.minY) < 1e-8);
+  assert.ok(Math.abs(result.bounds.maxY - 14) < 1e-8);
+  assert.ok(Math.abs(result.bounds.minZ + 45) < 1e-8);
+  assert.ok(Math.abs(result.bounds.maxZ - 45) < 1e-8);
+  assert.equal(result.dimensions.length, 90);
+});
+
+test("rotates an X-oriented cavern so its long axis follows test-map Z", () => {
+  const cave = makeCave(120, 30, 18, new THREE.Vector3(-8, 4, 22));
+  const result = prepareAdminCaveTestMapScene(cave);
+
+  assert.equal(result.horizontalAxis, "x-rotated-to-z");
+  assert.ok(Math.abs(result.dimensions.width - 18) < 1e-8);
+  assert.ok(Math.abs(result.dimensions.length - 120) < 1e-8);
+  assert.ok(Math.abs(result.bounds.minY) < 1e-8);
+  assert.ok(Math.abs(result.bounds.minX + 9) < 1e-8);
+  assert.ok(Math.abs(result.bounds.maxX - 9) < 1e-8);
+});
+
+test("marks cave meshes as static test-map assets without enabling shadow casting", () => {
+  const cave = makeCave(12, 8, 32, new THREE.Vector3());
+  const result = prepareAdminCaveTestMapScene(cave);
+  const mesh = result.scene.children[0];
+
+  assert.equal(mesh.userData.adminCaveAsset, true);
+  assert.equal(mesh.castShadow, false);
+  assert.equal(mesh.receiveShadow, true);
+});
+
+test("rejects missing or non-Three.js cave scenes", () => {
+  assert.throws(() => prepareAdminCaveTestMapScene(null), /Three.js cave scene/);
+  assert.throws(() => prepareAdminCaveTestMapScene({}), /Three.js cave scene/);
+});

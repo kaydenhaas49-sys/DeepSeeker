@@ -78,3 +78,7 @@ assert.match(storyMission, /PoolroomsGateLintel[^\n]*gateMat/, "the exit-door li
 assert.match(storyMission, /poolroomsDoorInteractable/, "the actual gate panel must remain interactable without a sign");
 assert.match(storyMission, /GateDoorLeaf/, "interaction must be attached to the sealed gate leaves");
 console.log("Interface migration and ruined-bridge checks passed.");
+
+assert.match(main, /loadAdminBackroomsTestMapCave/, "the developer test map must load the final cave asset");
+assert.match(main, /prepareAdminCaveTestMapScene/, "the cave must be normalized before it is attached to the test map");
+assert.ok(index.includes("main.js?v=20261201-cave-test-map"), "the cave test-map entrypoint must use a fresh cache key");
