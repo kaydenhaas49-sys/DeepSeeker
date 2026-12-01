@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
-"""Render non-destructive review views of the DeepSeeker final cave.
+"""Render non-destructive, material-aware review views of the DeepSeeker cave.
 
 Run from the DeepSeeker repository root:
   blender -b assets/environment_sources/final_cave/Cave.blend \
     --python scripts/render_final_cave_review.py
 
-This script only adds temporary cameras/lights in memory and writes PNG review
-renders. It does NOT save or modify the .blend source.
+Review-only cameras/lights are created in memory. The source .blend is never
+saved or modified. Cycles CPU is used so the review works without a GPU.
 """
 from pathlib import Path
-from math import radians
 import bpy
 from mathutils import Vector
 
@@ -44,7 +43,27 @@ for obj in objects:
         f"{len(obj.data.polygons):,} faces"
     )
 
-# Keep all review-only objects in a dedicated temporary collection.
+# Record image dependencies. A .blend can reference textures outside the repo;
+# packed images remain available when the file is opened elsewhere.
+audit_path = OUT / "texture_audit.txt"
+audit_lines = []
+for image in bpy.data.images:
+    if image.source not in {"FILE", "TILED"}:
+        continue
+    packed = bool(image.packed_file)
+    resolved = Path(bpy.path.abspath(image.filepath)) if image.filepath else None
+    exists = bool(resolved and resolved.exists())
+    status = "PACKED" if packed else ("EXISTS" if exists else "MISSING")
+    audit_lines.append(
+        f"{status}\t{image.name}\t{image.size[0]}x{image.size[1]}\t"
+        f"{image.filepath}\t{resolved if resolved else ''}"
+    )
+audit_path.write_text("\n".join(audit_lines) + "\n", encoding="utf-8")
+print("Texture audit:", audit_path)
+for line in audit_lines:
+    print("TEXTURE", line)
+
+# Review-only collection: none of these objects are saved to the source file.
 review_collection = bpy.data.collections.new("__CAVE_REVIEW_TEMP__")
 scene.collection.children.link(review_collection)
 
@@ -63,8 +82,6 @@ def add_camera(name, location, target, lens=42.0, ortho_scale=None, up_axis="Y")
         data.ortho_scale = ortho_scale
     return camera
 
-# Temporary soft lights help the textured Eevee preview. Workbench fallback
-# uses studio lighting if the machine cannot render Eevee in background mode.
 def add_area(name, location, target, power, color, size_value):
     data = bpy.data.lights.new(name, type="AREA")
     data.energy = power
@@ -111,8 +128,7 @@ add_area(
     span * 0.42,
 )
 
-# Build review views. Bridge-oriented shots assume the long axis is world Y,
-# matching the bridge's bounds in the current cave source.
+# Bridge is elongated along world Y in the supplied Blender scene.
 bridge = bpy.data.objects.get("Cube.001")
 if bridge:
     bridge_corners = [bridge.matrix_world @ Vector(c) for c in bridge.bound_box]
@@ -122,10 +138,14 @@ if bridge:
     bridge_low_y, bridge_high_y = bmin.y, bmax.y
     bridge_z = bc.z
 else:
-    bridge_low_y, bridge_high_y = center.y - size.y * 0.25, center.y + size.y * 0.25
+    bridge_low_y = center.y - size.y * 0.25
+    bridge_high_y = center.y + size.y * 0.25
     bc = center.copy()
     bridge_z = center.z
 
+# The top-down view uses a portrait frame to fit the cave's unusually long axis.
+top_aspect = 960 / 1800
+top_scale = max(size.x, size.y * top_aspect) * 1.10
 views = [
     (
         "01_top_layout.png",
@@ -133,10 +153,12 @@ views = [
             "__CAVE_REVIEW_TOP__",
             (center.x, center.y, maxs.z + span * 0.8),
             center,
-            ortho_scale=max(size.y, size.x * 1.6) * 1.10,
+            ortho_scale=top_scale,
             up_axis="X",
         ),
         "Top-down layout / bridge placement",
+        960,
+        1800,
     ),
     (
         "02_axis_from_positive_y.png",
@@ -147,6 +169,8 @@ views = [
             lens=38.0,
         ),
         "Cavern length from positive Y",
+        1200,
+        750,
     ),
     (
         "03_axis_from_negative_y.png",
@@ -157,6 +181,8 @@ views = [
             lens=38.0,
         ),
         "Cavern length from negative Y",
+        1200,
+        750,
     ),
     (
         "04_bridge_approach.png",
@@ -167,55 +193,52 @@ views = [
             lens=52.0,
         ),
         "Bridge approach view",
+        1200,
+        750,
+    ),
+    (
+        "05_bridge_side.png",
+        add_camera(
+            "__CAVE_REVIEW_BRIDGE_SIDE__",
+            (bc.x + max(size.x * 1.35, 30.0), bc.y, bridge_z + max(size.z * 0.22, 8.0)),
+            (bc.x, bc.y, bridge_z),
+            lens=42.0,
+        ),
+        "Bridge side elevation",
+        1200,
+        750,
     ),
 ]
 
-# Render at a restrained review resolution; no project settings are saved.
-scene.render.resolution_x = 1200
-scene.render.resolution_y = 750
+# Cycles CPU renders actual materials and packed textures without a GPU/OpenGL
+# context. Keep the sampling budget modest for diagnostic images.
+scene.render.engine = "CYCLES"
+scene.cycles.device = "CPU"
+scene.cycles.samples = 12
+scene.cycles.use_denoising = True
+scene.view_settings.view_transform = "AgX"
+try:
+    scene.view_settings.look = "AgX - Medium High Contrast"
+except Exception:
+    pass
+
 scene.render.resolution_percentage = 100
 scene.render.image_settings.file_format = "PNG"
 scene.render.image_settings.color_mode = "RGB"
-scene.render.film_transparent = False
-scene.render.filepath = str(OUT / "render.png")
 scene.render.image_settings.compression = 25
+scene.render.film_transparent = False
 
-try:
-    scene.render.engine = "BLENDER_EEVEE_NEXT"
-    scene.view_settings.view_transform = "AgX"
-    scene.view_settings.look = "AgX - Medium High Contrast"
-    renderer = "EEVEE_NEXT"
-except Exception:
-    scene.render.engine = "BLENDER_WORKBENCH"
-    renderer = "WORKBENCH"
+for filename, camera, label, width, height in views:
+    scene.camera = camera
+    scene.render.resolution_x = width
+    scene.render.resolution_y = height
+    scene.render.filepath = str(OUT / filename)
+    print(f"Rendering {filename}: {label}")
+    bpy.ops.render.render(write_still=True)
 
-# Try EEVEE first. If background OpenGL is unavailable, switch to Workbench.
-def render_all():
-    for filename, camera, label in views:
-        scene.camera = camera
-        scene.render.filepath = str(OUT / filename)
-        print(f"Rendering {filename}: {label}")
-        bpy.ops.render.render(write_still=True)
-
-try:
-    render_all()
-except Exception as exc:
-    if scene.render.engine == "BLENDER_WORKBENCH":
-        raise
-    print("EEVEE background render failed; retrying with Workbench:", repr(exc))
-    scene.render.engine = "BLENDER_WORKBENCH"
-    renderer = "WORKBENCH"
-    scene.display.shading.light = "STUDIO"
-    scene.display.shading.color_type = "MATERIAL"
-    scene.display.shading.show_shadows = True
-    scene.display.shading.show_cavity = True
-    scene.display.shading.cavity_type = "BOTH"
-    scene.display.shading.curvature_ridge_factor = 1.2
-    scene.display.shading.curvature_valley_factor = 1.0
-    render_all()
-
-print("\nRenderer:", renderer)
+print("\nRenderer: CYCLES CPU")
 print("Review renders written:")
-for filename, _, _ in views:
+for filename, _, _, _, _ in views:
     print(" -", OUT / filename)
+print("Texture audit:", audit_path)
 print("\nOriginal .blend was not saved or modified.")
