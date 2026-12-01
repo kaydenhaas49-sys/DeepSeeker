@@ -1,0 +1,67 @@
+name: Final Cave Review
+
+on:
+  push:
+    branches:
+      - final-attempt-one
+    paths:
+      - "assets/environment_sources/final_cave/Cave.blend"
+      - "scripts/render_final_cave_review.py"
+      - ".github/workflows/final-cave-review.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: final-cave-review
+  cancel-in-progress: true
+
+jobs:
+  render-review:
+    name: Render Blender review views
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out final-attempt-one with Git LFS assets
+        uses: actions/checkout@v4
+        with:
+          ref: final-attempt-one
+          lfs: true
+          fetch-depth: 1
+
+      - name: Install headless display dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libxrender1 libxi6 libxxf86vm1 libxfixes3 libxkbcommon0 libsm6 libgl1 libegl1 libglib2.0-0 libdbus-1-3 libfontconfig1 libfreetype6
+
+      - name: Download Blender 5.2.2 LTS
+        run: |
+          curl --fail --location --retry 3 \
+            https://download.blender.org/release/Blender5.2/blender-5.2.2-linux-x64.tar.xz \
+            --output /tmp/blender-5.2.2-linux-x64.tar.xz
+          tar -xJf /tmp/blender-5.2.2-linux-x64.tar.xz -C /tmp
+          /tmp/blender-5.2.2-linux-x64/blender --background --factory-startup --python-expr "import bpy; print('BLENDER_VERSION=' + bpy.app.version_string)"
+
+      - name: Verify Git LFS source file
+        run: |
+          test -s assets/environment_sources/final_cave/Cave.blend
+          file assets/environment_sources/final_cave/Cave.blend
+          ls -lh assets/environment_sources/final_cave/Cave.blend
+          git lfs ls-files
+
+      - name: Render cave review images
+        run: |
+          xvfb-run --auto-servernum --server-args="-screen 0 1600x1200x24" \
+            /tmp/blender-5.2.2-linux-x64/blender \
+              --background assets/environment_sources/final_cave/Cave.blend \
+              --python scripts/render_final_cave_review.py
+
+      - name: Upload review renders
+        uses: actions/upload-artifact@v4
+        with:
+          name: final-cave-review
+          path: assets/environment_sources/final_cave/review/*.png
+          if-no-files-found: error
+          retention-days: 7
