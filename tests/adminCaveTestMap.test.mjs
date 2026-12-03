@@ -86,5 +86,5 @@ test("cave collision follows the scaled cave mesh and its world-space bounds", (
   assert.equal(collision.isBlocked(900,900,1.55),true);
   assert.equal(collision.isBlocked(900,1000,.30),true);
   collision.dispose();
-  assert.equal(prepared.scene.children[0].geometry.boundsTree,undefined);
+  assert.equal(prepared.scene.children[0].geometry.boundsTree,null);
 });
