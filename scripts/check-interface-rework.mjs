@@ -70,9 +70,9 @@ assert.match(main, /if\(demo\)\{\s*showBetaCompletionScreen\(\{broadcast\}\);/, 
 assert.match(main, /function triggerMissionEnding\(\{broadcast=true\}=\{\}\)[\s\S]*?showBetaCompletionScreen\(\{broadcast\}\)/, "the actual Poolrooms exit must display the beta completion screen");
 assert.match(main, /world\.js\?v=20261130-ruined-metal-bridge/, "the changed world module must use the ruined bridge cache key");
 assert.match(main, /storyMission\.js\?v=20261125-beta-exit-wall-fix/, "the changed story mission module must not use a stale cache key");
-assert.match(index, /main\.js\?v=20261203-cave-interior-collision/, "the changed game entrypoint must use the cave collision cache key");
+assert.match(index, /main\.js\?v=20261203-cave-interior-bvh/, "the changed game entrypoint must use the cave BVH cache key");
 assert.match(main, /new AdminCaveTestMapCollision\(cave/, "the entire cave mesh must supply test-map collision");
-assert.match(main, /adminBackroomsTestMapCollision\.isBlocked\(x,z,SPIDER_RADIUS\)/, "the spider must pathfind against cave surfaces");
+assert.match(main, /adminBackroomsTestMapCollision\.isBlocked\(x,z,ADMIN_CAVE_SPIDER_COLLISION_RADIUS\)/, "the scaled spider must pathfind against cave surfaces");
 assert.match(main, /updateAdminBackroomsTestMapSpider\(dt\)/, "the real spider AI must update inside the cave test map");
 assert.doesNotMatch(main, /AdminBackroomsTest_FloorTile|AdminBackroomsTest_Wall|AdminBackroomsTest_CeilingTile/, "the cave must completely replace the old wall-and-floor test map");
 assert.match(main, /ADMIN_CAVE_SPIDER_SCALE=\.60/, "the test-map spider must fit inside the cave tunnel");
