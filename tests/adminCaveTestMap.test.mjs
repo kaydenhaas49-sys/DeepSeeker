@@ -67,10 +67,15 @@ test("rejects missing or non-Three.js cave scenes", () => {
 test("cave collision follows the scaled cave mesh and its world-space bounds", () => {
   const cave=makeCave(20,14,90,new THREE.Vector3());
   const prepared=prepareAdminCaveTestMapScene(cave);
+  const mapRoot=new THREE.Group();
+  mapRoot.position.set(900,0,900);
+  mapRoot.scale.setScalar(1.5);
+  mapRoot.add(prepared.scene);
+  mapRoot.updateMatrixWorld(true);
   const collision=new AdminCaveTestMapCollision(prepared.scene,{
     bounds:prepared.bounds,
-    origin:new THREE.Vector3(900,0,900),
-    rootScale:1.5
+    origin:mapRoot.position,
+    rootScale:mapRoot.scale.x
   });
 
   assert.equal(collision.meshes.length,1);
