@@ -113,7 +113,7 @@ export class AdminCaveTestMapCollision {
   isBlocked(x,z,radius=.30){
     if(!Number.isFinite(x)||!Number.isFinite(z))return true;
     const safeRadius=Math.max(.05,Number(radius)||.30);
-    const edge=safeRadius+.16;
+    const edge=safeRadius+.05;
     if(
       x<this.bounds.minX+edge||x>this.bounds.maxX-edge||
       z<this.bounds.minZ+edge||z>this.bounds.maxZ-edge

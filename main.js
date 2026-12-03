@@ -9926,7 +9926,6 @@ function exitAdminBackroomsTestMap({announce=true}={}){
     disposeAdminTestMapAsset(adminBackroomsTestMapCave);
     adminBackroomsTestMapCave=null;
   }
-  adminBackroomsTestMapCrawler=null;
   if(spiderLegIKPrototype){
     spiderLegIKPrototype.initialized=false;
     spiderLegIKPrototype.testMapNoticeShown=false;
