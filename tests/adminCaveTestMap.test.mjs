@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import * as THREE from "three";
 import {
   ADMIN_CAVE_TEST_MAP_SCALE,
+  findAdminCaveBridgePlacement,
   prepareAdminCaveTestMapScene,
   AdminCaveTestMapCollision,
 } from "../adminCaveTestMap.js";
@@ -87,4 +88,83 @@ test("cave collision follows the scaled cave mesh and its world-space bounds", (
   assert.equal(collision.isBlocked(900,1000,.30),true);
   collision.dispose();
   assert.equal(prepared.scene.children[0].geometry.boundsTree,null);
+});
+
+
+test("finds the authored bridge deck and chooses a spawn point inside its bounds",()=>{
+  const scene=new THREE.Group();
+  const bridge=new THREE.Mesh(
+    new THREE.BoxGeometry(4,.6,20),
+    new THREE.MeshBasicMaterial({side:THREE.DoubleSide})
+  );
+  bridge.name="Cube.001_bridge";
+  bridge.position.set(2,.5,-3);
+  scene.add(bridge);
+  scene.updateMatrixWorld(true);
+
+  const placement=findAdminCaveBridgePlacement(scene);
+  assert.ok(placement);
+  assert.ok(Math.abs(placement.x-2)<1e-8);
+  assert.ok(placement.z>placement.bounds.minZ);
+  assert.ok(placement.z<placement.bounds.maxZ);
+  assert.ok(Math.abs(placement.deckY-.8)<1e-6);
+});
+
+test("returns no bridge placement when the cave export has no authored bridge mesh",()=>{
+  const scene=new THREE.Group();
+  scene.add(new THREE.Mesh(
+    new THREE.BoxGeometry(12,8,32),
+    new THREE.MeshBasicMaterial()
+  ));
+  assert.equal(findAdminCaveBridgePlacement(scene),null);
+});
+
+test("finds the highest walkable surface under the player",()=>{
+  const scene=new THREE.Group();
+  const caveFloor=new THREE.Mesh(
+    new THREE.BoxGeometry(8,.1,8),
+    new THREE.MeshBasicMaterial({side:THREE.DoubleSide})
+  );
+  caveFloor.position.y=.05;
+  const bridgeDeck=new THREE.Mesh(
+    new THREE.BoxGeometry(4,.1,20),
+    new THREE.MeshBasicMaterial({side:THREE.DoubleSide})
+  );
+  bridgeDeck.position.y=.55;
+  scene.add(caveFloor,bridgeDeck);
+  scene.updateMatrixWorld(true);
+  const bounds=new THREE.Box3().setFromObject(scene);
+  const collision=new AdminCaveTestMapCollision(scene,{bounds,groundY:0});
+
+  assert.ok(Math.abs(collision.getWalkableHeight(0,0)-.60)<1e-6);
+  assert.ok(Math.abs(collision.getWalkableHeight(3,0)-.10)<1e-6);
+  collision.dispose();
+});
+
+test("collision probes use the walk surface rather than the lowered cave root",()=>{
+  const cave=new THREE.Group();
+  const deck=new THREE.Mesh(
+    new THREE.BoxGeometry(.4,.0666666667,.4),
+    new THREE.MeshBasicMaterial({side:THREE.DoubleSide})
+  );
+  deck.position.y=.3333333333;
+  cave.add(deck);
+  cave.updateMatrixWorld(true);
+  const localBounds=new THREE.Box3().setFromObject(cave);
+
+  const mapRoot=new THREE.Group();
+  mapRoot.position.set(900,-.5,900);
+  mapRoot.scale.setScalar(1.5);
+  mapRoot.add(cave);
+  mapRoot.updateMatrixWorld(true);
+
+  const collision=new AdminCaveTestMapCollision(cave,{
+    bounds:localBounds,
+    origin:mapRoot.position,
+    rootScale:mapRoot.scale.x,
+    groundY:0
+  });
+  assert.equal(collision.isBlocked(900,900,.20,0),false,
+    "the bridge deck directly under the player must not count as a wall");
+  collision.dispose();
 });

@@ -4,7 +4,7 @@ import { acceleratedRaycast, computeBoundsTree, disposeBoundsTree } from "three-
 export const ADMIN_CAVE_TEST_MAP_SCALE = 1 / 10;
 
 export const ADMIN_CAVE_TEST_MAP_GLB_URL =
-  "./assets/environment_sources/final_cave/Cave.glb?v=20261201-cave-test-map";
+  "./assets/environment_sources/final_cave/Cave.glb?v=20261203-bridge-spawn";
 
 /**
  * Normalize the exported Blender cave for the isolated browser test map.
@@ -76,6 +76,86 @@ export function prepareAdminCaveTestMapScene(scene) {
 
 
 /**
+ * Find the authored bridge inside the normalized cave and identify a safe
+ * spawn point on its upper walk surface. Blender exports the bridge meshes
+ * with names beginning "Cube.001".
+ */
+export function findAdminCaveBridgePlacement(scene, {
+  spawnInset = 4,
+  rayStartHeight = 0.82,
+  maxSurfaceHeight = 0.68,
+} = {}) {
+  if (!scene || scene.isObject3D !== true) {
+    throw new TypeError("A Three.js cave scene is required.");
+  }
+  if (![spawnInset, rayStartHeight, maxSurfaceHeight].every(Number.isFinite) ||
+      spawnInset <= 0 || rayStartHeight <= 0 || maxSurfaceHeight <= 0) {
+    throw new TypeError("Bridge placement settings must be finite and positive.");
+  }
+
+  scene.updateMatrixWorld(true);
+  const bridgeMeshes = [];
+  scene.traverse((object) => {
+    if (object.isMesh && /^Cube\.001(?:_|$)/.test(object.name || "")) {
+      bridgeMeshes.push(object);
+    }
+  });
+  if (!bridgeMeshes.length) return null;
+
+  const bounds = new THREE.Box3().makeEmpty();
+  for (const mesh of bridgeMeshes) bounds.expandByObject(mesh);
+  if (bounds.isEmpty()) return null;
+
+  const size = bounds.getSize(new THREE.Vector3());
+  if (size.x < 1 || size.z < 3 || size.y <= 0) return null;
+
+  const x = (bounds.min.x + bounds.max.x) * 0.5;
+  const inset = Math.min(spawnInset, Math.max(1.5, size.z * 0.32));
+  const z = Math.min(bounds.max.z - 1, bounds.min.z + inset);
+  const rayY = Math.min(bounds.max.y - 0.03, bounds.min.y + rayStartHeight);
+  if (!Number.isFinite(rayY) || rayY <= bounds.min.y) return null;
+
+  const raycaster = new THREE.Raycaster();
+  raycaster.near = 0.001;
+  raycaster.far = rayY - bounds.min.y + 0.18;
+  raycaster.set(
+    new THREE.Vector3(x, rayY, z),
+    new THREE.Vector3(0, -1, 0)
+  );
+
+  const normalMatrix = new THREE.Matrix3();
+  const hits = raycaster.intersectObjects(bridgeMeshes, false);
+  let support = null;
+  for (const hit of hits) {
+    if (!hit.face || !hit.object) continue;
+    normalMatrix.getNormalMatrix(hit.object.matrixWorld);
+    const normal = hit.face.normal.clone().applyMatrix3(normalMatrix).normalize();
+    if (normal.y < 0.72) continue;
+    if (hit.point.y < bounds.min.y - 0.04 ||
+        hit.point.y > bounds.min.y + maxSurfaceHeight) continue;
+    if (!support || hit.point.y > support.y) {
+      support = {y: hit.point.y, normalY: normal.y};
+    }
+  }
+  if (!support) return null;
+
+  return Object.freeze({
+    x,
+    z,
+    deckY: support.y,
+    bounds: Object.freeze({
+      minX: bounds.min.x,
+      maxX: bounds.max.x,
+      minY: bounds.min.y,
+      maxY: bounds.max.y,
+      minZ: bounds.min.z,
+      maxZ: bounds.max.z,
+    }),
+  });
+}
+
+
+/**
  * Lightweight solid collision queries for the isolated cave map.
  *
  * The authored cave remains the visible asset. A set of radial ray probes
@@ -83,9 +163,9 @@ export function prepareAdminCaveTestMapScene(scene) {
  * agents from leaving the open cave entrance or slipping around the scan edge.
  */
 export class AdminCaveTestMapCollision {
-  constructor(scene,{bounds,origin=new THREE.Vector3(),rootScale=1}={}){
+  constructor(scene,{bounds,origin=new THREE.Vector3(),rootScale=1,groundY=0}={}){
     if(!scene||scene.isObject3D!==true)throw new TypeError("A Three.js cave scene is required.");
-    if(!bounds||!Number.isFinite(rootScale)||rootScale<=0)throw new TypeError("Cave bounds and a positive root scale are required.");
+    if(!bounds||!Number.isFinite(rootScale)||rootScale<=0||!Number.isFinite(groundY))throw new TypeError("Cave bounds, a positive root scale, and a finite ground height are required.");
     this.meshes=[];
     this.bvhGeometries=new Set();
     scene.traverse(object=>{
@@ -113,6 +193,7 @@ export class AdminCaveTestMapCollision {
 
     this.rootScale=rootScale;
     this.origin=origin.clone();
+    this.groundY=groundY;
     this.bounds=Object.freeze({
       minX:origin.x+bounds.minX*rootScale,
       maxX:origin.x+bounds.maxX*rootScale,
@@ -130,10 +211,34 @@ export class AdminCaveTestMapCollision {
     });
     this.probeHeights=Object.freeze([.55,1.25]);
     this.originScratch=new THREE.Vector3();
+    this.rayOriginScratch=new THREE.Vector3();
+    this.rayDirectionScratch=new THREE.Vector3();
   }
 
-  isBlocked(x,z,radius=.30){
-    if(!Number.isFinite(x)||!Number.isFinite(z))return true;
+  getWalkableHeight(x,z,groundY=this.groundY,{maxHeight=.78,rayClearance=.20}={}){
+    if(!Number.isFinite(x)||!Number.isFinite(z)||!Number.isFinite(groundY)||
+       !Number.isFinite(maxHeight)||maxHeight<=0||
+       !Number.isFinite(rayClearance)||rayClearance<=0)return null;
+    this.rayOriginScratch.set(x,groundY+maxHeight+rayClearance,z);
+    this.rayDirectionScratch.set(0,-1,0);
+    this.raycaster.set(this.rayOriginScratch,this.rayDirectionScratch);
+    this.raycaster.near=.001;
+    this.raycaster.far=maxHeight+rayClearance;
+    const normalMatrix=new THREE.Matrix3();
+    const hits=this.raycaster.intersectObjects(this.meshes,false);
+    let supportY=null;
+    for(const hit of hits){
+      if(!hit.face||!hit.object)continue;
+      normalMatrix.getNormalMatrix(hit.object.matrixWorld);
+      const normal=hit.face.normal.clone().applyMatrix3(normalMatrix).normalize();
+      if(normal.y<.72||hit.point.y>groundY+maxHeight)continue;
+      if(supportY===null||hit.point.y>supportY)supportY=hit.point.y;
+    }
+    return supportY;
+  }
+
+  isBlocked(x,z,radius=.30,groundY=this.groundY){
+    if(!Number.isFinite(x)||!Number.isFinite(z)||!Number.isFinite(groundY))return true;
     const safeRadius=Math.max(.05,Number(radius)||.30);
     const edge=safeRadius+.05;
     if(
@@ -143,7 +248,7 @@ export class AdminCaveTestMapCollision {
 
     const far=safeRadius+.12;
     for(const height of this.probeHeights){
-      this.originScratch.set(x,this.origin.y+height,z);
+      this.originScratch.set(x,groundY+height,z);
       for(const direction of this.directions){
         this.raycaster.set(this.originScratch,direction);
         this.raycaster.far=far;

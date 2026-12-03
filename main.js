@@ -28,7 +28,7 @@ import {
   normalizeSpiderCatchEvent,
 } from "./multiplayerEvents.js";
 import { normalizeSpiderSnapshot } from "./spiderSnapshot.js";
-import { ADMIN_CAVE_TEST_MAP_GLB_URL, AdminCaveTestMapCollision, prepareAdminCaveTestMapScene } from "./adminCaveTestMap.js?v=20261203-cave-interior-bvh";
+import { ADMIN_CAVE_TEST_MAP_GLB_URL, AdminCaveTestMapCollision, findAdminCaveBridgePlacement, prepareAdminCaveTestMapScene } from "./adminCaveTestMap.js?v=20261203-cave-bridge-spawn";
 import { StoryMissionWorld } from "./storyMission.js?v=20261125-beta-exit-wall-fix";
 
 let arachnophobiaMode=getArachnophobiaMode();
@@ -9007,6 +9007,7 @@ let adminBackroomsTestMapCollision=null;
 let adminBackroomsTestMapPlayerCollision=null;
 let adminBackroomsTestMapSpiderStarted=false;
 let adminBackroomsTestMapCave=null;
+let adminBackroomsTestMapBridgePlacement=null;
 let adminBackroomsTestMapCaveLoadToken=0;
 const ADMIN_BACKROOMS_TEST_MAP_ORIGIN=new THREE.Vector3(900,0,900);
 // Keep the original 32m test sample, enlarged by 1.5× to 48m per side.
@@ -9717,21 +9718,26 @@ function disposeAdminTestMapAsset(assetRoot){
   for(const geometry of geometries)geometry.dispose();
 }
 
-function placeAdminBackroomsTestMapPlayer(prepared){
-  const rootScale=ADMIN_BACKROOMS_TEST_MAP_SCALE;
-  const entranceZ=ADMIN_BACKROOMS_TEST_MAP_ORIGIN.z+
-    prepared.bounds.minZ*rootScale+6.0;
-  player.pos.set(ADMIN_BACKROOMS_TEST_MAP_ORIGIN.x,EYE,entranceZ);
+function placeAdminBackroomsTestMapPlayer(bridgePlacement){
+  if(!bridgePlacement)throw new Error("The cave bridge spawn position is missing.");
+  player.eyeHeightOffset=bridgePlacement.deckHeight;
+  player.pos.set(
+    bridgePlacement.x,
+    EYE+player.eyeHeightOffset,
+    bridgePlacement.z
+  );
   player.vel.set(0,0,0);
   player.keys.clear();
   player.jumpY=0;
   player.jumpVelocity=0;
   player.crouched=false;
   player.sliding=false;
-  player.yaw=0;
+  // Face along the bridge from its entrance toward the cavern.
+  player.yaw=Math.PI;
   player.pitch=0;
-  camera.position.set(player.pos.x,EYE,player.pos.z);
-  camera.rotation.set(0,0,0);
+  player.movementFrozen=false;
+  camera.position.set(player.pos.x,EYE+player.eyeHeightOffset,player.pos.z);
+  camera.rotation.set(0,Math.PI,0);
 }
 
 function startAdminBackroomsTestMapSpider(prepared){
@@ -9855,16 +9861,29 @@ async function loadAdminBackroomsTestMapCave(root){
     const prepared=prepareAdminCaveTestMapScene(gltf.scene);
     const cave=prepared.scene;
     cave.name="AdminBackroomsFinalCave";
+    const bridge=findAdminCaveBridgePlacement(cave);
+    if(!bridge)throw new Error("The exported cave does not contain a usable Cube.001 bridge deck.");
+
     root.add(cave);
     root.updateMatrixWorld(true);
     adminBackroomsTestMapCave=cave;
+    const rootScale=root.scale.x;
+    adminBackroomsTestMapBridgePlacement=Object.freeze({
+      x:root.position.x+bridge.x*rootScale,
+      z:root.position.z+bridge.z*rootScale,
+      minZ:root.position.z+bridge.bounds.minZ*rootScale,
+      maxZ:root.position.z+bridge.bounds.maxZ*rootScale,
+      deckHeight:bridge.deckY*rootScale
+    });
     adminBackroomsTestMapCollision=new AdminCaveTestMapCollision(cave,{
       bounds:prepared.bounds,
       origin:root.position,
-      rootScale:root.scale.x
+      rootScale,
+      groundY:0
     });
     cave.userData.adminCavePrepared=prepared;
-    placeAdminBackroomsTestMapPlayer(prepared);
+    cave.userData.adminCaveBridgePlacement=adminBackroomsTestMapBridgePlacement;
+    placeAdminBackroomsTestMapPlayer(adminBackroomsTestMapBridgePlacement);
     console.info("[DeepSeeker] Final cave loaded as the complete admin test map",{
       dimensions:prepared.dimensions,
       horizontalAxis:prepared.horizontalAxis,
@@ -9873,7 +9892,7 @@ async function loadAdminBackroomsTestMapCave(root){
     });
     if(spiderLoaded)startAdminBackroomsTestMapSpider(prepared);
     else ensureSpiderLoading(true);
-    setAdminStatus("CAVE LOADED · WALK THROUGH THE CAVERN");
+    setAdminStatus("CAVE LOADED · BRIDGE ENTRY · SPIDER PATROLLING");
     return true;
   }catch(error){
     if(
@@ -9882,6 +9901,10 @@ async function loadAdminBackroomsTestMapCave(root){
       loadToken===adminBackroomsTestMapCaveLoadToken
     ){
       console.error("[DeepSeeker] Final cave failed to load in the admin test map:",error);
+      player.movementFrozen=false;
+      exitAdminBackroomsTestMap({announce:false});
+      eventText.textContent="CAVE TEST MAP FAILED TO LOAD";
+      eventText.style.opacity="1";
       setAdminStatus("CAVE LOAD FAILED · CHECK THE PAGES BUILD AND ASSETS");
     }
     return false;
@@ -9931,6 +9954,7 @@ function exitAdminBackroomsTestMap({announce=true}={}){
     disposeAdminTestMapAsset(adminBackroomsTestMapCave);
     adminBackroomsTestMapCave=null;
   }
+  adminBackroomsTestMapBridgePlacement=null;
   if(spiderLegIKPrototype){
     spiderLegIKPrototype.initialized=false;
     spiderLegIKPrototype.testMapNoticeShown=false;
@@ -9954,6 +9978,8 @@ function exitAdminBackroomsTestMap({announce=true}={}){
     player.pitch=saved.pitch;
     player.jumpY=saved.jumpY;
     player.jumpVelocity=saved.jumpVelocity;
+    player.movementFrozen=Boolean(saved.movementFrozen);
+    player.eyeHeightOffset=Number(saved.eyeHeightOffset)||0;
     player.vel.set(0,0,0);
     player.ignoreWorldCollision=saved.ignoreWorldCollision;
     camera.position.copy(saved.cameraPosition);
@@ -10026,9 +10052,15 @@ function enterAdminBackroomsTestMap(){
       return pose;
     })(),
     spiderRevealLightVisible:spiderRevealLight.visible,
-    normalSpiderVisible:Boolean(normalSpiderHunter.visualRig?.root?.visible)
+    normalSpiderVisible:Boolean(normalSpiderHunter.visualRig?.root?.visible),
+    movementFrozen:Boolean(player.movementFrozen),
+    eyeHeightOffset:Number(player.eyeHeightOffset)||0
   };
 
+  // TESTMAP is invoked from the admin panel. Close that overlay immediately
+  // so the player's key handler starts accepting gameplay input.
+  closeAdminAndResume();
+  player.movementFrozen=true;
   normalSpiderHunter.hide();
   spiderActive=false;
   spiderSurfaceController.reset();
@@ -10049,7 +10081,13 @@ function enterAdminBackroomsTestMap(){
   player.ignoreWorldCollision=true;
   adminBackroomsTestMapPlayerCollision=(x,z)=>{
     if(!adminBackroomsTestMapActive||!adminBackroomsTestMapCollision)return false;
-    return adminBackroomsTestMapCollision.isBlocked(x,z,.30);
+    const supportY=adminBackroomsTestMapCollision.getWalkableHeight(
+      x,z,adminBackroomsTestMapBridgePlacement?.deckHeight||0
+    );
+    const groundY=Number.isFinite(supportY)
+      ?supportY
+      :(adminBackroomsTestMapBridgePlacement?.deckHeight||0);
+    return adminBackroomsTestMapCollision.isBlocked(x,z,.30,groundY);
   };
   player.extraCollisionTests.push(adminBackroomsTestMapPlayerCollision);
 
@@ -11142,6 +11180,14 @@ function animate(){
   world.updateRoomDoors(dt);
   world.updateFinalHallway(dt,player.pos.x,player.pos.z,gameStarted&&!houseMode&&!poolroomsActive&&!tutorialOpenRoomActive);
 
+  if(adminBackroomsTestMapActive&&adminBackroomsTestMapCollision){
+    const fallbackHeight=adminBackroomsTestMapBridgePlacement?.deckHeight||0;
+    const supportHeight=adminBackroomsTestMapCollision.getWalkableHeight(
+      player.pos.x,player.pos.z,fallbackHeight
+    );
+    player.eyeHeightOffset=Number.isFinite(supportHeight)?supportHeight:fallbackHeight;
+    player.pos.y=EYE+player.eyeHeightOffset;
+  }
   player.inputEnabled=(
     gameStarted &&
     !gameEnded &&

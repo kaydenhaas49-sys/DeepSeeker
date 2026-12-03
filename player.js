@@ -136,6 +136,7 @@ export class Player {
     this.keys = new Set();
     this.locked = false;
     this.inputEnabled = false;
+    this.eyeHeightOffset = 0;
     this.movementFrozen = false;
     this.bobPhase = 0;
     this.bobOffset = 0;
@@ -521,7 +522,8 @@ export class Player {
     }
 
     // --- camera ---
-    const targetEye = this.crouched ? 1.12 : EYE;
+    const targetEye = (this.crouched ? 1.12 : EYE) +
+      (Number.isFinite(this.eyeHeightOffset) ? this.eyeHeightOffset : 0);
     const wasAirborne = this.jumpY > 0.001;
     this.breathTimer=Math.max(0,this.breathTimer-dt);
     this.landingKick=Math.max(0,this.landingKick-dt*.75);
