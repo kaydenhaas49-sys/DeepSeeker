@@ -28,7 +28,7 @@ import {
   normalizeSpiderCatchEvent,
 } from "./multiplayerEvents.js";
 import { normalizeSpiderSnapshot } from "./spiderSnapshot.js";
-import { ADMIN_CAVE_TEST_MAP_GLB_URL, AdminCaveTestMapCollision, prepareAdminCaveTestMapScene } from "./adminCaveTestMap.js?v=20261203-cave-interior-collision";
+import { ADMIN_CAVE_TEST_MAP_GLB_URL, AdminCaveTestMapCollision, prepareAdminCaveTestMapScene } from "./adminCaveTestMap.js?v=20261203-cave-interior-bvh";
 import { StoryMissionWorld } from "./storyMission.js?v=20261125-beta-exit-wall-fix";
 
 let arachnophobiaMode=getArachnophobiaMode();
@@ -6670,7 +6670,7 @@ function isSpiderSpawnInsideMap(x,z,padding=SPIDER_RADIUS+.5){
 
 function isSpiderBlocked(x,z){
   if(adminBackroomsTestMapActive&&adminBackroomsTestMapCollision){
-    return adminBackroomsTestMapCollision.isBlocked(x,z,SPIDER_RADIUS);
+    return adminBackroomsTestMapCollision.isBlocked(x,z,ADMIN_CAVE_SPIDER_COLLISION_RADIUS);
   }
   const walls=world.getNearbyWallBounds(x,z,SPIDER_RADIUS+.22);
   for(const wall of walls){
@@ -9011,6 +9011,8 @@ let adminBackroomsTestMapCaveLoadToken=0;
 const ADMIN_BACKROOMS_TEST_MAP_ORIGIN=new THREE.Vector3(900,0,900);
 // Keep the original 32m test sample, enlarged by 1.5× to 48m per side.
 const ADMIN_BACKROOMS_TEST_MAP_SCALE=1.5;
+const ADMIN_CAVE_SPIDER_SCALE=.60;
+const ADMIN_CAVE_SPIDER_COLLISION_RADIUS=SPIDER_RADIUS*.65;
 const adminProjectiles=[];
 const ADMIN_PASSWORD="DEEPSEEKER";
 let storyStage=0;
@@ -9726,10 +9728,10 @@ function placeAdminBackroomsTestMapPlayer(prepared){
   player.jumpVelocity=0;
   player.crouched=false;
   player.sliding=false;
-  player.yaw=Math.PI;
+  player.yaw=0;
   player.pitch=0;
   camera.position.set(player.pos.x,EYE,player.pos.z);
-  camera.rotation.set(0,Math.PI,0);
+  camera.rotation.set(0,0,0);
 }
 
 function startAdminBackroomsTestMapSpider(prepared){
@@ -9745,9 +9747,9 @@ function startAdminBackroomsTestMapSpider(prepared){
   const minZ=ADMIN_BACKROOMS_TEST_MAP_ORIGIN.z+prepared.bounds.minZ*rootScale;
   const maxZ=ADMIN_BACKROOMS_TEST_MAP_ORIGIN.z+prepared.bounds.maxZ*rootScale;
   const x=ADMIN_BACKROOMS_TEST_MAP_ORIGIN.x;
-  const candidates=[maxZ-7,maxZ-10,maxZ-13,(minZ+maxZ)*.5,minZ+10];
+  const candidates=[maxZ-13,maxZ-17,maxZ-21,(minZ+maxZ)*.5,minZ+13];
   const spawnZ=candidates.find(z=>
-    !adminBackroomsTestMapCollision.isBlocked(x,z,SPIDER_RADIUS)
+    !adminBackroomsTestMapCollision.isBlocked(x,z,ADMIN_CAVE_SPIDER_COLLISION_RADIUS)
   );
   if(!Number.isFinite(spawnZ)){
     setAdminStatus("CAVE LOADED · NO CLEAR FLOOR POSITION FOR SPIDER");
@@ -9758,7 +9760,7 @@ function startAdminBackroomsTestMapSpider(prepared){
   spiderEntity.position.set(x,SPIDER_GROUND_OFFSET,spawnZ);
   spiderEntity.rotation.set(0,0,0);
   spiderEntity.quaternion.identity();
-  spiderEntity.scale.setScalar(1);
+  spiderEntity.scale.setScalar(ADMIN_CAVE_SPIDER_SCALE);
   spiderEntity.visible=true;
   spiderModel.visible=true;
   spiderRevealLight.visible=false;
@@ -9920,7 +9922,10 @@ function exitAdminBackroomsTestMap({announce=true}={}){
     if(index>=0)player.extraCollisionTests.splice(index,1);
     adminBackroomsTestMapPlayerCollision=null;
   }
-  adminBackroomsTestMapCollision=null;
+  if(adminBackroomsTestMapCollision){
+    adminBackroomsTestMapCollision.dispose();
+    adminBackroomsTestMapCollision=null;
+  }
 
   if(adminBackroomsTestMapCave){
     disposeAdminTestMapAsset(adminBackroomsTestMapCave);
@@ -10032,7 +10037,10 @@ function enterAdminBackroomsTestMap(){
   spiderRevealLight.intensity=0;
 
   adminBackroomsTestMapSpiderStarted=false;
-  adminBackroomsTestMapCollision=null;
+  if(adminBackroomsTestMapCollision){
+    adminBackroomsTestMapCollision.dispose();
+    adminBackroomsTestMapCollision=null;
+  }
   adminBackroomsTestMapPlayerCollision=null;
   const root=buildAdminBackroomsTestMap();
   adminBackroomsTestMapRoot=root;

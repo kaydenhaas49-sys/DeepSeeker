@@ -75,6 +75,9 @@ assert.match(main, /new AdminCaveTestMapCollision\(cave/, "the entire cave mesh 
 assert.match(main, /adminBackroomsTestMapCollision\.isBlocked\(x,z,SPIDER_RADIUS\)/, "the spider must pathfind against cave surfaces");
 assert.match(main, /updateAdminBackroomsTestMapSpider\(dt\)/, "the real spider AI must update inside the cave test map");
 assert.doesNotMatch(main, /AdminBackroomsTest_FloorTile|AdminBackroomsTest_Wall|AdminBackroomsTest_CeilingTile/, "the cave must completely replace the old wall-and-floor test map");
+assert.match(main, /ADMIN_CAVE_SPIDER_SCALE=\.60/, "the test-map spider must fit inside the cave tunnel");
+assert.match(main, /adminBackroomsTestMapCollision\.dispose\(\)/, "cave BVH memory must be released when leaving the test map");
+assert.match(index, /three-mesh-bvh@0\.8\.3/, "cave triangle collision must use the pinned BVH runtime module");
 assert.doesNotMatch(storyMission, /poolroomsDoorCard|poolroomsExitCard|_addSign\(gate|_addSign\(group|GateTopSignalPlate|GateTopSignalSegment|SIGNAL EXIT|PRESS E TO FINISH/, "the exits must have no text signs or decorative sign plates");
 assert.match(storyMission, /this\.poolroomsExitMesh=exitPortal\.exitMesh/, "the actual portal surface must be stored as the exit interaction target");
 assert.match(storyMission, /this\.poolroomsExitMesh\.userData\.interactable/, "the visible portal surface itself must carry the interaction");
@@ -86,4 +89,4 @@ console.log("Interface migration and ruined-bridge checks passed.");
 
 assert.match(main, /loadAdminBackroomsTestMapCave/, "the developer test map must load the final cave asset");
 assert.match(main, /prepareAdminCaveTestMapScene/, "the cave must be normalized before it is attached to the test map");
-assert.ok(index.includes("main.js?v=20261203-cave-interior-collision"), "the cave test-map entrypoint must use a fresh cache key");
+assert.ok(index.includes("main.js?v=20261203-cave-interior-bvh"), "the cave test-map entrypoint must use a fresh cache key");

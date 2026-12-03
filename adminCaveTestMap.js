@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { acceleratedRaycast, computeBoundsTree, disposeBoundsTree } from "three-mesh-bvh";
 
 export const ADMIN_CAVE_TEST_MAP_SCALE = 1 / 10;
 
@@ -86,10 +87,30 @@ export class AdminCaveTestMapCollision {
     if(!scene||scene.isObject3D!==true)throw new TypeError("A Three.js cave scene is required.");
     if(!bounds||!Number.isFinite(rootScale)||rootScale<=0)throw new TypeError("Cave bounds and a positive root scale are required.");
     this.meshes=[];
+    this.bvhGeometries=new Set();
     scene.traverse(object=>{
-      if(object.isMesh&&object.geometry)this.meshes.push(object);
+      if(object.isMesh&&object.geometry&&object.geometry.getAttribute("position")){
+        this.meshes.push(object);
+      }
     });
     if(!this.meshes.length)throw new Error("The cave needs at least one collision mesh.");
+
+    // The scan contains hundreds of thousands of triangles. Build one BVH per
+    // unique geometry so movement and spider A* queries do not brute-force it.
+    const preparedGeometries=new Set();
+    for(const mesh of this.meshes){
+      mesh.updateWorldMatrix(true,false);
+      const geometry=mesh.geometry;
+      if(!preparedGeometries.has(geometry)){
+        preparedGeometries.add(geometry);
+        if(!geometry.boundsTree){
+          computeBoundsTree.call(geometry,{maxLeafTris:12});
+          this.bvhGeometries.add(geometry);
+        }
+      }
+      mesh.raycast=acceleratedRaycast;
+    }
+
     this.rootScale=rootScale;
     this.origin=origin.clone();
     this.bounds=Object.freeze({
@@ -102,6 +123,7 @@ export class AdminCaveTestMapCollision {
     });
     this.raycaster=new THREE.Raycaster();
     this.raycaster.near=.025;
+    this.raycaster.firstHitOnly=true;
     this.directions=Array.from({length:16},(_,index)=>{
       const angle=index/16*Math.PI*2;
       return new THREE.Vector3(Math.cos(angle),0,Math.sin(angle));
@@ -130,5 +152,13 @@ export class AdminCaveTestMapCollision {
       }
     }
     return false;
+  }
+
+  dispose(){
+    for(const geometry of this.bvhGeometries){
+      disposeBoundsTree.call(geometry);
+    }
+    this.bvhGeometries.clear();
+    this.meshes.length=0;
   }
 }
