@@ -4,6 +4,7 @@ import * as THREE from "three";
 import {
   ADMIN_CAVE_TEST_MAP_SCALE,
   prepareAdminCaveTestMapScene,
+  AdminCaveTestMapCollision,
 } from "../adminCaveTestMap.js";
 
 function makeCave(width, height, depth, position) {
@@ -60,4 +61,21 @@ test("marks cave meshes as static test-map assets without enabling shadow castin
 test("rejects missing or non-Three.js cave scenes", () => {
   assert.throws(() => prepareAdminCaveTestMapScene(null), /Three.js cave scene/);
   assert.throws(() => prepareAdminCaveTestMapScene({}), /Three.js cave scene/);
+});
+
+
+test("cave collision follows the scaled cave mesh and its world-space bounds", () => {
+  const cave=makeCave(20,14,90,new THREE.Vector3());
+  const prepared=prepareAdminCaveTestMapScene(cave);
+  const collision=new AdminCaveTestMapCollision(prepared.scene,{
+    bounds:prepared.bounds,
+    origin:new THREE.Vector3(900,0,900),
+    rootScale:1.5
+  });
+
+  assert.equal(collision.meshes.length,1);
+  assert.equal(collision.isBlocked(900,900,.30),false);
+  assert.equal(collision.isBlocked(900.82,900,.30),true);
+  assert.equal(collision.isBlocked(900,900,1.25),true);
+  assert.equal(collision.isBlocked(900,1000,.30),true);
 });

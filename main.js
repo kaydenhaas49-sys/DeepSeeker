@@ -28,7 +28,7 @@ import {
   normalizeSpiderCatchEvent,
 } from "./multiplayerEvents.js";
 import { normalizeSpiderSnapshot } from "./spiderSnapshot.js";
-import { ADMIN_CAVE_TEST_MAP_GLB_URL, prepareAdminCaveTestMapScene } from "./adminCaveTestMap.js?v=20261201-cave-test-map-scale-1-10";
+import { ADMIN_CAVE_TEST_MAP_GLB_URL, AdminCaveTestMapCollision, prepareAdminCaveTestMapScene } from "./adminCaveTestMap.js?v=20261203-cave-interior-collision";
 import { StoryMissionWorld } from "./storyMission.js?v=20261125-beta-exit-wall-fix";
 
 let arachnophobiaMode=getArachnophobiaMode();
@@ -5525,7 +5525,9 @@ const normalSpiderHunter=new SpiderHunter({
   player,
   visualRig:normalSpiderHiddenRig,
   isBlocked:(x,z)=>isSpiderBlocked(x,z),
-  getOccluders:()=>world.wallOccluders,
+  getOccluders:()=>adminBackroomsTestMapActive
+    ?(adminBackroomsTestMapCollision?.meshes||[])
+    :world.wallOccluders,
   // Enlarged contact radius catches the body sooner; articulated legs stay visual-only.
   getVisualHitboxDistance:(x,z)=>Math.max(
     0,
@@ -5956,7 +5958,9 @@ const SPIDER_POST_DODGE_CHASE_MAX=32;
 const SPIDER_DODGE_QTE_WINDOW=1.45;
 
 const spiderSurfaceController=new SpiderSurfaceController({
-  entity:spiderEntity,getWallMeshes:()=>world.wallOccluders,
+  entity:spiderEntity,getWallMeshes:()=>adminBackroomsTestMapActive
+    ?(adminBackroomsTestMapCollision?.meshes||[])
+    :world.wallOccluders,
   isBlocked:(x,z)=>isSpiderBlocked(x,z),getPlayerPosition:()=>activeSpiderTarget?.pos||player.pos,
   canPlayerSee:()=>playerHasLineOfSightToSpider(spiderEntity),
   setAnimation:name=>setSpiderAnimation(name),groundY:SPIDER_GROUND_OFFSET,bodyRadius:SPIDER_RADIUS,
@@ -6665,6 +6669,9 @@ function isSpiderSpawnInsideMap(x,z,padding=SPIDER_RADIUS+.5){
 }
 
 function isSpiderBlocked(x,z){
+  if(adminBackroomsTestMapActive&&adminBackroomsTestMapCollision){
+    return adminBackroomsTestMapCollision.isBlocked(x,z,SPIDER_RADIUS);
+  }
   const walls=world.getNearbyWallBounds(x,z,SPIDER_RADIUS+.22);
   for(const wall of walls){
     const nx=Math.max(wall.minX,Math.min(x,wall.maxX));
@@ -6727,9 +6734,11 @@ function playerHasLineOfSightToSpider(entity=spiderEntity){
 
   // Raycast against actual wall meshes, not the whole scene root. This makes
   // occlusion depend on Backrooms walls and tutorial room blockers explicitly.
-  const occluders=tutorialOpenRoomActive
-    ? tutorialOpenRoomOccluders
-    : (world.wallOccluders?.length ? world.wallOccluders : world.root.children);
+  const occluders=adminBackroomsTestMapActive&&adminBackroomsTestMapCollision
+    ? adminBackroomsTestMapCollision.meshes
+    : tutorialOpenRoomActive
+      ? tutorialOpenRoomOccluders
+      : (world.wallOccluders?.length ? world.wallOccluders : world.root.children);
   const hits=spiderSightRaycaster.intersectObjects(occluders,true);
   return hits.length===0;
 }
@@ -8994,8 +9003,9 @@ let adminTool=null;
 let adminBackroomsTestMapActive=false;
 let adminBackroomsTestMapRoot=null;
 let adminBackroomsTestMapReturnState=null;
-let adminBackroomsTestMapWallCollision=null;
-let adminBackroomsTestMapCrawler=null;
+let adminBackroomsTestMapCollision=null;
+let adminBackroomsTestMapPlayerCollision=null;
+let adminBackroomsTestMapSpiderStarted=false;
 let adminBackroomsTestMapCave=null;
 let adminBackroomsTestMapCaveLoadToken=0;
 const ADMIN_BACKROOMS_TEST_MAP_ORIGIN=new THREE.Vector3(900,0,900);
@@ -9679,298 +9689,8 @@ function updateAdminFly(){
   }
   const active=Boolean(adminFlyEnabled && gameStarted && !houseMode && !gameEnded);
   player.adminFlyMode=active;
-  player.ignoreWorldCollision=active || houseMode;
+  player.ignoreWorldCollision=active || houseMode || adminBackroomsTestMapActive;
   if(active) player.jumpVelocity=0;
-}
-
-
-function measureAdminBackroomsSpiderLocalBounds(targetBounds){
-  targetBounds.makeEmpty();
-  if(!spiderModel || spiderModel.parent!==spiderEntity)return targetBounds;
-
-  const savedPosition=spiderEntity.position.clone();
-  const savedQuaternion=spiderEntity.quaternion.clone();
-  const savedScale=spiderEntity.scale.clone();
-  try{
-    // Measure in the moving entity's local space, but include the current
-    // skinned vertex positions rather than the rig's bind-pose geometry.
-    spiderEntity.position.set(0,0,0);
-    spiderEntity.quaternion.identity();
-    spiderEntity.scale.setScalar(1);
-    spiderEntity.updateMatrixWorld(true);
-    spiderModel.updateWorldMatrix(true,true);
-    spiderModel.traverse(object=>{
-      if(object.isSkinnedMesh && object.skeleton)object.skeleton.update();
-    });
-    targetBounds.setFromObject(spiderModel,true);
-  }finally{
-    spiderEntity.position.copy(savedPosition);
-    spiderEntity.quaternion.copy(savedQuaternion);
-    spiderEntity.scale.copy(savedScale);
-    spiderEntity.updateMatrixWorld(true);
-    spiderModel.traverse(object=>{
-      if(object.isSkinnedMesh && object.skeleton)object.skeleton.update();
-    });
-  }
-  return targetBounds;
-}
-
-function projectAdminBackroomsSpiderBounds(localBounds,quaternion,targetBounds,corner){
-  targetBounds.makeEmpty();
-  if(localBounds.isEmpty())return targetBounds;
-
-  for(let index=0;index<8;index++){
-    corner.set(
-      index&1 ? localBounds.max.x : localBounds.min.x,
-      index&2 ? localBounds.max.y : localBounds.min.y,
-      index&4 ? localBounds.max.z : localBounds.min.z
-    ).applyQuaternion(quaternion);
-    targetBounds.expandByPoint(corner);
-  }
-  return targetBounds;
-}
-
-function createAdminBackroomsTestMapCrawler(){
-  if(!spiderModel||spiderModel.parent!==spiderEntity)return null;
-
-  // Keep the authored FBX in a stable pose; CCD owns the original five-bone legs.
-  setSpiderAnimation("walk",true);
-  spiderMixer?.update(0);
-  spiderMixer?.stopAllAction();
-  spiderOverlapMixer?.stopAllAction();
-
-  spiderEntity.scale.setScalar(1);
-  spiderEntity.visible=true;
-  spiderModel.visible=true;
-  spiderRevealLight.visible=false;
-  spiderRevealLight.intensity=0;
-
-  const wallFront=ADMIN_BACKROOMS_TEST_MAP_ORIGIN.z-16*ADMIN_BACKROOMS_TEST_MAP_SCALE;
-  const wallZ=wallFront+.12;
-  const timing=SPIDER_WALL_CRAWL_TIMING;
-  const centerX=ADMIN_BACKROOMS_TEST_MAP_ORIGIN.x;
-  const centerY=ADMIN_BACKROOMS_TEST_MAP_ORIGIN.y+timing.bodyCenterHeight;
-  const initialPose=getWallCrawlPathPose(0,{
-    centerX,centerY,radiusX:timing.radiusX,radiusY:timing.radiusY,
-    angularSpeed:timing.angularSpeed
-  });
-
-  // Local +Y becomes the wall normal (+Z); local +Z points along the crawl path.
-  const wallNormal=new THREE.Vector3(0,0,1);
-  const initialRight=new THREE.Vector3()
-    .crossVectors(wallNormal,initialPose.forward).normalize();
-  const initialFrame=new THREE.Matrix4().makeBasis(
-    initialRight,wallNormal,initialPose.forward
-  );
-  spiderEntity.quaternion.setFromRotationMatrix(initialFrame);
-  spiderEntity.position.set(
-    initialPose.position.x,
-    initialPose.position.y,
-    wallZ+timing.bodyClearance
-  );
-  spiderEntity.updateWorldMatrix(true,true);
-
-  const skinnedMeshes=[];
-  spiderModel.traverse(object=>{
-    if(object.isSkinnedMesh&&object.skeleton)skinnedMeshes.push(object);
-  });
-  if(skinnedMeshes.length!==1){
-    console.warn("[DeepSeeker] Wall-crawl test requires exactly one skinned spider mesh",skinnedMeshes.length);
-    return null;
-  }
-
-  const skeleton=skinnedMeshes[0].skeleton;
-  const legs=[];
-  for(const definition of SPIDER_WALL_REACH_LEG_LAYOUT){
-    const chain=definition.chain.map(name=>skeleton.bones.find(bone=>bone.name===name)||null);
-    if(chain.some(bone=>!bone)||chain.some((bone,index)=>index>0&&bone.parent!==chain[index-1])){
-      console.warn("[DeepSeeker] Wall-crawl test could not validate leg chain",{
-        leg:definition.id,expected:definition.chain,found:chain.map(bone=>bone?.name||null)
-      });
-      return null;
-    }
-
-    const locator=spiderModel.getObjectByName(definition.id);
-    if(!locator||locator.isBone){
-      console.warn("[DeepSeeker] Wall-crawl test could not find foot locator",definition.id);
-      return null;
-    }
-
-    const solver=new SpiderLegIK(chain,{
-      iterations:18,maxStepAngle:.46,tolerance:.055,maxReachRatio:.96,
-      activeJointCount:timing.activeJointCount
-    });
-    const rootPosition=chain[0].getWorldPosition(new THREE.Vector3());
-    const footPosition=locator.getWorldPosition(new THREE.Vector3());
-    const initialPlant=projectWallFootTargetToReach(
-      new THREE.Vector3(),footPosition,rootPosition,wallZ,
-      solver.maxReach,timing.reachRatio
-    );
-    const homeLocal=spiderEntity.worldToLocal(initialPlant.clone());
-    // Spread the foot homes outward across and along the wall while keeping
-    // their depth unchanged, so the stance looks wider without pushing feet
-    // through the surface.
-    homeLocal.x*=timing.legSpreadX;
-    homeLocal.z*=timing.legSpreadZ;
-    const spreadHome=spiderEntity.localToWorld(homeLocal.clone());
-    const reachablePlant=projectWallFootTargetToReach(
-      new THREE.Vector3(),spreadHome,rootPosition,wallZ,
-      solver.maxReach,timing.reachRatio
-    );
-    homeLocal.copy(spiderEntity.worldToLocal(reachablePlant.clone()));
-    const frontness=spiderEntity.worldToLocal(rootPosition.clone()).z;
-
-    legs.push({
-      id:definition.id,
-      solver,
-      locator,
-      frontness,
-      homeLocal,
-      plant:reachablePlant.clone(),
-      target:reachablePlant.clone(),
-      from:reachablePlant.clone(),
-      to:reachablePlant.clone(),
-      stepping:false,
-      stepElapsed:0,
-      result:null
-    });
-  }
-
-  // Preserve the requested front-legs-first order, then service the rear legs.
-  const orderedLegs=sortWallReachLegsFrontToBack(legs);
-  const frontLegCount=Math.ceil(orderedLegs.length/2);
-  orderedLegs.forEach((leg,index)=>{
-    leg.region=index<frontLegCount?"FRONT":"BACK";
-    leg.result=leg.solver.solve(leg.plant);
-  });
-
-  console.info("[DeepSeeker] Continuous wall-crawl leg order:",{
-    front:orderedLegs.filter(leg=>leg.region==="FRONT").map(leg=>leg.id),
-    back:orderedLegs.filter(leg=>leg.region==="BACK").map(leg=>leg.id),
-    wallZ,wallClearance:timing.bodyClearance
-  });
-
-  return {
-    legs:orderedLegs,
-    wallZ,
-    centerX,
-    centerY,
-    elapsed:0,
-    stepCursor:0,
-    activeLegIndex:-1,
-    nextStepAt:.25,
-    lastStatus:""
-  };
-}
-
-function updateAdminBackroomsTestMapCrawler(dt){
-  if(!adminBackroomsTestMapActive||!adminBackroomsTestMapRoot)return;
-  if(!adminBackroomsTestMapCrawler){
-    adminBackroomsTestMapCrawler=createAdminBackroomsTestMapCrawler();
-  }
-  const crawler=adminBackroomsTestMapCrawler;
-  if(!crawler)return;
-
-  const delta=Math.max(0,Math.min(Number(dt)||0,.05));
-  crawler.elapsed+=delta;
-  const timing=SPIDER_WALL_CRAWL_TIMING;
-
-  // Move the entire body continuously around a bounded route on the wall.
-  const pose=getWallCrawlPathPose(crawler.elapsed,{
-    centerX:crawler.centerX,
-    centerY:crawler.centerY,
-    radiusX:timing.radiusX,
-    radiusY:timing.radiusY,
-    angularSpeed:timing.angularSpeed
-  });
-  const wallNormal=new THREE.Vector3(0,0,1);
-  const right=new THREE.Vector3().crossVectors(wallNormal,pose.forward).normalize();
-  const frame=new THREE.Matrix4().makeBasis(right,wallNormal,pose.forward);
-  spiderEntity.position.set(
-    pose.position.x,
-    pose.position.y,
-    crawler.wallZ+timing.bodyClearance
-  );
-  spiderEntity.quaternion.setFromRotationMatrix(frame);
-  spiderEntity.updateWorldMatrix(true,true);
-
-  // Refresh every leg's moving home position in the wall plane. Existing plants
-  // remain fixed in world space while the body passes over them.
-  const roots=[];
-  const homes=[];
-  for(const leg of crawler.legs){
-    const root=leg.solver.root.getWorldPosition(new THREE.Vector3());
-    const homeWorld=spiderEntity.localToWorld(leg.homeLocal.clone());
-    const home=projectWallFootTargetToReach(
-      new THREE.Vector3(),homeWorld,root,crawler.wallZ,
-      leg.solver.maxReach,timing.reachRatio
-    );
-    roots.push(root);
-    homes.push(home);
-  }
-
-  let steppingLeg=null;
-  if(crawler.activeLegIndex>=0){
-    const leg=crawler.legs[crawler.activeLegIndex];
-    leg.stepElapsed+=delta;
-    const progress=THREE.MathUtils.clamp(
-      leg.stepElapsed/timing.stepDuration,0,1
-    );
-    applyProceduralFootSwingTarget(
-      leg.target,leg.from,leg.to,progress,
-      {liftY:0,liftZ:timing.swingLift}
-    );
-    steppingLeg=leg;
-    if(progress>=1){
-      leg.stepping=false;
-      leg.plant.copy(leg.to);
-      leg.target.copy(leg.plant);
-      crawler.activeLegIndex=-1;
-      crawler.nextStepAt=crawler.elapsed+timing.stepCooldown;
-    }
-  }
-
-  // Move one foot at a time: front legs first, then rear legs, repeating as
-  // the body crawls. The body never waits for a whole staged wall-reach cycle.
-  if(crawler.activeLegIndex<0&&crawler.elapsed>=crawler.nextStepAt){
-    const index=crawler.stepCursor;
-    const leg=crawler.legs[index];
-    const root=roots[index];
-    const home=homes[index];
-    const desired=home.clone().addScaledVector(pose.forward,timing.stride);
-    const nextPlant=projectWallFootTargetToReach(
-      new THREE.Vector3(),desired,root,crawler.wallZ,
-      leg.solver.maxReach,timing.reachRatio
-    );
-
-    leg.from.copy(leg.plant);
-    leg.to.copy(nextPlant);
-    leg.target.copy(leg.plant);
-    leg.stepElapsed=0;
-    leg.stepping=true;
-    crawler.activeLegIndex=index;
-    crawler.stepCursor=(index+1)%crawler.legs.length;
-    steppingLeg=leg;
-  }
-
-  // Keep every original five-bone chain solved against its planted or swinging
-  // wall contact, after the body has moved and turned for this frame.
-  for(const leg of crawler.legs){
-    if(leg!==steppingLeg&&!leg.stepping)leg.target.copy(leg.plant);
-    leg.result=leg.solver.solve(leg.target);
-  }
-
-  const status=steppingLeg
-    ? "WALL CRAWLING · "+steppingLeg.region+" LEG "+steppingLeg.id
-    : "WALL CRAWLING · BODY MOVING · FRONT THEN BACK GAIT";
-  if(status!==crawler.lastStatus){
-    crawler.lastStatus=status;
-    setAdminStatus(status);
-  }
-
-  spiderEntity.visible=true;
-  spiderModel.visible=true;
-  spiderEntity.updateMatrixWorld(true);
 }
 
 
@@ -9995,6 +9715,129 @@ function disposeAdminTestMapAsset(assetRoot){
   for(const geometry of geometries)geometry.dispose();
 }
 
+function placeAdminBackroomsTestMapPlayer(prepared){
+  const rootScale=ADMIN_BACKROOMS_TEST_MAP_SCALE;
+  const entranceZ=ADMIN_BACKROOMS_TEST_MAP_ORIGIN.z+
+    prepared.bounds.minZ*rootScale+6.0;
+  player.pos.set(ADMIN_BACKROOMS_TEST_MAP_ORIGIN.x,EYE,entranceZ);
+  player.vel.set(0,0,0);
+  player.keys.clear();
+  player.jumpY=0;
+  player.jumpVelocity=0;
+  player.crouched=false;
+  player.sliding=false;
+  player.yaw=Math.PI;
+  player.pitch=0;
+  camera.position.set(player.pos.x,EYE,player.pos.z);
+  camera.rotation.set(0,Math.PI,0);
+}
+
+function startAdminBackroomsTestMapSpider(prepared){
+  if(
+    !adminBackroomsTestMapActive||
+    !adminBackroomsTestMapCollision||
+    !spiderLoaded||
+    !spiderModel||
+    spiderModel.parent!==spiderEntity
+  )return false;
+
+  const rootScale=ADMIN_BACKROOMS_TEST_MAP_SCALE;
+  const minZ=ADMIN_BACKROOMS_TEST_MAP_ORIGIN.z+prepared.bounds.minZ*rootScale;
+  const maxZ=ADMIN_BACKROOMS_TEST_MAP_ORIGIN.z+prepared.bounds.maxZ*rootScale;
+  const x=ADMIN_BACKROOMS_TEST_MAP_ORIGIN.x;
+  const candidates=[maxZ-7,maxZ-10,maxZ-13,(minZ+maxZ)*.5,minZ+10];
+  const spawnZ=candidates.find(z=>
+    !adminBackroomsTestMapCollision.isBlocked(x,z,SPIDER_RADIUS)
+  );
+  if(!Number.isFinite(spawnZ)){
+    setAdminStatus("CAVE LOADED · NO CLEAR FLOOR POSITION FOR SPIDER");
+    return false;
+  }
+
+  normalSpiderHunter.hide();
+  spiderEntity.position.set(x,SPIDER_GROUND_OFFSET,spawnZ);
+  spiderEntity.rotation.set(0,0,0);
+  spiderEntity.quaternion.identity();
+  spiderEntity.scale.setScalar(1);
+  spiderEntity.visible=true;
+  spiderModel.visible=true;
+  spiderRevealLight.visible=false;
+  spiderRevealLight.intensity=0;
+  spiderMixer?.stopAllAction();
+  spiderOverlapMixer?.stopAllAction();
+  spiderAnimationState="";
+  spiderGroundGait?.reset();
+  clearSpiderPath();
+  normalSpiderHunter.startRoaming(
+    new THREE.Vector3(x,SPIDER_GROUND_OFFSET,spawnZ)
+  );
+  spiderActive=true;
+  spiderBehaviorTime=0;
+  spiderAmbushAttempted=false;
+  spiderChaseStartedAt=null;
+  spiderEncounterWasTriggered=false;
+  spiderAfterDodge=false;
+  spiderVisibleToPlayer=false;
+  adminBackroomsTestMapSpiderStarted=true;
+  setAdminStatus("CAVE LOADED · SPIDER PATROLLING INSIDE");
+  return true;
+}
+
+function updateAdminBackroomsTestMapSpider(dt){
+  if(!adminBackroomsTestMapActive||!adminBackroomsTestMapCollision)return;
+  if(!adminBackroomsTestMapSpiderStarted){
+    if(adminBackroomsTestMapCave&&spiderLoaded){
+      const prepared=adminBackroomsTestMapCave.userData.adminCavePrepared;
+      if(prepared)startAdminBackroomsTestMapSpider(prepared);
+    }
+    return;
+  }
+  if(!spiderActive||!spiderModel)return;
+
+  const target={
+    pos:player.pos,
+    eyeY:player.crouched?1.0:EYE
+  };
+  const targetVisible=normalSpiderHunter.canSeeTarget(
+    target.pos,target.eyeY,flashlightOn,player.crouched
+  );
+  normalSpiderHunter.updateHunter(dt,clock.elapsedTime,target,{
+    sprinting:player.isRunning,
+    flashlightOn,
+    crouched:player.crouched,
+    targetVisible
+  });
+  normalSpiderHunter.step(dt);
+
+  const speed=normalSpiderHunter.speed;
+  if(spiderGroundGait&&!arachnophobiaMode){
+    spiderMixer?.stopAllAction();
+    spiderOverlapMixer?.stopAllAction();
+    spiderAnimationState="";
+    const forward=new THREE.Vector3(
+      Math.sin(spiderEntity.rotation.y),0,Math.cos(spiderEntity.rotation.y)
+    );
+    spiderGroundGait.update(dt,{
+      speed:Math.max(speed,normalSpiderHunter.mode==="roam"?.12:0),
+      forward,
+      lunge:normalSpiderHunter.lungeActive
+    });
+  }else{
+    const animation=normalSpiderHunter.mode==="hunt"||normalSpiderHunter.mode==="enrage"
+      ?(normalSpiderHunter.speed>5.8?"run":"chase")
+      :normalSpiderHunter.speed>.2?"walk":"stalk";
+    if(spiderWantedState!==animation)setSpiderAnimation(animation);
+  }
+
+  spiderEntity.visible=true;
+  spiderModel.visible=true;
+  spiderVisibleToPlayer=playerHasLineOfSightToSpider(spiderEntity);
+  spiderRevealLight.visible=
+    spiderVisibleToPlayer&&
+    (normalSpiderHunter.mode==="hunt"||normalSpiderHunter.mode==="enrage");
+  spiderRevealLight.intensity=spiderRevealLight.visible?3.2:0;
+}
+
 async function loadAdminBackroomsTestMapCave(root){
   const loadToken=++adminBackroomsTestMapCaveLoadToken;
   try{
@@ -10013,11 +9856,22 @@ async function loadAdminBackroomsTestMapCave(root){
     root.add(cave);
     root.updateMatrixWorld(true);
     adminBackroomsTestMapCave=cave;
-    console.info("[DeepSeeker] Final cave added to the admin test map",{
-      dimensions:prepared.dimensions,
-      horizontalAxis:prepared.horizontalAxis
+    adminBackroomsTestMapCollision=new AdminCaveTestMapCollision(cave,{
+      bounds:prepared.bounds,
+      origin:root.position,
+      rootScale:root.scale.x
     });
-    setAdminStatus("CAVE LOADED · WALK THE CAVERN AND BRIDGE");
+    cave.userData.adminCavePrepared=prepared;
+    placeAdminBackroomsTestMapPlayer(prepared);
+    console.info("[DeepSeeker] Final cave loaded as the complete admin test map",{
+      dimensions:prepared.dimensions,
+      horizontalAxis:prepared.horizontalAxis,
+      collisionMeshes:adminBackroomsTestMapCollision.meshes.length,
+      bounds:adminBackroomsTestMapCollision.bounds
+    });
+    if(spiderLoaded)startAdminBackroomsTestMapSpider(prepared);
+    else ensureSpiderLoading(true);
+    setAdminStatus("CAVE LOADED · WALK THROUGH THE CAVERN");
     return true;
   }catch(error){
     if(
@@ -10026,7 +9880,7 @@ async function loadAdminBackroomsTestMapCave(root){
       loadToken===adminBackroomsTestMapCaveLoadToken
     ){
       console.error("[DeepSeeker] Final cave failed to load in the admin test map:",error);
-      setAdminStatus("CAVE LOAD FAILED · CHECK THE PAGES BUILD AND ASSETS FOLDER");
+      setAdminStatus("CAVE LOAD FAILED · CHECK THE PAGES BUILD AND ASSETS");
     }
     return false;
   }
@@ -10038,87 +9892,15 @@ function buildAdminBackroomsTestMap(){
   root.position.copy(ADMIN_BACKROOMS_TEST_MAP_ORIGIN);
   root.scale.setScalar(ADMIN_BACKROOMS_TEST_MAP_SCALE);
 
-  // These lights exist only while this isolated sample is visible.
-  // They do not change the lighting of the normal Backrooms map.
-  const testFill=new THREE.HemisphereLight(0xffffff,0xb9b09b,1.7);
-  testFill.name="AdminBackroomsTest_BrightFill";
+  // Only temporary illumination remains here. The cave is the entire map:
+  // there is no Backrooms floor, demo wall, or ceiling proxy behind it.
+  const testFill=new THREE.HemisphereLight(0xffffff,0x777b78,1.05);
+  testFill.name="AdminCaveTest_Fill";
   root.add(testFill);
-
-  const testAmbient=new THREE.AmbientLight(0xffffff,1.15);
-  testAmbient.name="AdminBackroomsTest_Ambient";
+  const testAmbient=new THREE.AmbientLight(0xffffff,.55);
+  testAmbient.name="AdminCaveTest_Ambient";
   root.add(testAmbient);
-
-  const addPanel=(geometry,material,name,x,y,z)=>{
-    const mesh=new THREE.Mesh(geometry,material);
-    mesh.name=name;
-    mesh.position.set(x,y,z);
-    mesh.castShadow=false;
-    mesh.receiveShadow=true;
-    root.add(mesh);
-    return mesh;
-  };
-
-  // Four large carpet panels keep the full 32m x 32m sample footprint.
-  // The root scales this to the full 1344m x 1344m Backrooms size.
-  // Scale the cloned texture repeat with the panels so carpet detail stays
-  // the same size as it was on the original 4m tiles.
-  const testFloorMaterial=world.materials.floor.clone();
-  testFloorMaterial.map=world.materials.floor.map?.clone()||null;
-  if(testFloorMaterial.map){
-    const sourceRepeat=world.materials.floor.map.repeat;
-    testFloorMaterial.map.repeat.set(sourceRepeat.x*4,sourceRepeat.y*4);
-    testFloorMaterial.map.needsUpdate=true;
-  }
-  root.userData.adminBackroomsTestFloorMaterial=testFloorMaterial;
-
-  const floorTileGeometry=new THREE.BoxGeometry(16,.08,16);
-  let tileIndex=0;
-  for(let row=0;row<2;row++){
-    for(let column=0;column<2;column++){
-      const x=(column-.5)*16;
-      const z=(row-.5)*16;
-      tileIndex++;
-      addPanel(
-        floorTileGeometry.clone(),
-        testFloorMaterial,
-        "AdminBackroomsTest_FloorTile_"+tileIndex,
-        x,-.04,z
-      );
-    }
-  }
-
-  // Three adjoining wall panels form a short straight wall.
-  // The original centre panel stays in place, with one panel added on each side.
-  const wallGeometry=new THREE.BoxGeometry(4,9,.12);
-  for(const [index,x] of [-4,0,4].entries()){
-    addPanel(
-      wallGeometry.clone(),
-      world.materials.wall,
-      index===1 ? "AdminBackroomsTest_Wall" : "AdminBackroomsTest_Wall_"+(index===0?"Left":"Right"),
-      x,4.5,-16.06
-    );
-  }
-
-  // Three ceiling tiles line up directly above the three wall panels.
-  const ceilingGeometry=new THREE.BoxGeometry(4,.10,4);
-  for(const [index,x] of [-4,0,4].entries()){
-    addPanel(
-      ceilingGeometry.clone(),
-      world.materials.ceiling,
-      index===1 ? "AdminBackroomsTest_CeilingTile" : "AdminBackroomsTest_CeilingTile_"+(index===0?"Left":"Right"),
-      x,9.05,-14
-    );
-  }
-
-  return {
-    root,
-    wallBounds:{
-      minX:ADMIN_BACKROOMS_TEST_MAP_ORIGIN.x-6*ADMIN_BACKROOMS_TEST_MAP_SCALE,
-      maxX:ADMIN_BACKROOMS_TEST_MAP_ORIGIN.x+6*ADMIN_BACKROOMS_TEST_MAP_SCALE,
-      minZ:ADMIN_BACKROOMS_TEST_MAP_ORIGIN.z-16.12*ADMIN_BACKROOMS_TEST_MAP_SCALE,
-      maxZ:ADMIN_BACKROOMS_TEST_MAP_ORIGIN.z-16.00*ADMIN_BACKROOMS_TEST_MAP_SCALE
-    }
-  };
+  return root;
 }
 
 function exitAdminBackroomsTestMap({announce=true}={}){
@@ -10126,16 +9908,24 @@ function exitAdminBackroomsTestMap({announce=true}={}){
 
   adminBackroomsTestMapActive=false;
   adminBackroomsTestMapCaveLoadToken++;
+  adminBackroomsTestMapSpiderStarted=false;
+  spiderActive=false;
+  normalSpiderHunter.hide();
+  spiderGroundGait?.reset();
+  spiderRevealLight.visible=false;
+  spiderRevealLight.intensity=0;
+
+  if(adminBackroomsTestMapPlayerCollision){
+    const index=player.extraCollisionTests.indexOf(adminBackroomsTestMapPlayerCollision);
+    if(index>=0)player.extraCollisionTests.splice(index,1);
+    adminBackroomsTestMapPlayerCollision=null;
+  }
+  adminBackroomsTestMapCollision=null;
+
   if(adminBackroomsTestMapCave){
     disposeAdminTestMapAsset(adminBackroomsTestMapCave);
     adminBackroomsTestMapCave=null;
   }
-  if(adminBackroomsTestMapWallCollision){
-    const index=player.extraCollisionTests.indexOf(adminBackroomsTestMapWallCollision);
-    if(index>=0)player.extraCollisionTests.splice(index,1);
-    adminBackroomsTestMapWallCollision=null;
-  }
-
   adminBackroomsTestMapCrawler=null;
   if(spiderLegIKPrototype){
     spiderLegIKPrototype.initialized=false;
@@ -10147,11 +9937,6 @@ function exitAdminBackroomsTestMap({announce=true}={}){
     adminBackroomsTestMapRoot.traverse(object=>{
       if(object.isMesh&&!object.userData.adminCaveAsset)object.geometry?.dispose();
     });
-    const testFloorMaterial=adminBackroomsTestMapRoot.userData.adminBackroomsTestFloorMaterial;
-    if(testFloorMaterial){
-      testFloorMaterial.map?.dispose();
-      testFloorMaterial.dispose();
-    }
     adminBackroomsTestMapRoot=null;
   }
 
@@ -10166,6 +9951,7 @@ function exitAdminBackroomsTestMap({announce=true}={}){
     player.jumpY=saved.jumpY;
     player.jumpVelocity=saved.jumpVelocity;
     player.vel.set(0,0,0);
+    player.ignoreWorldCollision=saved.ignoreWorldCollision;
     camera.position.copy(saved.cameraPosition);
     camera.rotation.copy(saved.cameraRotation);
     spiderEntity.position.copy(saved.spiderPosition);
@@ -10181,6 +9967,8 @@ function exitAdminBackroomsTestMap({announce=true}={}){
     }
     spiderEntity.updateMatrixWorld(true);
     spiderRevealLight.visible=saved.spiderRevealLightVisible;
+    spiderActive=Boolean(saved.spiderActive);
+    if(saved.normalSpiderHunterState)normalSpiderHunter.restoreState(saved.normalSpiderHunterState);
     if(normalSpiderHunter.visualRig?.root){
       normalSpiderHunter.visualRig.root.visible=saved.normalSpiderVisible;
     }
@@ -10206,10 +9994,13 @@ function enterAdminBackroomsTestMap(){
     pitch:player.pitch,
     jumpY:player.jumpY,
     jumpVelocity:player.jumpVelocity,
+    ignoreWorldCollision:player.ignoreWorldCollision,
     cameraPosition:camera.position.clone(),
     cameraRotation:camera.rotation.clone(),
     worldRootVisible:world.root.visible,
     tutorialRootVisible:tutorialOpenRoomRoot.visible,
+    spiderActive,
+    normalSpiderHunterState:normalSpiderHunter.exportState(),
     spiderEntityVisible:spiderEntity.visible,
     spiderPosition:spiderEntity.position.clone(),
     spiderQuaternion:spiderEntity.quaternion.clone(),
@@ -10234,53 +10025,40 @@ function enterAdminBackroomsTestMap(){
     normalSpiderVisible:Boolean(normalSpiderHunter.visualRig?.root?.visible)
   };
 
-  const built=buildAdminBackroomsTestMap();
-  adminBackroomsTestMapRoot=built.root;
-  scene.add(adminBackroomsTestMapRoot);
+  normalSpiderHunter.hide();
+  spiderActive=false;
+  spiderSurfaceController.reset();
+  spiderGroundGait?.reset();
+  spiderRevealLight.visible=false;
+  spiderRevealLight.intensity=0;
 
-  const bounds=built.wallBounds;
-  adminBackroomsTestMapWallCollision=(x,z)=>{
-    if(!adminBackroomsTestMapActive)return false;
-    const nearestX=Math.max(bounds.minX,Math.min(x,bounds.maxX));
-    const nearestZ=Math.max(bounds.minZ,Math.min(z,bounds.maxZ));
-    const dx=x-nearestX;
-    const dz=z-nearestZ;
-    return dx*dx+dz*dz<.42*.42;
-  };
-  player.extraCollisionTests.push(adminBackroomsTestMapWallCollision);
-
+  adminBackroomsTestMapSpiderStarted=false;
+  adminBackroomsTestMapCollision=null;
+  adminBackroomsTestMapPlayerCollision=null;
+  const root=buildAdminBackroomsTestMap();
+  adminBackroomsTestMapRoot=root;
+  scene.add(root);
   adminBackroomsTestMapActive=true;
-  void loadAdminBackroomsTestMapCave(adminBackroomsTestMapRoot);
-  if(!spiderModel){
-    ensureSpiderLoading(true);
-  }
+  player.ignoreWorldCollision=true;
+  adminBackroomsTestMapPlayerCollision=(x,z)=>{
+    if(!adminBackroomsTestMapActive||!adminBackroomsTestMapCollision)return false;
+    return adminBackroomsTestMapCollision.isBlocked(x,z,.30);
+  };
+  player.extraCollisionTests.push(adminBackroomsTestMapPlayerCollision);
+
+  if(!spiderModel)ensureSpiderLoading(true);
   world.root.visible=false;
   tutorialOpenRoomRoot.visible=false;
   spiderEntity.visible=false;
   spiderRevealLight.visible=false;
-  if(normalSpiderHunter.visualRig?.root){
-    normalSpiderHunter.visualRig.root.visible=false;
-  }
+  if(normalSpiderHunter.visualRig?.root)normalSpiderHunter.visualRig.root.visible=false;
 
-  player.pos.set(
-    ADMIN_BACKROOMS_TEST_MAP_ORIGIN.x,
-    EYE,
-    ADMIN_BACKROOMS_TEST_MAP_ORIGIN.z-ADMIN_BACKROOMS_TEST_MAP_SCALE
-  );
   player.vel.set(0,0,0);
   player.keys.clear();
   player.jumpY=0;
   player.jumpVelocity=0;
-  player.yaw=0;
-  player.pitch=0;
-  camera.position.set(
-    ADMIN_BACKROOMS_TEST_MAP_ORIGIN.x,
-    EYE,
-    ADMIN_BACKROOMS_TEST_MAP_ORIGIN.z-ADMIN_BACKROOMS_TEST_MAP_SCALE
-  );
-  camera.rotation.set(0,0,0);
-
-  setAdminStatus("WALL CRAWL TEST · SPIDER IS ATTACHED TO THE WALL");
+  setAdminStatus("LOADING THE CAVE TEST MAP…");
+  void loadAdminBackroomsTestMapCave(root);
   return true;
 }
 
@@ -11371,7 +11149,7 @@ function animate(){
   updateTutorialOpenRoomLights(dt);
   updateAdminFly(dt);
   updateAdminProjectiles(dt);
-  updateAdminBackroomsTestMapCrawler(dt);
+  updateAdminBackroomsTestMapSpider(dt);
 
   if(backroomsFallTimer>0 && gameStarted && houseMode){
     camera.position.y+=fallCameraOffset;
