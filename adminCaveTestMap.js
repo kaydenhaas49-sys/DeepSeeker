@@ -126,15 +126,18 @@ export function findAdminCaveBridgePlacement(scene, {
   );
 
   const hits = raycaster.intersectObjects(bridgeMeshes, false);
+  const normalMatrix = new THREE.Matrix3();
   let support = null;
   for (const hit of hits) {
     if (!hit.face || !hit.object) continue;
-    // The Blender export has inconsistent face winding on the bridge deck.
-    // Restrict candidates to the lower deck band and take its lowest crossing;
-    // higher crossings in the same meshes are truss members, not the walkway.
+    normalMatrix.getNormalMatrix(hit.object.matrixWorld);
+    const normal = hit.face.normal.clone().applyMatrix3(normalMatrix).normalize();
+    // The bridge's upper deck faces are upward-facing but some are steeply
+    // pitched; the overhead truss lives above this lower height band.
+    if (normal.y < 0.55) continue;
     if (hit.point.y < bounds.min.y - 0.04 ||
         hit.point.y > bounds.min.y + maxSurfaceHeight) continue;
-    if (!support || hit.point.y < support.y) {
+    if (!support || hit.point.y > support.y) {
       support = {y: hit.point.y};
     }
   }
@@ -249,7 +252,7 @@ export class AdminCaveTestMapCollision {
       if(!hit.face||!hit.object)continue;
       normalMatrix.getNormalMatrix(hit.object.matrixWorld);
       const normal=hit.face.normal.clone().applyMatrix3(normalMatrix).normalize();
-      if(Math.abs(normal.y)<.72||
+      if(normal.y<.55||
          hit.point.y>groundY+maxHeight||
          hit.point.y<groundY-maxDrop)continue;
       const delta=Math.abs(hit.point.y-groundY);
