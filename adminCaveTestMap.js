@@ -112,7 +112,7 @@ export function findAdminCaveBridgePlacement(scene, {
   const x = (bounds.min.x + bounds.max.x) * 0.5;
   const inset = Math.min(spawnInset, Math.max(1.5, size.z * 0.32));
   const z = Math.min(bounds.max.z - 1, bounds.min.z + inset);
-  const rayY = Math.min(bounds.max.y - 0.03, bounds.min.y + rayStartHeight);
+  const rayY = bounds.min.y + rayStartHeight;
   if (!Number.isFinite(rayY) || rayY <= bounds.min.y) return null;
 
   const raycaster = new THREE.Raycaster();
