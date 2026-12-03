@@ -140,8 +140,8 @@ test("finds the highest walkable surface under the player",()=>{
   const bounds=new THREE.Box3().setFromObject(scene);
   const collision=new AdminCaveTestMapCollision(scene,{bounds,groundY:0});
 
-  assert.ok(Math.abs(collision.getWalkableHeight(0,0)-.60)<1e-6);
-  assert.ok(Math.abs(collision.getWalkableHeight(3,0)-.10)<1e-6);
+  assert.ok(Math.abs(collision.getWalkableHeight(0,0,.60)-.60)<1e-6);
+  assert.ok(Math.abs(collision.getWalkableHeight(3,0,.10)-.10)<1e-6);
   collision.dispose();
 });
 
