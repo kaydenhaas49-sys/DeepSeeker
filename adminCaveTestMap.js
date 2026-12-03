@@ -114,7 +114,7 @@ export function findAdminCaveBridgePlacement(scene, {
   const z = Math.min(bounds.max.z - 1, bounds.min.z + inset);
   // Cast from above the highest truss. The supplied bridge's walk-deck faces
   // are wound downward, so deck detection must not depend on face-normal sign.
-  const rayY = bounds.max.y + 0.25;
+  const rayY = bounds.max.y + rayStartHeight;
   if (!Number.isFinite(rayY) || rayY <= bounds.min.y) return null;
 
   const raycaster = new THREE.Raycaster();
