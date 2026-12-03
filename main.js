@@ -10718,7 +10718,16 @@ document.addEventListener("keydown",e=>{
     return;
   }
   if(gameEnded) return;
-  if(e.code==="F3"&&!e.repeat&&gameStarted&&!gameEnded&&!pauseMenuOpen&&!securityCameras.active&&!computerSystem.openState){
+  const typingTarget=
+    e.target instanceof HTMLInputElement ||
+    e.target instanceof HTMLTextAreaElement ||
+    e.target?.isContentEditable ||
+    e.target?.closest?.('input, textarea, [contenteditable="true"]');
+  if(
+    e.code==="Backquote"&&!e.shiftKey&&!e.repeat&&!typingTarget&&
+    gameStarted&&!gameEnded&&!pauseMenuOpen&&!chatOpen&&
+    !securityCameras.active&&!computerSystem.openState
+  ){
     e.preventDefault();
     openAdminAccess();
     return;

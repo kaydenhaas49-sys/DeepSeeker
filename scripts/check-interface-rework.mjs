@@ -25,7 +25,8 @@ assert.match(index, /@keyframes signalFragmentPhase/, "background fragments must
 assert.doesNotMatch(index, /signalGlitchMessage::before|signalGlitchMessage::after/, "decorative duplicate headline text must be removed");
 assert.match(main, /KeyR/, "receiver tuning must have a keyboard binding");
 assert.match(index, /<span class="key">R<\/span>/, "the controls panel must explain receiver tuning");
-assert.match(main, /e\.code==="F3"/, "developer tools must have a separate developer-only shortcut");
+assert.match(main, /e\.code==="Backquote"&&!e\.shiftKey&&!e\.repeat&&!typingTarget/, "developer tools must use the unshifted backtick key outside text inputs");
+assert.match(index, /BACKTICK \(`\) · DEVELOPER TOOLS/, "the admin hint must show the backtick shortcut");
 assert.doesNotMatch(main, /phone/i, "the active game code must contain no phone system references");
 assert.doesNotMatch(player, /phone/i, "player input must contain no phone overlay references");
 assert.doesNotMatch(readme, /phone/i, "documentation must not describe the retired phone system");
