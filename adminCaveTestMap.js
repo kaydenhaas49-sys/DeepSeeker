@@ -107,12 +107,14 @@ export function findAdminCaveBridgePlacement(scene, {
   if (bounds.isEmpty()) return null;
 
   const size = bounds.getSize(new THREE.Vector3());
-  if (size.x < 1 || size.z < 3 || size.y <= 0) return null;
+  if (size.x < 1 || size.z < 3 || size.y < 0) return null;
 
   const x = (bounds.min.x + bounds.max.x) * 0.5;
   const inset = Math.min(spawnInset, Math.max(1.5, size.z * 0.32));
   const z = Math.min(bounds.max.z - 1, bounds.min.z + inset);
-  const rayY = bounds.min.y + rayStartHeight;
+  // Cast from above the highest truss. The supplied bridge's walk-deck faces
+  // are wound downward, so deck detection must not depend on face-normal sign.
+  const rayY = bounds.max.y + 0.25;
   if (!Number.isFinite(rayY) || rayY <= bounds.min.y) return null;
 
   const raycaster = new THREE.Raycaster();
@@ -123,18 +125,17 @@ export function findAdminCaveBridgePlacement(scene, {
     new THREE.Vector3(0, -1, 0)
   );
 
-  const normalMatrix = new THREE.Matrix3();
   const hits = raycaster.intersectObjects(bridgeMeshes, false);
   let support = null;
   for (const hit of hits) {
     if (!hit.face || !hit.object) continue;
-    normalMatrix.getNormalMatrix(hit.object.matrixWorld);
-    const normal = hit.face.normal.clone().applyMatrix3(normalMatrix).normalize();
-    if (normal.y < 0.72) continue;
+    // The Blender export has inconsistent face winding on the bridge deck.
+    // Restrict candidates to the lower deck band and take its lowest crossing;
+    // higher crossings in the same meshes are truss members, not the walkway.
     if (hit.point.y < bounds.min.y - 0.04 ||
         hit.point.y > bounds.min.y + maxSurfaceHeight) continue;
-    if (!support || hit.point.y > support.y) {
-      support = {y: hit.point.y, normalY: normal.y};
+    if (!support || hit.point.y < support.y) {
+      support = {y: hit.point.y};
     }
   }
   if (!support) return null;
@@ -215,24 +216,47 @@ export class AdminCaveTestMapCollision {
     this.rayDirectionScratch=new THREE.Vector3();
   }
 
-  getWalkableHeight(x,z,groundY=this.groundY,{maxHeight=.78,rayClearance=.20}={}){
+  getWalkableHeight(x,z,groundY=this.groundY,{
+    maxHeight=.42,maxDrop=.55,rayClearance=.20
+  }={}){
     if(!Number.isFinite(x)||!Number.isFinite(z)||!Number.isFinite(groundY)||
        !Number.isFinite(maxHeight)||maxHeight<=0||
+       !Number.isFinite(maxDrop)||maxDrop<=0||
        !Number.isFinite(rayClearance)||rayClearance<=0)return null;
     this.rayOriginScratch.set(x,groundY+maxHeight+rayClearance,z);
     this.rayDirectionScratch.set(0,-1,0);
     this.raycaster.set(this.rayOriginScratch,this.rayDirectionScratch);
     this.raycaster.near=.001;
-    this.raycaster.far=maxHeight+rayClearance;
+    this.raycaster.far=maxHeight+maxDrop+rayClearance;
+
+    // BVH firstHitOnly is useful for the radial wall probes, but it can return
+    // a truss beam above the deck and hide the actual walk surface in the same
+    // merged mesh. Inspect all crossings and choose the surface nearest the
+    // player's current ground height. Absolute normal accepts reversed faces.
+    const firstHitOnly=this.raycaster.firstHitOnly;
+    this.raycaster.firstHitOnly=false;
+    let hits;
+    try{
+      hits=this.raycaster.intersectObjects(this.meshes,false);
+    }finally{
+      this.raycaster.firstHitOnly=firstHitOnly;
+    }
+
     const normalMatrix=new THREE.Matrix3();
-    const hits=this.raycaster.intersectObjects(this.meshes,false);
     let supportY=null;
+    let bestDelta=Infinity;
     for(const hit of hits){
       if(!hit.face||!hit.object)continue;
       normalMatrix.getNormalMatrix(hit.object.matrixWorld);
       const normal=hit.face.normal.clone().applyMatrix3(normalMatrix).normalize();
-      if(normal.y<.72||hit.point.y>groundY+maxHeight)continue;
-      if(supportY===null||hit.point.y>supportY)supportY=hit.point.y;
+      if(Math.abs(normal.y)<.72||
+         hit.point.y>groundY+maxHeight||
+         hit.point.y<groundY-maxDrop)continue;
+      const delta=Math.abs(hit.point.y-groundY);
+      if(delta<bestDelta){
+        bestDelta=delta;
+        supportY=hit.point.y;
+      }
     }
     return supportY;
   }

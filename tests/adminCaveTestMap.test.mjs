@@ -93,12 +93,16 @@ test("cave collision follows the scaled cave mesh and its world-space bounds", (
 
 test("finds the authored bridge deck and chooses a spawn point inside its bounds",()=>{
   const scene=new THREE.Group();
+  const bridgeGeometry=new THREE.PlaneGeometry(4,20);
+  bridgeGeometry.rotateX(-Math.PI/2);
+  bridgeGeometry.computeBoundingBox();
+  bridgeGeometry.boundingBox.min.y-=.1;
   const bridge=new THREE.Mesh(
-    new THREE.BoxGeometry(4,.6,20),
+    bridgeGeometry,
     new THREE.MeshBasicMaterial({side:THREE.DoubleSide})
   );
   bridge.name="Cube.001_bridge";
-  bridge.position.set(2,.5,-3);
+  bridge.position.set(2,.8,-3);
   scene.add(bridge);
   scene.updateMatrixWorld(true);
 
