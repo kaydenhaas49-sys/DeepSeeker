@@ -10551,9 +10551,10 @@ document.addEventListener("keydown",e=>{
     return;
   }
   if(gameEnded) return;
-  if(isTextEntryTarget(e.target))return;
+  const typingTarget=isTextEntryTarget(e.target);
+  if(typingTarget)return;
   if(
-    e.code==="Backquote"&&!e.shiftKey&&!e.repeat&&
+    e.code==="Backquote"&&!e.shiftKey&&!e.repeat&&!typingTarget&&
     gameStarted&&!gameEnded&&!pauseMenuOpen&&!chatOpen&&
     !securityCameras.active&&!computerSystem.openState
   ){
