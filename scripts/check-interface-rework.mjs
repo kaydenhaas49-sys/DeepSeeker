@@ -70,7 +70,8 @@ assert.match(main, /if\(demo\)\{\s*showBetaCompletionScreen\(\{broadcast\}\);/, 
 assert.match(main, /function triggerMissionEnding\(\{broadcast=true\}=\{\}\)[\s\S]*?showBetaCompletionScreen\(\{broadcast\}\)/, "the actual Poolrooms exit must display the beta completion screen");
 assert.match(main, /world\.js\?v=20261130-ruined-metal-bridge/, "the changed world module must use the ruined bridge cache key");
 assert.match(main, /storyMission\.js\?v=20261125-beta-exit-wall-fix/, "the changed story mission module must not use a stale cache key");
-assert.match(index, /main\.js\?v=20261203-admin-keyboard-routing/, "the changed game entrypoint must use the keyboard-routing cache key");
+assert.match(index, /main\.js\?v=20261203-cave-bridge-width-fix/, "the changed game entrypoint must use the cave bridge-width fix cache key");
+assert.match(main, /adminCaveTestMap\.js\?v=20261203-cave-bridge-width-fix/, "the cave test-map helper must use a fresh cache key after the bridge-width fix");
 assert.match(main, /new AdminCaveTestMapCollision\(cave/, "the entire cave mesh must supply test-map collision");
 assert.match(main, /findAdminCaveBridgePlacement\(cave\)/, "the test map must locate the authored bridge before spawning the player");
 assert.match(main, /closeAdminAndResume\(\);\s*player\.movementFrozen=true/, "entering the test map must close the admin overlay and freeze input only during loading");
@@ -91,4 +92,4 @@ console.log("Interface migration and ruined-bridge checks passed.");
 
 assert.match(main, /loadAdminBackroomsTestMapCave/, "the developer test map must load the final cave asset");
 assert.match(main, /prepareAdminCaveTestMapScene/, "the cave must be normalized before it is attached to the test map");
-assert.ok(index.includes("main.js?v=20261203-admin-keyboard-routing"), "the cave test-map entrypoint must use a fresh cache key");
+assert.ok(index.includes("main.js?v=20261203-cave-bridge-width-fix"), "the cave test-map entrypoint must use a fresh cache key");

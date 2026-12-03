@@ -114,6 +114,28 @@ test("finds the authored bridge deck and chooses a spawn point inside its bounds
   assert.ok(Math.abs(placement.deckY-.8)<1e-6);
 });
 
+test("finds the authored bridge after the cave has been normalized to one-tenth scale",()=>{
+  const scene=new THREE.Group();
+  const deckGeometry=new THREE.PlaneGeometry(.61,12.5);
+  deckGeometry.rotateX(-Math.PI/2);
+  deckGeometry.computeBoundingBox();
+  const bridge=new THREE.Mesh(
+    deckGeometry,
+    new THREE.MeshBasicMaterial({side:THREE.DoubleSide})
+  );
+  bridge.name="Cube.001";
+  bridge.position.set(.256,.3,-9.33);
+  scene.add(bridge);
+  scene.updateMatrixWorld(true);
+
+  const placement=findAdminCaveBridgePlacement(scene);
+  assert.ok(placement, "the normalized 0.61-unit-wide bridge must remain detectable");
+  assert.ok(Math.abs(placement.x-.256)<1e-8);
+  assert.ok(Math.abs(placement.deckY-.3)<1e-6);
+  assert.ok(placement.z>placement.bounds.minZ);
+  assert.ok(placement.z<placement.bounds.maxZ);
+});
+
 test("returns no bridge placement when the cave export has no authored bridge mesh",()=>{
   const scene=new THREE.Group();
   scene.add(new THREE.Mesh(

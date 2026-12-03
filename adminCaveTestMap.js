@@ -107,7 +107,10 @@ export function findAdminCaveBridgePlacement(scene, {
   if (bounds.isEmpty()) return null;
 
   const size = bounds.getSize(new THREE.Vector3());
-  if (size.x < 1 || size.z < 3 || size.y < 0) return null;
+  // This scene has already been normalized to one-tenth scale. Keep the
+  // minimum width in the same coordinate space instead of applying the
+  // unscaled one-unit threshold (the authored bridge is about 0.61 units wide).
+  if (size.x < ADMIN_CAVE_TEST_MAP_SCALE || size.z < 3 || size.y < 0) return null;
 
   const x = (bounds.min.x + bounds.max.x) * 0.5;
   const inset = Math.min(spawnInset, Math.max(1.5, size.z * 0.32));
