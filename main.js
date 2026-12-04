@@ -1449,8 +1449,8 @@ function updateMenuScene(t,dt){
   menuDust.position.z=Math.cos(t*.029)*.55;
   menuSet.rotation.y=Math.sin(t*.008)*.004;
 
-  // Load the real Spider-Psionic pack for the title screen; the menu gets an isolated clone.
-  if(!menuSpiderActual){
+  // Load the title-screen spider only after the boot gate has opened the menu.
+  if(initialLandingShown && !menuSpiderActual){
     if(!menuSpiderLoadRequested){
       menuSpiderLoadRequested=true;
       // Share the guarded loader with gameplay so the menu and game cannot
@@ -3495,8 +3495,12 @@ function startGame(save=null,saveSlot=selectedSaveSlot){
       .catch(error=>console.warn("[DeepSeeker] Mission markers could not finish building:",error));
   }
 
-  // Core player/spider assets are now readiness-gated before the menu or
-  // gameplay can start; no model download is kicked off from this path.
+  // Load gameplay models in the background. The player has a functional
+  // fallback viewmodel, and the spider appears as soon as its pack is ready.
+  player.ensureCharacterLoaded().catch(error=>{
+    console.warn("[DeepSeeker] Player model unavailable; using fallback hands:",error);
+  });
+  ensureSpiderLoading();
   pendingHouseStart=false;
   pendingSaveLoad=null;
   pendingNewGameSlot=null;
@@ -5288,10 +5292,11 @@ if(initialParams.get("save")==="1"){
 
 let initialLandingShown=false;
 let initialLoadingTimer=null;
+let initialLoadingStartedAt=0;
 let initialStartupPrepared=false;
 let initialStartupError="";
-let biscuitTextureReady=false;
 let initialHouseDecisionMade=false;
+const INITIAL_LOADING_MAX_WAIT_MS=8000;
 const INITIAL_WORLD_CHUNK_KEYS=[-1,0,1].flatMap(cx=>
   [-1,0,1].map(cz=>cx+","+cz)
 );
@@ -5343,13 +5348,7 @@ function updateInitialLoadingScreen(){
   }
 
   const saveProgress=saveReady?100:0;
-  const decoderProgress=geometryDecoderReady?100:0;
   const startupProgress=initialStartupPrepared?100:0;
-  const characterReady=player.characterLoaded || player.characterLoadFailed;
-  const characterProgress=characterReady?100:0;
-  const spiderProgress=spiderLoaded?100:0;
-  const loadedWorldChunks=INITIAL_WORLD_CHUNK_KEYS.filter(key=>world.chunks.has(key)).length;
-  const worldProgress=loadedWorldChunks/INITIAL_WORLD_CHUNK_KEYS.length*100;
   const houseProgress=!initialHouseDecisionMade
     ? 0
     : !initialHouseRequired
@@ -5357,15 +5356,12 @@ function updateInitialLoadingScreen(){
       : houseCollisionReady
         ? 100
         : Math.max(0,Math.min(99,Number(window.__deepseekerHouseLoadProgress)||0));
+  // Only save hydration and a requested saved room affect boot progress.
+  // Large gameplay models and optional visual assets continue loading in the background.
   const total=Math.max(0,Math.min(100,Math.round(
-    decoderProgress*.10 +
-    startupProgress*.06 +
-    saveProgress*.08 +
-    characterProgress*.22 +
-    spiderProgress*.22 +
-    worldProgress*.12 +
-    (biscuitTextureReady?100:0)*.10 +
-    houseProgress*.10
+    startupProgress*.05 +
+    saveProgress*.80 +
+    houseProgress*.15
   )));
 
   const fill=document.getElementById("initialLoadFill");
@@ -5375,33 +5371,18 @@ function updateInitialLoadingScreen(){
   if(percent) percent.textContent=total+"%";
 
   if(status){
-    if(initialStartupError){
-      status.textContent="Couldn't start. Reload and try again.";
-    }else if(!geometryDecoderReady){
-      status.textContent="Loading models…";
+    if(initialHouseRequired && houseLoadFailed){
+      status.textContent="Saved room unavailable. Opening menu…";
+    }else if(initialStartupError){
+      status.textContent="A world asset failed. Opening menu anyway…";
     }else if(!initialStartupPrepared){
       status.textContent="Getting the first room ready…";
     }else if(!saveReady){
       status.textContent="Loading saves…";
-    }else if(!biscuitTextureReady){
-      status.textContent="Loading duck mode…";
-    }else if(!characterReady){
-      status.textContent="Loading player…";
-    }else if(!spiderLoaded){
-      status.textContent=spiderStartupFailed
-        ? "Spider didn't load. Trying again…"
-        : "Loading spider…";
-    }else if(loadedWorldChunks<INITIAL_WORLD_CHUNK_KEYS.length){
-      status.textContent="Building the Backrooms… "+
-        loadedWorldChunks+"/"+INITIAL_WORLD_CHUNK_KEYS.length;
     }else if(initialHouseRequired && !houseCollisionReady){
-      status.textContent=houseLoadFailed
-        ? "Couldn't load the saved room. Reload and try again."
-        : "Loading saved room…";
-    }else if(player.characterLoadFailed && !player.characterLoaded){
-      status.textContent="Player model missing. Using fallback hands.";
+      status.textContent="Loading saved room…";
     }else{
-      status.textContent="Almost ready…";
+      status.textContent="Opening main menu…";
     }
   }
 
@@ -5412,22 +5393,38 @@ function finishInitialLoading(){
   if(initialLandingShown) return;
   updateInitialLoadingScreen();
 
-  const characterReady=player.characterLoaded || player.characterLoadFailed;
-  const worldReady=INITIAL_WORLD_CHUNK_KEYS.every(key=>world.chunks.has(key));
+  const startupTimedOut=initialLoadingStartedAt>0 &&
+    performance.now()-initialLoadingStartedAt>=INITIAL_LOADING_MAX_WAIT_MS;
+  if(startupTimedOut && !window.__deepseekerSaveHydrationDone){
+    // IndexedDB is a backup for the synchronous localStorage/cookie saves.
+    // A blocked or unavailable database must never keep the entire game booting.
+    console.warn("[DeepSeeker] Save hydration timed out; opening the menu with available saves.");
+    window.__deepseekerSaveHydrationDone=true;
+  }
+  if(window.__deepseekerSaveHydrationDone && !initialHouseDecisionMade){
+    initialHouseDecisionMade=true;
+    initialHouseRequired=false;
+  }
+
   const houseReady=!initialHouseRequired || (houseLoaded && houseCollisionReady);
+  const houseFailed=initialHouseRequired && houseLoadFailed;
   if(
-    initialStartupError ||
-    !geometryDecoderReady ||
     !initialStartupPrepared ||
     !window.__deepseekerSaveHydrationDone ||
-    !biscuitTextureReady ||
     !initialHouseDecisionMade ||
-    !characterReady ||
-    !spiderLoaded ||
-    !worldReady ||
-    !houseReady
+    (!houseReady && !houseFailed && !startupTimedOut)
   ){
     return;
+  }
+
+  const canResumeInitialSave=houseReady && !houseFailed;
+  if(startupTimedOut && initialHouseRequired && !houseReady){
+    console.warn("[DeepSeeker] Saved room did not finish loading; opening the menu instead of waiting forever.");
+    initialHouseRequired=false;
+  }
+  if(houseFailed){
+    console.warn("[DeepSeeker] Saved room failed to load; opening the menu instead of blocking startup.");
+    initialHouseRequired=false;
   }
 
   initialLandingShown=true;
@@ -5436,8 +5433,9 @@ function finishInitialLoading(){
     initialLoadingTimer=null;
   }
 
-  // URL-based save continuation must also wait for all required assets.
-  if(initialParams.get("save")==="1"){
+  // Optional models/textures are not prerequisites for reaching the menu.
+  // A URL-based save may auto-resume only when its requested room is ready.
+  if(initialParams.get("save")==="1" && canResumeInitialSave){
     const save=pendingSaveLoad || getSavedGame(selectedSaveSlot);
     pendingSaveLoad=null;
     if(save){
@@ -5453,28 +5451,23 @@ function beginInitialLoading(){
   loadingScreen.style.display="flex";
   homeScreen.classList.add("hidden");
   lobbyScreen.classList.add("hidden");
+  initialLoadingStartedAt=performance.now();
   window.__deepseekerSaveHydrationDone=false;
 
-  initialSaveHydrationPromise.finally(()=>{
+  initialSaveHydrationPromise.then(()=>{
+    window.__deepseekerSaveHydrationDone=true;
+  },error=>{
+    console.warn("[DeepSeeker] IndexedDB save hydration failed; using local saves:",error);
     window.__deepseekerSaveHydrationDone=true;
   });
 
-  // All core first-session dependencies begin behind the boot screen.
-  // The first nine procedural chunks are generated here before the menu exits.
+  // Keep optional assets asynchronous. The title/menu must not wait for the
+  // spider archive, player GLB, duck texture, or geometry decoder warm-up.
   prepareInitialStartupAssets();
-  preloadBiscuitTexture().then(()=>{
-    biscuitTextureReady=true;
-  }).catch(error=>{
-    initialStartupError="Biscuit replacement texture failed to load.";
-    console.error("[DeepSeeker] Biscuit texture startup load failed:",error);
-  });
-  player.ensureCharacterLoaded().catch(error=>{
-    console.error("[DeepSeeker] Player model startup load failed:",error);
+  preloadBiscuitTexture().catch(error=>{
+    console.warn("[DeepSeeker] Biscuit replacement texture unavailable:",error);
   });
   world.update(32,32);
-  ensureSpiderLoading(true);
-
-  // Decoder warmup is already running; keep the same boot gate for it.
   void geometryDecoderPromise;
 
   updateInitialLoadingScreen();
