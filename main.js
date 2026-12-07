@@ -29,7 +29,7 @@ import {
 } from "./multiplayerEvents.js";
 import { normalizeSpiderSnapshot } from "./spiderSnapshot.js";
 import { isTextEntryTarget, shouldCancelPendingCaveLoad } from "./keyboardInput.js?v=20261203-admin-keyboard-routing";
-import { ADMIN_CAVE_TEST_MAP_GLB_URL, AdminCaveTestMapCollision, findAdminCaveBridgePlacement, prepareAdminCaveTestMapScene } from "./adminCaveTestMap.js?v=20261203-cave-bridge-width-fix";
+import { ADMIN_CAVE_TEST_MAP_GLB_URL, AdminCaveTestMapCollision, findAdminCaveBridgePlacement, prepareAdminCaveTestMapScene } from "./adminCaveTestMap.js?v=20261207-async-cave-load";
 import { StoryMissionWorld } from "./storyMission.js?v=20261125-beta-exit-wall-fix";
 
 let arachnophobiaMode=getArachnophobiaMode();
@@ -8998,6 +8998,8 @@ let adminBackroomsTestMapActive=false;
 let adminBackroomsTestMapRoot=null;
 let adminBackroomsTestMapReturnState=null;
 let adminBackroomsTestMapCollision=null;
+let adminBackroomsTestMapPendingCollision=null;
+let adminBackroomsTestMapReady=false;
 let adminBackroomsTestMapPlayerCollision=null;
 let adminBackroomsTestMapSpiderStarted=false;
 let adminBackroomsTestMapCave=null;
@@ -9843,16 +9845,42 @@ function updateAdminBackroomsTestMapSpider(dt){
 
 async function loadAdminBackroomsTestMapCave(root){
   const loadToken=++adminBackroomsTestMapCaveLoadToken;
+  const isCurrentLoad=()=>(
+    adminBackroomsTestMapActive&&
+    adminBackroomsTestMapRoot===root&&
+    loadToken===adminBackroomsTestMapCaveLoadToken
+  );
+  const showLoadStatus=message=>{
+    if(!isCurrentLoad())return;
+    setAdminStatus(message);
+    eventText.textContent=message;
+    eventText.style.opacity="1";
+  };
+
   try{
-    const gltf=await gltfLoader.loadAsync(ADMIN_CAVE_TEST_MAP_GLB_URL);
-    if(
-      !adminBackroomsTestMapActive||
-      adminBackroomsTestMapRoot!==root||
-      loadToken!==adminBackroomsTestMapCaveLoadToken
-    ){
+    showLoadStatus("DOWNLOADING CAVE ASSET…");
+    const gltf=await new Promise((resolve,reject)=>{
+      gltfLoader.load(
+        ADMIN_CAVE_TEST_MAP_GLB_URL,
+        resolve,
+        progress=>{
+          if(!isCurrentLoad())return;
+          if(progress?.lengthComputable&&progress.total>0){
+            const percent=Math.max(0,Math.min(100,Math.round(progress.loaded/progress.total*100)));
+            showLoadStatus("DOWNLOADING CAVE · "+percent+"%");
+          }else{
+            showLoadStatus("DOWNLOADING CAVE ASSET…");
+          }
+        },
+        reject
+      );
+    });
+    if(!isCurrentLoad()){
       disposeAdminTestMapAsset(gltf.scene);
       return false;
     }
+
+    showLoadStatus("PREPARING CAVE GEOMETRY…");
     const prepared=prepareAdminCaveTestMapScene(gltf.scene);
     const cave=prepared.scene;
     cave.name="AdminBackroomsFinalCave";
@@ -9870,15 +9898,33 @@ async function loadAdminBackroomsTestMapCave(root){
       maxZ:root.position.z+bridge.bounds.maxZ*rootScale,
       deckHeight:bridge.deckY*rootScale
     });
-    adminBackroomsTestMapCollision=new AdminCaveTestMapCollision(cave,{
+
+    const collision=new AdminCaveTestMapCollision(cave,{
       bounds:prepared.bounds,
       origin:root.position,
       rootScale,
       groundY:0
     });
-    cave.userData.adminCavePrepared=prepared;
-    cave.userData.adminCaveBridgePlacement=adminBackroomsTestMapBridgePlacement;
-    // Keep the previous world visible until the full cave and its collision data are ready.
+    adminBackroomsTestMapPendingCollision=collision;
+    showLoadStatus("BUILDING CAVE COLLISION · 0%");
+    await collision.buildAcceleration({
+      onProgress:({completed,total,percent})=>{
+        if(isCurrentLoad()){
+          showLoadStatus("BUILDING CAVE COLLISION · "+percent+"% ("+completed+"/"+total+")");
+        }
+      },
+      shouldCancel:()=>!isCurrentLoad()
+    });
+
+    if(!isCurrentLoad()){
+      collision.dispose();
+      if(adminBackroomsTestMapPendingCollision===collision)adminBackroomsTestMapPendingCollision=null;
+      return false;
+    }
+    adminBackroomsTestMapPendingCollision=null;
+    adminBackroomsTestMapCollision=collision;
+
+    // Keep the previous world visible until the cave and collision data are ready.
     world.root.visible=false;
     tutorialOpenRoomRoot.visible=false;
     placeAdminBackroomsTestMapPlayer(adminBackroomsTestMapBridgePlacement);
@@ -9890,6 +9936,8 @@ async function loadAdminBackroomsTestMapCave(root){
     });
     if(spiderLoaded)startAdminBackroomsTestMapSpider(prepared);
     else ensureSpiderLoading(true);
+
+    adminBackroomsTestMapReady=true;
     setAdminStatus("CAVE LOADED · BRIDGE ENTRY · SPIDER PATROLLING");
     const readyMessage="CAVE TEST MAP READY";
     eventText.textContent=readyMessage;
@@ -9897,17 +9945,14 @@ async function loadAdminBackroomsTestMapCave(root){
     setTimeout(()=>{if(eventText.textContent===readyMessage)eventText.style.opacity="0";},2600);
     return true;
   }catch(error){
-    if(
-      adminBackroomsTestMapActive&&
-      adminBackroomsTestMapRoot===root&&
-      loadToken===adminBackroomsTestMapCaveLoadToken
-    ){
+    if(isCurrentLoad()){
       console.error("[DeepSeeker] Final cave failed to load in the admin test map:",error);
       player.movementFrozen=false;
       exitAdminBackroomsTestMap({announce:false});
+      const detail=String(error?.message||error||"UNKNOWN ERROR").replace(/\s+/g," ").slice(0,72);
       eventText.textContent="CAVE TEST MAP FAILED TO LOAD";
       eventText.style.opacity="1";
-      setAdminStatus("CAVE LOAD FAILED · CHECK THE PAGES BUILD AND ASSETS");
+      setAdminStatus("CAVE LOAD FAILED · "+detail.toUpperCase());
     }
     return false;
   }
@@ -9934,7 +9979,12 @@ function exitAdminBackroomsTestMap({announce=true}={}){
   if(!adminBackroomsTestMapActive)return false;
 
   adminBackroomsTestMapActive=false;
+  adminBackroomsTestMapReady=false;
   adminBackroomsTestMapCaveLoadToken++;
+  if(adminBackroomsTestMapPendingCollision){
+    adminBackroomsTestMapPendingCollision.dispose();
+    adminBackroomsTestMapPendingCollision=null;
+  }
   adminBackroomsTestMapSpiderStarted=false;
   spiderActive=false;
   normalSpiderHunter.hide();
@@ -10071,6 +10121,11 @@ function enterAdminBackroomsTestMap(){
   spiderRevealLight.intensity=0;
 
   adminBackroomsTestMapSpiderStarted=false;
+  adminBackroomsTestMapReady=false;
+  if(adminBackroomsTestMapPendingCollision){
+    adminBackroomsTestMapPendingCollision.dispose();
+    adminBackroomsTestMapPendingCollision=null;
+  }
   if(adminBackroomsTestMapCollision){
     adminBackroomsTestMapCollision.dispose();
     adminBackroomsTestMapCollision=null;
@@ -10594,7 +10649,7 @@ document.addEventListener("keydown",e=>{
   if(shouldCancelPendingCaveLoad(
     e.code,
     adminBackroomsTestMapActive,
-    Boolean(adminBackroomsTestMapCave)
+    adminBackroomsTestMapReady
   )){
     e.preventDefault();
     exitAdminBackroomsTestMap({announce:false});

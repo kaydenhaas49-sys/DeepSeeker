@@ -182,21 +182,10 @@ export class AdminCaveTestMapCollision {
     });
     if(!this.meshes.length)throw new Error("The cave needs at least one collision mesh.");
 
-    // The scan contains hundreds of thousands of triangles. Build one BVH per
-    // unique geometry so movement and spider A* queries do not brute-force it.
-    const preparedGeometries=new Set();
-    for(const mesh of this.meshes){
-      mesh.updateWorldMatrix(true,false);
-      const geometry=mesh.geometry;
-      if(!preparedGeometries.has(geometry)){
-        preparedGeometries.add(geometry);
-        if(!geometry.boundsTree){
-          computeBoundsTree.call(geometry,{maxLeafTris:12});
-          this.bvhGeometries.add(geometry);
-        }
-      }
-      mesh.raycast=acceleratedRaycast;
-    }
+    // Build BVHs separately from construction so the browser can yield between
+    // meshes instead of freezing while the entire cave is prepared.
+    this.accelerationReady=false;
+    this.disposed=false;
 
     this.rootScale=rootScale;
     this.origin=origin.clone();
@@ -222,9 +211,45 @@ export class AdminCaveTestMapCollision {
     this.rayDirectionScratch=new THREE.Vector3();
   }
 
+  /**
+   * Build one BVH per unique cave geometry, yielding to the browser between
+   * meshes. The progress callback keeps the developer overlay informative,
+   * and shouldCancel lets Escape safely interrupt the preparation.
+   */
+  async buildAcceleration({onProgress,shouldCancel=()=>false}={}){
+    if(this.disposed)throw new Error("Cave collision has already been disposed.");
+    if(this.accelerationReady)return this;
+
+    const geometries=[...new Set(this.meshes.map(mesh=>mesh.geometry))];
+    for(const mesh of this.meshes)mesh.updateWorldMatrix(true,false);
+
+    for(let index=0;index<geometries.length;index++){
+      if(this.disposed||shouldCancel())throw new Error("Cave collision build cancelled.");
+      const geometry=geometries[index];
+      if(!geometry.boundsTree){
+        computeBoundsTree.call(geometry,{maxLeafTris:12});
+        this.bvhGeometries.add(geometry);
+      }
+      const completed=index+1;
+      onProgress?.({
+        completed,
+        total:geometries.length,
+        percent:Math.round(completed/geometries.length*100)
+      });
+      // Give input, painting, and rendering a chance to run between meshes.
+      await new Promise(resolve=>setTimeout(resolve,0));
+    }
+
+    if(this.disposed||shouldCancel())throw new Error("Cave collision build cancelled.");
+    for(const mesh of this.meshes)mesh.raycast=acceleratedRaycast;
+    this.accelerationReady=true;
+    return this;
+  }
+
   getWalkableHeight(x,z,groundY=this.groundY,{
     maxHeight=.42,maxDrop=.55,rayClearance=.20
   }={}){
+    if(!this.accelerationReady||this.disposed)return null;
     if(!Number.isFinite(x)||!Number.isFinite(z)||!Number.isFinite(groundY)||
        !Number.isFinite(maxHeight)||maxHeight<=0||
        !Number.isFinite(maxDrop)||maxDrop<=0||
@@ -268,6 +293,7 @@ export class AdminCaveTestMapCollision {
   }
 
   isBlocked(x,z,radius=.30,groundY=this.groundY){
+    if(!this.accelerationReady||this.disposed)return true;
     if(!Number.isFinite(x)||!Number.isFinite(z)||!Number.isFinite(groundY))return true;
     const safeRadius=Math.max(.05,Number(radius)||.30);
     const edge=safeRadius+.05;
@@ -290,6 +316,9 @@ export class AdminCaveTestMapCollision {
   }
 
   dispose(){
+    if(this.disposed)return;
+    this.disposed=true;
+    this.accelerationReady=false;
     for(const geometry of this.bvhGeometries){
       disposeBoundsTree.call(geometry);
     }

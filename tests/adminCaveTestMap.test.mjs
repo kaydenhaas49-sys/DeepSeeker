@@ -65,7 +65,7 @@ test("rejects missing or non-Three.js cave scenes", () => {
 });
 
 
-test("cave collision follows the scaled cave mesh and its world-space bounds", () => {
+test("cave collision follows the scaled cave mesh and its world-space bounds", async () => {
   const cave=makeCave(20,14,90,new THREE.Vector3());
   const prepared=prepareAdminCaveTestMapScene(cave);
   const mapRoot=new THREE.Group();
@@ -78,6 +78,7 @@ test("cave collision follows the scaled cave mesh and its world-space bounds", (
     origin:mapRoot.position,
     rootScale:mapRoot.scale.x
   });
+  await collision.buildAcceleration();
 
   assert.equal(collision.meshes.length,1);
   assert.ok(prepared.scene.children[0].geometry.boundsTree);
@@ -145,7 +146,7 @@ test("returns no bridge placement when the cave export has no authored bridge me
   assert.equal(findAdminCaveBridgePlacement(scene),null);
 });
 
-test("finds the highest walkable surface under the player",()=>{
+test("finds the highest walkable surface under the player",async()=>{
   const scene=new THREE.Group();
   const caveFloor=new THREE.Mesh(
     new THREE.BoxGeometry(8,.1,8),
@@ -161,13 +162,14 @@ test("finds the highest walkable surface under the player",()=>{
   scene.updateMatrixWorld(true);
   const bounds=new THREE.Box3().setFromObject(scene);
   const collision=new AdminCaveTestMapCollision(scene,{bounds,groundY:0});
+  await collision.buildAcceleration();
 
   assert.ok(Math.abs(collision.getWalkableHeight(0,0,.60)-.60)<1e-6);
   assert.ok(Math.abs(collision.getWalkableHeight(3,0,.10)-.10)<1e-6);
   collision.dispose();
 });
 
-test("collision probes use the walk surface rather than the lowered cave root",()=>{
+test("collision probes use the walk surface rather than the lowered cave root",async()=>{
   const cave=new THREE.Group();
   const deck=new THREE.Mesh(
     new THREE.BoxGeometry(.4,.0666666667,.4),
@@ -190,7 +192,30 @@ test("collision probes use the walk surface rather than the lowered cave root",(
     rootScale:mapRoot.scale.x,
     groundY:0
   });
+  await collision.buildAcceleration();
   assert.equal(collision.isBlocked(900,900,.20,0),false,
     "the bridge deck directly under the player must not count as a wall");
   collision.dispose();
+});
+
+test("cave BVH preparation can be cancelled between geometry batches",async()=>{
+  const scene=new THREE.Group();
+  scene.add(
+    new THREE.Mesh(new THREE.BoxGeometry(2,2,2),new THREE.MeshBasicMaterial()),
+    new THREE.Mesh(new THREE.BoxGeometry(3,3,3),new THREE.MeshBasicMaterial())
+  );
+  scene.updateMatrixWorld(true);
+  const bounds=new THREE.Box3().setFromObject(scene);
+  const collision=new AdminCaveTestMapCollision(scene,{bounds});
+  let completed=0;
+  await assert.rejects(
+    collision.buildAcceleration({
+      onProgress:progress=>{completed=progress.completed;},
+      shouldCancel:()=>completed>=1
+    }),
+    /cancelled/
+  );
+  assert.equal(completed,1);
+  collision.dispose();
+  assert.equal(collision.meshes.length,0);
 });
