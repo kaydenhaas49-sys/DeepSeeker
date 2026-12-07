@@ -78,7 +78,7 @@ export function prepareAdminCaveTestMapScene(scene) {
 /**
  * Find the authored bridge inside the normalized cave and identify a safe
  * spawn point on its upper walk surface. Blender exports the bridge meshes
- * with names beginning "Cube.001".
+ * under Blender nodes with names beginning "Cube.001".
  */
 export function findAdminCaveBridgePlacement(scene, {
   spawnInset = 4,
@@ -94,16 +94,23 @@ export function findAdminCaveBridgePlacement(scene, {
   }
 
   scene.updateMatrixWorld(true);
-  const bridgeMeshes = [];
+  const bridgeMeshes = new Set();
   scene.traverse((object) => {
-    if (object.isMesh && /^Cube\.001(?:_|$)/.test(object.name || "")) {
-      bridgeMeshes.push(object);
-    }
+    // glTF exports a Blender object name on the node, while its mesh data can
+    // carry a different name (the current cave exports Cube.001 -> Cube.002).
+    // Walk descendants so multi-material bridge objects are detected too.
+    if (!/^Cube\\.001(?:_|$)/.test(object.name || "")) return;
+    object.traverse((child) => {
+      if (child.isMesh && child.geometry?.getAttribute("position")) {
+        bridgeMeshes.add(child);
+      }
+    });
   });
-  if (!bridgeMeshes.length) return null;
+  if (!bridgeMeshes.size) return null;
+  const bridgeMeshList = [...bridgeMeshes];
 
   const bounds = new THREE.Box3().makeEmpty();
-  for (const mesh of bridgeMeshes) bounds.expandByObject(mesh);
+  for (const mesh of bridgeMeshList) bounds.expandByObject(mesh);
   if (bounds.isEmpty()) return null;
 
   const size = bounds.getSize(new THREE.Vector3());
@@ -128,7 +135,7 @@ export function findAdminCaveBridgePlacement(scene, {
     new THREE.Vector3(0, -1, 0)
   );
 
-  const hits = raycaster.intersectObjects(bridgeMeshes, false);
+  const hits = raycaster.intersectObjects(bridgeMeshList, false);
   const normalMatrix = new THREE.Matrix3();
   let support = null;
   for (const hit of hits) {
