@@ -115,6 +115,32 @@ test("finds the authored bridge deck and chooses a spawn point inside its bounds
   assert.ok(Math.abs(placement.deckY-.8)<1e-6);
 });
 
+test("finds bridge meshes below the named Blender glTF node",()=>{
+  const scene=new THREE.Group();
+  const bridgeNode=new THREE.Group();
+  bridgeNode.name="Cube.001";
+  const deckGeometry=new THREE.PlaneGeometry(.61,12.5);
+  deckGeometry.rotateX(-Math.PI/2);
+  const deck=new THREE.Mesh(
+    deckGeometry,
+    new THREE.MeshBasicMaterial({side:THREE.DoubleSide})
+  );
+  // The exported Blender node is Cube.001, but glTF names its mesh data Cube.002.
+  deck.name="Cube.002";
+  deck.position.set(.256,.3,-9.33);
+  bridgeNode.add(deck);
+  scene.add(bridgeNode);
+  scene.updateMatrixWorld(true);
+
+  const placement=findAdminCaveBridgePlacement(scene);
+  assert.ok(placement,
+    "the exported Cube.001 node must be detected even when its child mesh is Cube.002");
+  assert.ok(Math.abs(placement.x-.256)<1e-8);
+  assert.ok(Math.abs(placement.deckY-.3)<1e-6);
+  assert.ok(placement.z>placement.bounds.minZ);
+  assert.ok(placement.z<placement.bounds.maxZ);
+});
+
 test("finds the authored bridge after the cave has been normalized to one-tenth scale",()=>{
   const scene=new THREE.Group();
   const deckGeometry=new THREE.PlaneGeometry(.61,12.5);
