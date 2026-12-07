@@ -71,7 +71,7 @@ assert.match(main, /function triggerMissionEnding\(\{broadcast=true\}=\{\}\)[\s\
 assert.match(main, /world\.js\?v=20261130-ruined-metal-bridge/, "the changed world module must use the ruined bridge cache key");
 assert.match(main, /storyMission\.js\?v=20261125-beta-exit-wall-fix/, "the changed story mission module must not use a stale cache key");
 assert.match(index, /main\.js\?v=20261207-cave-failure-diagnostics/, "the changed game entrypoint must use the cave bridge-width fix cache key");
-assert.match(main, /adminCaveTestMap\.js\?v=20261207-cave-failure-diagnostics/, "the cave test-map helper must use a fresh cache key after the bridge-width fix");
+assert.match(main, /adminCaveTestMap\.js\?v=20261207-async-cave-load/, "the cave test-map helper must use a fresh cache key after the bridge-width fix");
 assert.match(main, /new AdminCaveTestMapCollision\(cave/, "the entire cave mesh must supply test-map collision");
 assert.match(main, /await collision\.buildAcceleration\(/, "cave BVH construction must yield asynchronously before movement is enabled");
 assert.match(main, /adminBackroomsTestMapPendingCollision/, "pending cave collision must be disposable during cancellation");
