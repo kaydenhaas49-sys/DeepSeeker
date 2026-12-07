@@ -9844,6 +9844,7 @@ function updateAdminBackroomsTestMapSpider(dt){
 }
 
 async function loadAdminBackroomsTestMapCave(root){
+  let stage="DOWNLOADING CAVE ASSET";
   const loadToken=++adminBackroomsTestMapCaveLoadToken;
   const isCurrentLoad=()=>(
     adminBackroomsTestMapActive&&
@@ -9880,10 +9881,12 @@ async function loadAdminBackroomsTestMapCave(root){
       return false;
     }
 
+    stage="PREPARING CAVE GEOMETRY";
     showLoadStatus("PREPARING CAVE GEOMETRY…");
     const prepared=prepareAdminCaveTestMapScene(gltf.scene);
     const cave=prepared.scene;
     cave.name="AdminBackroomsFinalCave";
+    stage="FINDING BRIDGE ENTRY";
     const bridge=findAdminCaveBridgePlacement(cave);
     if(!bridge)throw new Error("The exported cave does not contain a usable Cube.001 bridge deck.");
 
@@ -9906,6 +9909,7 @@ async function loadAdminBackroomsTestMapCave(root){
       groundY:0
     });
     adminBackroomsTestMapPendingCollision=collision;
+    stage="BUILDING CAVE COLLISION";
     showLoadStatus("BUILDING CAVE COLLISION · 0%");
     await collision.buildAcceleration({
       onProgress:({completed,total,percent})=>{
@@ -9924,6 +9928,7 @@ async function loadAdminBackroomsTestMapCave(root){
     adminBackroomsTestMapPendingCollision=null;
     adminBackroomsTestMapCollision=collision;
 
+    stage="PLACING PLAYER";
     // Keep the previous world visible until the cave and collision data are ready.
     world.root.visible=false;
     tutorialOpenRoomRoot.visible=false;
@@ -9934,6 +9939,7 @@ async function loadAdminBackroomsTestMapCave(root){
       collisionMeshes:adminBackroomsTestMapCollision.meshes.length,
       bounds:adminBackroomsTestMapCollision.bounds
     });
+    stage="INITIALIZING SPIDER";
     if(spiderLoaded)startAdminBackroomsTestMapSpider(prepared);
     else ensureSpiderLoading(true);
 
@@ -9946,13 +9952,20 @@ async function loadAdminBackroomsTestMapCave(root){
     return true;
   }catch(error){
     if(isCurrentLoad()){
-      console.error("[DeepSeeker] Final cave failed to load in the admin test map:",error);
+      const detail=String(error?.message||error||"UNKNOWN ERROR").replace(/\s+/g," ").slice(0,180);
+      const failureMessage="CAVE LOAD FAILED\n"+stage+"\n"+detail.toUpperCase();
+      console.error("[DeepSeeker] Final cave failed to load in the admin test map:",{stage,error});
       player.movementFrozen=false;
       exitAdminBackroomsTestMap({announce:false});
-      const detail=String(error?.message||error||"UNKNOWN ERROR").replace(/\s+/g," ").slice(0,72);
-      eventText.textContent="CAVE TEST MAP FAILED TO LOAD";
+      eventText.textContent=failureMessage;
       eventText.style.opacity="1";
-      setAdminStatus("CAVE LOAD FAILED · "+detail.toUpperCase());
+      eventText.style.whiteSpace="pre-wrap";
+      eventText.style.overflowWrap="anywhere";
+      eventText.style.maxWidth="min(90vw, 900px)";
+      eventText.style.fontSize="12px";
+      eventText.style.lineHeight="1.6";
+      eventText.style.letterSpacing="1px";
+      setAdminStatus(failureMessage.replace(/\n/g," · "));
     }
     return false;
   }
