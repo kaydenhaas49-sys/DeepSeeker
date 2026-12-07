@@ -99,7 +99,7 @@ export function findAdminCaveBridgePlacement(scene, {
     // glTF exports a Blender object name on the node, while its mesh data can
     // carry a different name (the current cave exports Cube.001 -> Cube.002).
     // Walk descendants so multi-material bridge objects are detected too.
-    if (!/^Cube\\.001(?:_|$)/.test(object.name || "")) return;
+    if (!/^Cube\.001(?:_|$)/.test(object.name || "")) return;
     object.traverse((child) => {
       if (child.isMesh && child.geometry?.getAttribute("position")) {
         bridgeMeshes.add(child);
