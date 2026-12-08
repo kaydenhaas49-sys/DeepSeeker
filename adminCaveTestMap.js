@@ -112,11 +112,6 @@ export function findAdminCaveBridgePlacement(scene, {
   const raycaster = new THREE.Raycaster();
   const normalMatrix = new THREE.Matrix3();
   const candidates = [];
-  // A structural bridge mesh can include tall rails and support members.
-  // Inspect walkable triangles within the lower 82% of the cave rather than
-  // rejecting an otherwise useful deck because its full mesh is tall.
-  const minimumDeckY = sceneBounds.min.y + Math.max(0.5, sceneSize.y * 0.12);
-  const maximumDeckY = sceneBounds.min.y + sceneSize.y * 0.82;
   const shortFractions = [0.3, 0.5, 0.7];
   const longFractions = [0.12, 0.3, 0.5, 0.7, 0.88];
 
@@ -131,17 +126,31 @@ export function findAdminCaveBridgePlacement(scene, {
     const width = Math.min(size.x, size.z);
     const aspectRatio = length / Math.max(width, 0.001);
 
-    // A deck is a long, relatively thin horizontal surface. Vertical cave
-    // walls, stalagmites, and the whole-cave shell do not pass these checks.
+    // A normal deck has a thin mesh envelope. Some FBX bridges also include
+    // tall rails/supports in the same mesh, so allow those only when the mesh
+    // is extremely elongated and spans most of the cavern.
+    const thinDeck = size.y <= Math.max(1.5, width * 0.45);
+    const tallBridgeStructure =
+      !thinDeck &&
+      aspectRatio >= 8 &&
+      length >= overallHorizontalSpan * 0.65;
     if (
       !Number.isFinite(length) ||
       !Number.isFinite(width) ||
       length < 0.55 ||
       width < 0.035 ||
-      aspectRatio < 1.35
+      aspectRatio < 1.35 ||
+      (!thinDeck && !tallBridgeStructure)
     ) {
       continue;
     }
+
+    const minimumDeckY = tallBridgeStructure
+      ? sceneBounds.min.y + Math.max(maxSurfaceHeight, sceneSize.y * 0.12)
+      : sceneBounds.min.y - 0.06;
+    const maximumDeckY = tallBridgeStructure
+      ? sceneBounds.min.y + sceneSize.y * 0.88
+      : sceneBounds.max.y + 0.06;
 
     const shortMin = longAxis === "x" ? bounds.min.z : bounds.min.x;
     const shortMax = longAxis === "x" ? bounds.max.z : bounds.max.x;
