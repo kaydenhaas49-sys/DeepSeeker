@@ -379,6 +379,7 @@ test("loads the committed cave FBX and builds collision from its actual meshes",
   }
   assert.ok(loaded?.isObject3D,"FBXLoader must return a Three.js scene");
 
+  const prepared=prepareAdminCaveTestMapScene(loaded);
   const bridge=findAdminCaveBridgePlacement(prepared.scene);
   const preparedDimensions=prepared.dimensions;
   assert.ok(preparedDimensions.width>50&&preparedDimensions.width<80,
