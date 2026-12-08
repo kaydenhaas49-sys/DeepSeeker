@@ -70,8 +70,8 @@ assert.match(main, /if\(demo\)\{\s*showBetaCompletionScreen\(\{broadcast\}\);/, 
 assert.match(main, /function triggerMissionEnding\(\{broadcast=true\}=\{\}\)[\s\S]*?showBetaCompletionScreen\(\{broadcast\}\)/, "the actual Poolrooms exit must display the beta completion screen");
 assert.match(main, /world\.js\?v=20261130-ruined-metal-bridge/, "the changed world module must use the ruined bridge cache key");
 assert.match(main, /storyMission\.js\?v=20261125-beta-exit-wall-fix/, "the changed story mission module must not use a stale cache key");
-assert.match(index, /main\.js\?v=20261208-fbx-clearance-spawn-v4/, "the changed game entrypoint must use the geometry-based cave spawn cache key");
-assert.match(main, /adminCaveTestMap\.js\?v=20261208-fbx-clearance-spawn-v4/, "the cave test-map helper must use a fresh cache key after the bridge-width fix");
+assert.match(index, /main\.js\?v=20261208-fbx-bridge-surface-v5/, "the changed game entrypoint must use the geometry-based cave spawn cache key");
+assert.match(main, /adminCaveTestMap\.js\?v=20261208-fbx-bridge-surface-v5/, "the cave test-map helper must use a fresh cache key after the bridge-width fix");
 assert.match(main, /new AdminCaveTestMapCollision\(cave/, "the entire cave mesh must supply test-map collision");
 assert.match(main, /await collision\.buildAcceleration\(/, "cave BVH construction must yield asynchronously before movement is enabled");
 assert.match(main, /adminBackroomsTestMapPendingCollision/, "pending cave collision must be disposable during cancellation");
@@ -80,8 +80,8 @@ assert.match(main, /let stage="DOWNLOADING CAVE ASSET"/, "cave failures must ide
 assert.match(main, /eventText\.textContent=failureMessage/, "the visible cave failure banner must include the actual exception");
 assert.match(main, /findAdminCaveBridgePlacement\(cave\)/, "the test map must detect bridge geometry before spawning the player");
 assert.match(main, /findAdminCaveWalkableSpawnPlacement\(collision/, "the test map must fall back to a clear walkable surface when no individual bridge mesh is recognizable");
-assert.match(main, /adminCaveTestMap\.js\?v=20261208-fbx-clearance-spawn-v4/, "the cave deck finder must use a fresh cache key");
-assert.match(main, /adminCaveTestMap\.js\?v=20261208-fbx-clearance-spawn-v4/, "the bridge node detection helper must use a fresh cache key");
+assert.match(main, /adminCaveTestMap\.js\?v=20261208-fbx-bridge-surface-v5/, "the cave deck finder must use a fresh cache key");
+assert.match(main, /adminCaveTestMap\.js\?v=20261208-fbx-bridge-surface-v5/, "the bridge node detection helper must use a fresh cache key");
 assert.match(main, /closeAdminAndResume\(\);\s*player\.movementFrozen=true/, "entering the test map must close the admin overlay and freeze input only during loading");
 assert.match(main, /adminBackroomsTestMapCollision\.isBlocked\(x,z,ADMIN_CAVE_SPIDER_COLLISION_RADIUS\)/, "the scaled spider must pathfind against cave surfaces");
 assert.match(main, /updateAdminBackroomsTestMapSpider\(dt\)/, "the real spider AI must update inside the cave test map");
@@ -100,4 +100,4 @@ console.log("Interface migration and ruined-bridge checks passed.");
 
 assert.match(main, /loadAdminBackroomsTestMapCave/, "the developer test map must load the final cave asset");
 assert.match(main, /prepareAdminCaveTestMapScene/, "the cave must be normalized before it is attached to the test map");
-assert.ok(index.includes("main.js?v=20261208-fbx-clearance-spawn-v4"), "the cave test-map entrypoint must use a fresh cache key");
+assert.ok(index.includes("main.js?v=20261208-fbx-bridge-surface-v5"), "the cave test-map entrypoint must use a fresh cache key");
