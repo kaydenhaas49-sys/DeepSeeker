@@ -29,7 +29,7 @@ import {
 } from "./multiplayerEvents.js";
 import { normalizeSpiderSnapshot } from "./spiderSnapshot.js";
 import { isTextEntryTarget, shouldCancelPendingCaveLoad } from "./keyboardInput.js?v=20261203-admin-keyboard-routing";
-import { ADMIN_CAVE_TEST_MAP_FBX_URL, AdminCaveTestMapCollision, findAdminCaveBridgePlacement, prepareAdminCaveTestMapScene } from "./adminCaveTestMap.js?v=20261208-fbx-bridge-scale-fix";
+import { ADMIN_CAVE_TEST_MAP_FBX_URL, AdminCaveTestMapCollision, findAdminCaveBridgePlacement, findAdminCaveWalkableSpawnPlacement, prepareAdminCaveTestMapScene } from "./adminCaveTestMap.js?v=20261208-fbx-geometry-spawn";
 import { StoryMissionWorld } from "./storyMission.js?v=20261125-beta-exit-wall-fix";
 
 let arachnophobiaMode=getArachnophobiaMode();
@@ -9887,21 +9887,15 @@ async function loadAdminBackroomsTestMapCave(root){
     const prepared=prepareAdminCaveTestMapScene(fbxScene);
     const cave=prepared.scene;
     cave.name="AdminBackroomsFinalCave";
-    stage="FINDING BRIDGE ENTRY";
+    stage="FINDING WALKABLE BRIDGE SURFACE";
+    // FBXLoader does not guarantee Blender object names or the original node
+    // hierarchy. Find the deck from horizontal mesh geometry, not Cube.001.
     const bridge=findAdminCaveBridgePlacement(cave);
-    if(!bridge)throw new Error("The exported cave does not contain a usable Cube.001 bridge deck.");
 
     root.add(cave);
     root.updateMatrixWorld(true);
     adminBackroomsTestMapCave=cave;
     const rootScale=root.scale.x;
-    adminBackroomsTestMapBridgePlacement=Object.freeze({
-      x:root.position.x+bridge.x*rootScale,
-      z:root.position.z+bridge.z*rootScale,
-      minZ:root.position.z+bridge.bounds.minZ*rootScale,
-      maxZ:root.position.z+bridge.bounds.maxZ*rootScale,
-      deckHeight:bridge.deckY*rootScale
-    });
 
     const collision=new AdminCaveTestMapCollision(cave,{
       bounds:prepared.bounds,
@@ -9929,6 +9923,28 @@ async function loadAdminBackroomsTestMapCave(root){
     adminBackroomsTestMapPendingCollision=null;
     adminBackroomsTestMapCollision=collision;
 
+    // Use the real bridge when one is distinguishable. If the FBX combines
+    // bridge/floor pieces into an irregular shell, fall back to a clear
+    // horizontal surface found by querying the finished collision geometry.
+    const spawnSurface=bridge||findAdminCaveWalkableSpawnPlacement(collision,{
+      bounds:prepared.bounds,
+      origin:root.position,
+      rootScale,
+      gridSize:19,
+      clearanceRadius:.34
+    });
+    if(!spawnSurface){
+      throw new Error("The FBX loaded, but no clear walkable surface was found for the player spawn.");
+    }
+    adminBackroomsTestMapBridgePlacement=Object.freeze({
+      x:root.position.x+spawnSurface.x*rootScale,
+      z:root.position.z+spawnSurface.z*rootScale,
+      minZ:root.position.z+spawnSurface.bounds.minZ*rootScale,
+      maxZ:root.position.z+spawnSurface.bounds.maxZ*rootScale,
+      deckHeight:root.position.y+spawnSurface.deckY*rootScale,
+      source:spawnSurface.source||"walkable-surface-fallback"
+    });
+
     stage="PLACING PLAYER";
     // Keep the previous world visible until the cave and collision data are ready.
     world.root.visible=false;
@@ -9945,8 +9961,14 @@ async function loadAdminBackroomsTestMapCave(root){
     else ensureSpiderLoading(true);
 
     adminBackroomsTestMapReady=true;
-    setAdminStatus("CAVE LOADED · BRIDGE ENTRY · SPIDER PATROLLING");
-    const readyMessage="CAVE TEST MAP READY";
+    setAdminStatus(
+      adminBackroomsTestMapBridgePlacement.source==="geometry-surface"
+        ?"CAVE LOADED · BRIDGE ENTRY · SPIDER PATROLLING"
+        :"CAVE LOADED · WALKABLE SPAWN · SPIDER PATROLLING"
+    );
+    const readyMessage=adminBackroomsTestMapBridgePlacement.source==="geometry-surface"
+      ?"CAVE TEST MAP READY · BRIDGE SPAWN"
+      :"CAVE TEST MAP READY · SAFE SURFACE SPAWN";
     eventText.textContent=readyMessage;
     eventText.style.opacity="1";
     setTimeout(()=>{if(eventText.textContent===readyMessage)eventText.style.opacity="0";},2600);
