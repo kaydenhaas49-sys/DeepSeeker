@@ -402,6 +402,14 @@ test("loads the committed cave FBX and builds collision from its actual meshes",
       clearanceRadius:.34
     });
     assert.ok(placement,"the real FBX must provide a deck or another clear walkable spawn");
+    console.log("FBX_SPAWN_RESULT",JSON.stringify({
+      source:placement.source,
+      bridgeDetected:Boolean(bridge),
+      position:{x:placement.x,y:placement.deckY,z:placement.z},
+      deckDimensions:bridge?.dimensions||null,
+      meshCount:collision.meshes.length,
+      uniqueGeometryCount:new Set(collision.meshes.map(mesh=>mesh.geometry)).size
+    }));
     const worldX=root.position.x+placement.x*root.scale.x;
     const worldZ=root.position.z+placement.z*root.scale.z;
     const worldY=root.position.y+placement.deckY*root.scale.y;
