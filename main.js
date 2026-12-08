@@ -29,7 +29,7 @@ import {
 } from "./multiplayerEvents.js";
 import { normalizeSpiderSnapshot } from "./spiderSnapshot.js";
 import { isTextEntryTarget, shouldCancelPendingCaveLoad } from "./keyboardInput.js?v=20261203-admin-keyboard-routing";
-import { ADMIN_CAVE_TEST_MAP_FBX_URL, AdminCaveTestMapCollision, findAdminCaveBridgePlacement, prepareAdminCaveTestMapScene } from "./adminCaveTestMap.js?v=20261208-fbx-bridge-surface-v5";
+import { ADMIN_CAVE_TEST_MAP_FBX_URL, AdminCaveTestMapCollision, applyAdminCaveTextures, findAdminCaveBridgePlacement, prepareAdminCaveTestMapScene } from "./adminCaveTestMap.js?v=20261208-cave-textures-v1";
 import { StoryMissionWorld } from "./storyMission.js?v=20261125-beta-exit-wall-fix";
 
 let arachnophobiaMode=getArachnophobiaMode();
@@ -9891,6 +9891,25 @@ async function loadAdminBackroomsTestMapCave(root){
     // FBXLoader does not guarantee Blender object names or original hierarchy.
     // Search actual horizontal geometry instead of relying on exporter labels.
     const bridge=findAdminCaveBridgePlacement(cave);
+
+    // Apply the bundled cave rock texture at a Chromebook-friendly resolution.
+    stage="TEXTURING CAVE SURFACES";
+    showLoadStatus("TEXTURING CAVE SURFACES…");
+    try{
+      const textureReport=await applyAdminCaveTextures(cave,{
+        maxTextureSize:activeQualitySettings.effectivePreset==="high"||
+          activeQualitySettings.effectivePreset==="ultra"?2048:1024,
+        anisotropy:activeQualitySettings.anisotropy
+      });
+      console.info("[DeepSeeker] Cave materials applied",textureReport);
+    }catch(textureError){
+      // Textures are an enhancement, not a reason to prevent the cave loading.
+      console.warn("[DeepSeeker] Cave texture pass skipped; keeping imported materials.",textureError);
+    }
+    if(!isCurrentLoad()){
+      disposeAdminTestMapAsset(cave);
+      return false;
+    }
 
     root.add(cave);
     root.updateMatrixWorld(true);
