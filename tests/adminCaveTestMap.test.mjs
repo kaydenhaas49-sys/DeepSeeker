@@ -5,6 +5,7 @@ import {
   ADMIN_CAVE_TEST_MAP_FBX_URL,
   ADMIN_CAVE_TEST_MAP_SCALE,
   findAdminCaveBridgePlacement,
+  findAdminCaveWalkableSpawnPlacement,
   prepareAdminCaveTestMapScene,
   AdminCaveTestMapCollision,
 } from "../adminCaveTestMap.js";
@@ -97,7 +98,7 @@ test("cave collision follows the scaled cave mesh and its world-space bounds", a
 });
 
 
-test("finds the authored bridge deck and chooses a spawn point inside its bounds",()=>{
+test("finds a bridge deck from geometry without relying on its Blender name",()=>{
   const scene=new THREE.Group();
   const bridgeGeometry=new THREE.PlaneGeometry(4,20);
   bridgeGeometry.rotateX(-Math.PI/2);
@@ -107,7 +108,7 @@ test("finds the authored bridge deck and chooses a spawn point inside its bounds
     bridgeGeometry,
     new THREE.MeshBasicMaterial({side:THREE.DoubleSide})
   );
-  bridge.name="Cube.001_bridge";
+  bridge.name="FBX_Mesh_085";
   bridge.position.set(2,.8,-3);
   scene.add(bridge);
   scene.updateMatrixWorld(true);
@@ -120,18 +121,18 @@ test("finds the authored bridge deck and chooses a spawn point inside its bounds
   assert.ok(Math.abs(placement.deckY-.8)<1e-6);
 });
 
-test("finds bridge meshes below the named Blender glTF node",()=>{
+test("finds a bridge mesh inside an arbitrary FBX hierarchy",()=>{
   const scene=new THREE.Group();
   const bridgeNode=new THREE.Group();
-  bridgeNode.name="Cube.001";
+  bridgeNode.name="FBX_Model_24";
   const deckGeometry=new THREE.PlaneGeometry(.61,12.5);
   deckGeometry.rotateX(Math.PI/2);
   const deck=new THREE.Mesh(
     deckGeometry,
     new THREE.MeshBasicMaterial({side:THREE.DoubleSide})
   );
-  // The exported Blender node is Cube.001, but glTF names its mesh data Cube.002.
-  deck.name="Cube.002";
+  // The FBX exporter assigns a different mesh name from the Blender object.
+  deck.name="Cube.085";
   deck.position.set(.256,.3,-9.33);
   bridgeNode.add(deck);
   scene.add(bridgeNode);
@@ -139,14 +140,14 @@ test("finds bridge meshes below the named Blender glTF node",()=>{
 
   const placement=findAdminCaveBridgePlacement(scene);
   assert.ok(placement,
-    "the exported Cube.001 node must be detected even when its child mesh is Cube.002");
+    "the deck must be found even when its FBX parent and mesh use unrelated names");
   assert.ok(Math.abs(placement.x-.256)<1e-8);
   assert.ok(Math.abs(placement.deckY-.3)<1e-6);
   assert.ok(placement.z>placement.bounds.minZ);
   assert.ok(placement.z<placement.bounds.maxZ);
 });
 
-test("finds a reversed-winding bridge when glTF exposes Cube.002 meshes directly",()=>{
+test("finds a reversed-winding bridge without relying on a mesh name",()=>{
   const scene=new THREE.Group();
   const deckGeometry=new THREE.PlaneGeometry(.61,12.5);
   deckGeometry.rotateX(Math.PI/2);
@@ -154,18 +155,18 @@ test("finds a reversed-winding bridge when glTF exposes Cube.002 meshes directly
     deckGeometry,
     new THREE.MeshBasicMaterial({side:THREE.DoubleSide})
   );
-  deck.name="Cube.002_2";
+  deck.name="FBX_DeckPiece_02";
   deck.position.set(.256,.3,-9.33);
   scene.add(deck);
   scene.updateMatrixWorld(true);
 
   const placement=findAdminCaveBridgePlacement(scene);
-  assert.ok(placement,"a directly exposed Cube.002 primitive must be found");
+  assert.ok(placement,"a directly exposed FBX deck mesh must be found");
   assert.ok(Math.abs(placement.deckY-.3)<1e-6,
     "a downward-facing deck must still produce a walkable spawn height");
 });
 
-test("finds the authored bridge after the cave has been normalized to one-tenth scale",()=>{
+test("finds a bridge after the cave has been normalized to one-tenth scale",()=>{
   const scene=new THREE.Group();
   const deckGeometry=new THREE.PlaneGeometry(.61,12.5);
   deckGeometry.rotateX(-Math.PI/2);
@@ -174,7 +175,7 @@ test("finds the authored bridge after the cave has been normalized to one-tenth 
     deckGeometry,
     new THREE.MeshBasicMaterial({side:THREE.DoubleSide})
   );
-  bridge.name="Cube.001";
+  bridge.name="FBX_Walkway_Segment";
   bridge.position.set(.256,.3,-9.33);
   scene.add(bridge);
   scene.updateMatrixWorld(true);
@@ -271,7 +272,7 @@ test("cave BVH preparation can be cancelled between geometry batches",async()=>{
 });
 
 
-test("finds the bridge after the cave and deck are both scaled to one-tenth size",()=>{
+test("finds a narrow FBX bridge after both cave and deck are scaled to one-tenth size",()=>{
   const scene=new THREE.Group();
   const deckGeometry=new THREE.PlaneGeometry(.061,1.25);
   deckGeometry.rotateX(-Math.PI/2);
@@ -291,4 +292,65 @@ test("finds the bridge after the cave and deck are both scaled to one-tenth size
   assert.ok(Math.abs(placement.deckY-.3)<1e-6);
   assert.ok(placement.z>placement.bounds.minZ);
   assert.ok(placement.z<placement.bounds.maxZ);
+});
+
+
+test("finds a walkable fallback spawn when the cave has no individually identifiable bridge mesh",async()=>{
+  const scene=new THREE.Group();
+  const floor=new THREE.Mesh(
+    new THREE.BoxGeometry(8,.1,8),
+    new THREE.MeshBasicMaterial({side:THREE.DoubleSide})
+  );
+  floor.position.y=.05;
+  floor.name="FBX_CaveFloor";
+  scene.add(floor);
+  scene.updateMatrixWorld(true);
+  const bounds=new THREE.Box3().setFromObject(scene);
+
+  const mapRoot=new THREE.Group();
+  mapRoot.position.set(900,0,900);
+  mapRoot.scale.setScalar(1.5);
+  mapRoot.add(scene);
+  mapRoot.updateMatrixWorld(true);
+
+  const collision=new AdminCaveTestMapCollision(scene,{
+    bounds,
+    origin:mapRoot.position,
+    rootScale:mapRoot.scale.x,
+    groundY:0
+  });
+  await collision.buildAcceleration();
+
+  const placement=findAdminCaveWalkableSpawnPlacement(collision,{
+    bounds,
+    origin:mapRoot.position,
+    rootScale:mapRoot.scale.x,
+    gridSize:9,
+    clearanceRadius:.3
+  });
+  assert.ok(placement,"a generic horizontal floor must provide a safe fallback spawn");
+  assert.equal(placement.source,"walkable-surface-fallback");
+  assert.ok(Math.abs(placement.deckY-.1)<1e-6);
+  assert.ok(Math.abs(placement.x)<1e-6);
+  assert.ok(Math.abs(placement.z)<1e-6);
+  collision.dispose();
+});
+
+test("walkable height accepts reversed FBX triangle winding",async()=>{
+  const scene=new THREE.Group();
+  const deckGeometry=new THREE.PlaneGeometry(4,12);
+  deckGeometry.rotateX(Math.PI/2);
+  const deck=new THREE.Mesh(
+    deckGeometry,
+    new THREE.MeshBasicMaterial({side:THREE.DoubleSide})
+  );
+  deck.position.y=.6;
+  scene.add(deck);
+  scene.updateMatrixWorld(true);
+  const bounds=new THREE.Box3().setFromObject(scene);
+  const collision=new AdminCaveTestMapCollision(scene,{bounds,groundY:.6});
+  await collision.buildAcceleration();
+
+  assert.ok(Math.abs(collision.getWalkableHeight(0,0,.6)-.6)<1e-6);
+  collision.dispose();
 });
