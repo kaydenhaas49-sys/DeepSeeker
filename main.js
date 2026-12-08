@@ -29,7 +29,7 @@ import {
 } from "./multiplayerEvents.js";
 import { normalizeSpiderSnapshot } from "./spiderSnapshot.js";
 import { isTextEntryTarget, shouldCancelPendingCaveLoad } from "./keyboardInput.js?v=20261203-admin-keyboard-routing";
-import { ADMIN_CAVE_TEST_MAP_FBX_URL, AdminCaveTestMapCollision, findAdminCaveBridgePlacement, findAdminCaveWalkableSpawnPlacement, prepareAdminCaveTestMapScene } from "./adminCaveTestMap.js?v=20261208-fbx-unit-scale-v3";
+import { ADMIN_CAVE_TEST_MAP_FBX_URL, AdminCaveTestMapCollision, findAdminCaveBridgePlacement, findAdminCaveWalkableSpawnPlacement, prepareAdminCaveTestMapScene } from "./adminCaveTestMap.js?v=20261208-fbx-clearance-spawn-v4";
 import { StoryMissionWorld } from "./storyMission.js?v=20261125-beta-exit-wall-fix";
 
 let arachnophobiaMode=getArachnophobiaMode();
@@ -9923,17 +9923,31 @@ async function loadAdminBackroomsTestMapCave(root){
     adminBackroomsTestMapPendingCollision=null;
     adminBackroomsTestMapCollision=collision;
 
-    // Use the real bridge when one is distinguishable. If the FBX combines
-    // bridge/floor pieces into an irregular shell, fall back to a clear
-    // horizontal surface found by querying the finished collision geometry.
-    const spawnSurface=bridge||findAdminCaveWalkableSpawnPlacement(collision,{
-      bounds:prepared.bounds,
-      origin:root.position,
-      rootScale,
-      gridSize:19,
-      clearanceRadius:.34
-    });
-    if(!spawnSurface){
+    const hasPlayerClearance=(placement)=>{
+      if(!placement)return false;
+      const worldX=root.position.x+placement.x*rootScale;
+      const worldZ=root.position.z+placement.z*rootScale;
+      const worldY=root.position.y+placement.deckY*rootScale;
+      const supportY=collision.getWalkableHeight(worldX,worldZ,worldY,{
+        maxHeight:.2,maxDrop:.45,rayClearance:.25
+      });
+      return Number.isFinite(supportY)&&
+        Math.abs(supportY-worldY)<.08&&
+        !collision.isBlocked(worldX,worldZ,.34,supportY);
+    };
+
+    // A geometry match is only a candidate until collision confirms that the
+    // player capsule fits there. Reject railings, walls, and cramped fragments,
+    // then search the actual cave triangles for another clear walk surface.
+    const spawnSurface=hasPlayerClearance(bridge)?bridge:
+      findAdminCaveWalkableSpawnPlacement(collision,{
+        bounds:prepared.bounds,
+        origin:root.position,
+        rootScale,
+        gridSize:19,
+        clearanceRadius:.34
+      });
+    if(!spawnSurface||!hasPlayerClearance(spawnSurface)){
       throw new Error("The FBX loaded, but no clear walkable surface was found for the player spawn.");
     }
     adminBackroomsTestMapBridgePlacement=Object.freeze({

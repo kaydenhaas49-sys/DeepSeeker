@@ -400,17 +400,31 @@ test("loads the committed cave FBX and builds collision from its actual meshes",
   try{
     await collision.buildAcceleration();
     const bridge=findAdminCaveBridgePlacement(prepared.scene);
-    const placement=bridge||findAdminCaveWalkableSpawnPlacement(collision,{
-      bounds:prepared.bounds,
-      origin:root.position,
-      rootScale:root.scale.x,
-      gridSize:19,
-      clearanceRadius:.34
-    });
+    const hasPlayerClearance=(candidate)=>{
+      if(!candidate)return false;
+      const x=root.position.x+candidate.x*root.scale.x;
+      const z=root.position.z+candidate.z*root.scale.z;
+      const y=root.position.y+candidate.deckY*root.scale.y;
+      const support=collision.getWalkableHeight(x,z,y,{
+        maxHeight:.2,maxDrop:.45,rayClearance:.25
+      });
+      return Number.isFinite(support)&&Math.abs(support-y)<.08&&
+        !collision.isBlocked(x,z,.34,support);
+    };
+    const bridgeClearance=hasPlayerClearance(bridge);
+    const placement=bridgeClearance?bridge:
+      findAdminCaveWalkableSpawnPlacement(collision,{
+        bounds:prepared.bounds,
+        origin:root.position,
+        rootScale:root.scale.x,
+        gridSize:19,
+        clearanceRadius:.34
+      });
     assert.ok(placement,"the real FBX must provide a deck or another clear walkable spawn");
     console.log("FBX_SPAWN_RESULT",JSON.stringify({
       source:placement.source,
       bridgeDetected:Boolean(bridge),
+      bridgeClearance,
       position:{x:placement.x,y:placement.deckY,z:placement.z},
       preparedDimensions:prepared.dimensions,
       preparedBounds:prepared.bounds,
@@ -421,11 +435,11 @@ test("loads the committed cave FBX and builds collision from its actual meshes",
     const worldX=root.position.x+placement.x*root.scale.x;
     const worldZ=root.position.z+placement.z*root.scale.z;
     const worldY=root.position.y+placement.deckY*root.scale.y;
-    assert.equal(collision.isBlocked(worldX,worldZ,.34,worldY),false,
-      "the selected FBX surface must have player clearance");
     const supportY=collision.getWalkableHeight(worldX,worldZ,worldY,{
-      maxHeight:.2,maxDrop:.35,rayClearance:.25
+      maxHeight:.2,maxDrop:.45,rayClearance:.25
     });
+    assert.equal(collision.isBlocked(worldX,worldZ,.34,supportY),false,
+      "the selected FBX surface must have player clearance");
     assert.ok(Number.isFinite(supportY),
       "the player spawn must be supported by a real FBX triangle");
     assert.ok(Math.abs(supportY-worldY)<.08,
