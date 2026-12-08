@@ -1,10 +1,10 @@
 import * as THREE from "three";
 import { acceleratedRaycast, computeBoundsTree, disposeBoundsTree } from "three-mesh-bvh";
 
-export const ADMIN_CAVE_TEST_MAP_SCALE = 1 / 10;
+export const ADMIN_CAVE_TEST_MAP_SCALE = 1 / 1000;
 
 export const ADMIN_CAVE_TEST_MAP_FBX_URL =
-  "./assets/environment_sources/final_cave/cave.fbx?v=20261208-fbx-cave";
+  "./assets/environment_sources/final_cave/cave.fbx?v=20261208-fbx-unit-scale";
 
 /**
  * Normalize the imported Blender FBX cave for the isolated browser test map.

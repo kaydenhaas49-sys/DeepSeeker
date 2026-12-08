@@ -28,9 +28,9 @@ function makeCave(width, height, depth, position) {
   return root;
 }
 
-test("shrinks the cave to exactly one-tenth of its source size", () => {
-  assert.equal(ADMIN_CAVE_TEST_MAP_SCALE, 0.1);
-  const cave = makeCave(20, 14, 90, new THREE.Vector3(12, 7, -35));
+test("normalizes FBX centimetre-scale coordinates to the intended cave size", () => {
+  assert.equal(ADMIN_CAVE_TEST_MAP_SCALE, 0.001);
+  const cave = makeCave(2000, 1400, 9000, new THREE.Vector3(1200, 700, -3500));
   const result = prepareAdminCaveTestMapScene(cave);
 
   assert.equal(result.horizontalAxis, "z");
@@ -46,7 +46,7 @@ test("shrinks the cave to exactly one-tenth of its source size", () => {
 });
 
 test("rotates an X-oriented cavern so its long axis follows test-map Z", () => {
-  const cave = makeCave(120, 30, 18, new THREE.Vector3(-8, 4, 22));
+  const cave = makeCave(12000, 3000, 1800, new THREE.Vector3(-800, 400, 2200));
   const result = prepareAdminCaveTestMapScene(cave);
 
   assert.equal(result.horizontalAxis, "x-rotated-to-z");
@@ -58,7 +58,7 @@ test("rotates an X-oriented cavern so its long axis follows test-map Z", () => {
 });
 
 test("marks cave meshes as static test-map assets without enabling shadow casting", () => {
-  const cave = makeCave(12, 8, 32, new THREE.Vector3());
+  const cave = makeCave(1200, 800, 3200, new THREE.Vector3());
   const result = prepareAdminCaveTestMapScene(cave);
   const mesh = result.scene.children[0];
 
@@ -74,7 +74,7 @@ test("rejects missing or non-Three.js cave scenes", () => {
 
 
 test("cave collision follows the scaled cave mesh and its world-space bounds", async () => {
-  const cave=makeCave(20,14,90,new THREE.Vector3());
+  const cave=makeCave(2000,1400,9000,new THREE.Vector3());
   const prepared=prepareAdminCaveTestMapScene(cave);
   const mapRoot=new THREE.Group();
   mapRoot.position.set(900,0,900);
@@ -168,7 +168,7 @@ test("finds a reversed-winding bridge without relying on a mesh name",()=>{
     "a downward-facing deck must still produce a walkable spawn height");
 });
 
-test("finds a bridge after the cave has been normalized to one-tenth scale",()=>{
+test("finds a bridge after the cave has been normalized",()=>{
   const scene=new THREE.Group();
   const deckGeometry=new THREE.PlaneGeometry(.61,12.5);
   deckGeometry.rotateX(-Math.PI/2);
@@ -274,7 +274,7 @@ test("cave BVH preparation can be cancelled between geometry batches",async()=>{
 });
 
 
-test("finds a narrow FBX bridge after both cave and deck are scaled to one-tenth size",()=>{
+test("finds a narrow FBX bridge at the normalized FBX scale",()=>{
   const scene=new THREE.Group();
   const deckGeometry=new THREE.PlaneGeometry(.061,1.25);
   deckGeometry.rotateX(-Math.PI/2);
@@ -380,6 +380,12 @@ test("loads the committed cave FBX and builds collision from its actual meshes",
   assert.ok(loaded?.isObject3D,"FBXLoader must return a Three.js scene");
 
   const prepared=prepareAdminCaveTestMapScene(loaded);
+  assert.ok(prepared.dimensions.width>50&&prepared.dimensions.width<80,
+    "the FBX lateral span must be normalized into the expected Blender-scale range");
+  assert.ok(prepared.dimensions.height>40&&prepared.dimensions.height<65,
+    "the FBX vertical span must not retain its 100x unit mismatch");
+  assert.ok(prepared.dimensions.length>150&&prepared.dimensions.length<220,
+    "the FBX long axis must be normalized to a walkable cave scale");
   const root=new THREE.Group();
   root.scale.setScalar(1.5);
   root.add(prepared.scene);
