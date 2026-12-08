@@ -3,13 +3,13 @@ import { acceleratedRaycast, computeBoundsTree, disposeBoundsTree } from "three-
 
 export const ADMIN_CAVE_TEST_MAP_SCALE = 1 / 10;
 
-export const ADMIN_CAVE_TEST_MAP_GLB_URL =
-  "./assets/environment_sources/final_cave/Cave.glb?v=20261203-bridge-spawn";
+export const ADMIN_CAVE_TEST_MAP_FBX_URL =
+  "./assets/environment_sources/final_cave/cave.fbx?v=20261208-fbx-cave";
 
 /**
- * Normalize the exported Blender cave for the isolated browser test map.
- * Blender exports Y-up glTF, so the cave's longest horizontal axis is kept
- * along Three.js +Z and its lowest point is placed on the test-map floor.
+ * Normalize the imported Blender FBX cave for the isolated browser test map.
+ * The FBX is authored Y-up; keep its longest horizontal axis along Three.js +Z
+ * and place its lowest point on the test-map floor.
  */
 export function prepareAdminCaveTestMapScene(scene) {
   if (!scene || scene.isObject3D !== true) {
