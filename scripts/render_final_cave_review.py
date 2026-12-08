@@ -48,6 +48,37 @@ for obj in objects:
         f"{len(obj.data.polygons):,} faces"
     )
 
+# Audit authored structural meshes separately from instanced rock/spike details.
+# This is diagnostic only; the runtime never uses these names.
+for obj in sorted((item for item in objects if "|Dupli|" not in item.name), key=lambda item: item.name):
+    world_corners = [obj.matrix_world @ Vector(corner) for corner in obj.bound_box]
+    obj_min = Vector(tuple(min(v[i] for v in world_corners) for i in range(3)))
+    obj_max = Vector(tuple(max(v[i] for v in world_corners) for i in range(3)))
+    normal_matrix = obj.matrix_world.to_3x3().inverted().transposed()
+    horizontal_faces = []
+    for poly in obj.data.polygons:
+        normal = (normal_matrix @ poly.normal).normalized()
+        if abs(normal.z) < 0.90:
+            continue
+        center_world = obj.matrix_world @ poly.center
+        horizontal_faces.append((center_world, poly.area, normal.z))
+    upward = [face for face in horizontal_faces if face[2] > 0]
+    upward.sort(key=lambda face: face[1], reverse=True)
+    print("STRUCTURAL_MESH_AUDIT", {
+        "name": obj.name,
+        "vertices": len(obj.data.vertices),
+        "faces": len(obj.data.polygons),
+        "bounds_min": tuple(round(v, 3) for v in obj_min),
+        "bounds_max": tuple(round(v, 3) for v in obj_max),
+        "dimensions": tuple(round(obj_max[i] - obj_min[i], 3) for i in range(3)),
+        "horizontal_face_count": len(horizontal_faces),
+        "upward_horizontal_face_count": len(upward),
+        "largest_upward_faces": [
+            {"center": tuple(round(v, 3) for v in face[0]), "local_area": round(face[1], 3)}
+            for face in upward[:8]
+        ],
+    })
+
 # Record image dependencies. A .blend can reference textures outside the repo;
 # packed images remain available when the file is opened elsewhere.
 audit_path = OUT / "texture_audit.txt"
