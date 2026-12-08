@@ -19,7 +19,9 @@ function ensureAdminCaveTextureUV(geometry) {
   if (!position || position.count < 3) return false;
 
   const currentUV = geometry.getAttribute("uv");
-  if (currentUV && currentUV.count === position.count) return true;
+  if (currentUV && currentUV.count === position.count) {
+    return { ready: true, generated: false };
+  }
 
   geometry.computeBoundingBox();
   const bounds = geometry.boundingBox;
@@ -38,13 +40,18 @@ function ensureAdminCaveTextureUV(geometry) {
   const vScale = 1 / Math.max(size[vAxis], 0.001);
   const uv = new Float32Array(position.count * 2);
 
+  const readPosition = (index, axis) => (
+    axis === 0 ? position.getX(index)
+      : axis === 1 ? position.getY(index)
+        : position.getZ(index)
+  );
   for (let i = 0; i < position.count; i++) {
-    uv[i * 2] = (position.getComponent(uAxis, i) - minima[uAxis]) * uScale;
-    uv[i * 2 + 1] = (position.getComponent(vAxis, i) - minima[vAxis]) * vScale;
+    uv[i * 2] = (readPosition(i, uAxis) - minima[uAxis]) * uScale;
+    uv[i * 2 + 1] = (readPosition(i, vAxis) - minima[vAxis]) * vScale;
   }
 
   geometry.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
-  return true;
+  return { ready: true, generated: true };
 }
 
 /**
@@ -140,19 +147,12 @@ export async function applyAdminCaveTextures(scene, {
     if (!object.isMesh || !object.geometry?.getAttribute?.("position")) return;
     meshCount++;
 
-    const hasUV = ensureAdminCaveTextureUV(object.geometry);
-    if (!hasUV) {
+    const uvResult = ensureAdminCaveTextureUV(object.geometry);
+    if (!uvResult?.ready) {
       skippedMeshes++;
       return;
     }
-    if (!object.geometry.userData?.adminCaveUVOriginal) {
-      if (!object.geometry.userData) object.geometry.userData = {};
-      if (!object.geometry.getAttribute("uv")?.userData?.source) {
-        // The counter is diagnostic only; UV data is left untouched after creation.
-      }
-      if (!object.geometry.userData.adminCaveHadUV) generatedUVMeshes++;
-      object.geometry.userData.adminCaveHadUV = true;
-    }
+    if (uvResult.generated) generatedUVMeshes++;
 
     const originalMaterials = Array.isArray(object.material)
       ? object.material
