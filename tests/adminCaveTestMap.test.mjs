@@ -320,6 +320,13 @@ test("finds a walkable fallback spawn when the cave has no individually identifi
     groundY:0
   });
   await collision.buildAcceleration();
+  const centerSupport=collision.getWalkableHeight(900,900,.1,{maxHeight:.25,maxDrop:.4,rayClearance:.25});
+  console.log("FALLBACK_DIAGNOSTIC",JSON.stringify({
+    bounds:Object.fromEntries(["minX","maxX","minY","maxY","minZ","maxZ"].map(key=>[key,collision.bounds[key]])),
+    meshBounds:collision.meshBounds.map(entry=>({min:entry.bounds.min.toArray(),max:entry.bounds.max.toArray()})),
+    centerSupport,
+    centerBlocked:centerSupport===null?null:collision.isBlocked(900,900,.3,centerSupport)
+  }));
 
   const placement=findAdminCaveWalkableSpawnPlacement(collision,{
     bounds,
