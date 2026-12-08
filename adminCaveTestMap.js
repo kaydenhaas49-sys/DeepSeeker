@@ -76,9 +76,11 @@ export function prepareAdminCaveTestMapScene(scene) {
 
 
 /**
- * Find the authored bridge inside the normalized cave and identify a safe
- * spawn point on its upper walk surface. Blender exports the bridge meshes
- * under Blender nodes with names beginning "Cube.001".
+ * Find a bridge-like walk surface from the imported geometry itself.
+ *
+ * FBX exports do not consistently preserve Blender object names or hierarchy.
+ * Search for thin, elongated, horizontal mesh surfaces instead of relying on
+ * Cube.001 / Cube.002 (or any other exporter-specific node name).
  */
 export function findAdminCaveBridgePlacement(scene, {
   spawnInset = 4,
@@ -94,117 +96,299 @@ export function findAdminCaveBridgePlacement(scene, {
   }
 
   scene.updateMatrixWorld(true);
-  const bridgeMeshes = new Set();
-  const bridgeNodePattern = /^Cube\.001(?:_|$)/;
-  const bridgePrimitivePattern = /^Cube\.002(?:_|$)/;
-  scene.traverse((object) => {
-    const names = [object.name, object.userData?.name].filter(
-      (name) => typeof name === "string" && name.length > 0
-    );
-    const isBridgeNode = names.some((name) => bridgeNodePattern.test(name));
-    const isBridgePrimitive = object.isMesh &&
-      names.some((name) => bridgePrimitivePattern.test(name));
+  const sceneBounds = new THREE.Box3().setFromObject(scene);
+  if (sceneBounds.isEmpty()) return null;
 
-    // Blender's object node is Cube.001; glTF names its mesh primitives
-    // Cube.002 (and Three.js adds suffixes for the material-split children).
-    if (isBridgeNode) {
-      object.traverse((child) => {
-        if (child.isMesh && child.geometry?.getAttribute("position")) {
-          bridgeMeshes.add(child);
-        }
-      });
-    }
-    // Also support loaders/exporters that expose primitive meshes directly
-    // without retaining the original Blender object node.
-    if (isBridgePrimitive && object.geometry?.getAttribute("position")) {
-      bridgeMeshes.add(object);
+  const sceneSize = sceneBounds.getSize(new THREE.Vector3());
+  const overallHorizontalSpan = Math.max(sceneSize.x, sceneSize.z, 0.001);
+  const meshes = [];
+  scene.traverse((object) => {
+    if (object.isMesh && object.geometry?.getAttribute("position")) {
+      meshes.push(object);
     }
   });
-  if (!bridgeMeshes.size) return null;
-
-  const bridgeMeshList = [...bridgeMeshes];
-  const bounds = new THREE.Box3().makeEmpty();
-  for (const mesh of bridgeMeshList) bounds.expandByObject(mesh);
-  if (bounds.isEmpty()) return null;
-
-  const size = bounds.getSize(new THREE.Vector3());
-  // The imported cave is already scaled to one-tenth size. The deck can therefore
-  // be much narrower and shorter than the source-model dimensions used by the
-  // original detector. Reject only degenerate geometry, not a valid scaled deck.
-  if (size.x < 0.015 || size.z < 0.3 || size.y < 0) return null;
-
-  const centerX = (bounds.min.x + bounds.max.x) * 0.5;
-  const inset = Math.min(spawnInset, Math.max(1.5, size.z * 0.32));
-  const zOffsets = [
-    inset,
-    inset + 0.75,
-    inset + 1.5,
-    inset + 2.25,
-    Math.min(size.z - 0.5, Math.max(inset + 3, size.z * 0.15)),
-  ];
-  const xOffsets = [0, -size.x * 0.15, size.x * 0.15, -size.x * 0.30, size.x * 0.30];
-  const rayY = bounds.max.y + rayStartHeight;
-  if (!Number.isFinite(rayY) || rayY <= bounds.min.y) return null;
+  if (!meshes.length) return null;
 
   const raycaster = new THREE.Raycaster();
-  raycaster.near = 0.001;
-  raycaster.far = rayY - bounds.min.y + 0.18;
-  raycaster.set(
-    new THREE.Vector3(),
-    new THREE.Vector3(0, -1, 0)
-  );
   const normalMatrix = new THREE.Matrix3();
+  const candidates = [];
+  const shortFractions = [0.3, 0.5, 0.7];
+  const longFractions = [0.12, 0.3, 0.5, 0.7, 0.88];
 
-  for (const zOffset of zOffsets) {
-    const z = Math.min(bounds.max.z - 0.5, bounds.min.z + zOffset);
-    for (const xOffset of xOffsets) {
-      const x = THREE.MathUtils.clamp(
-        centerX + xOffset,
-        bounds.min.x + 0.05,
-        bounds.max.x - 0.05
-      );
-      raycaster.ray.origin.set(x, rayY, z);
-      const hits = raycaster.intersectObjects(bridgeMeshList, false);
-      let support = null;
+  for (const mesh of meshes) {
+    mesh.updateWorldMatrix(true, false);
+    const bounds = new THREE.Box3().setFromObject(mesh);
+    if (bounds.isEmpty()) continue;
 
-      for (const hit of hits) {
-        if (!hit.face || !hit.object) continue;
-        normalMatrix.getNormalMatrix(hit.object.matrixWorld);
-        const normalY = hit.face.normal.clone()
-          .applyMatrix3(normalMatrix)
-          .normalize().y;
+    const size = bounds.getSize(new THREE.Vector3());
+    const longAxis = size.x >= size.z ? "x" : "z";
+    const length = Math.max(size.x, size.z);
+    const width = Math.min(size.x, size.z);
+    const aspectRatio = length / Math.max(width, 0.001);
 
-        // The exported bridge deck has reversed triangle winding. Accept either
-        // face orientation while still requiring a near-horizontal surface.
-        if (Math.abs(normalY) < 0.55) continue;
-        if (hit.point.y < bounds.min.y - 0.04 ||
-            hit.point.y > bounds.min.y + maxSurfaceHeight) continue;
+    // A deck is a long, relatively thin horizontal surface. Vertical cave
+    // walls, stalagmites, and the whole-cave shell do not pass these checks.
+    if (
+      !Number.isFinite(length) ||
+      !Number.isFinite(width) ||
+      length < 0.55 ||
+      width < 0.035 ||
+      aspectRatio < 1.35 ||
+      length > overallHorizontalSpan * 0.98 ||
+      size.y > Math.max(2.25, width * 4.25)
+    ) {
+      continue;
+    }
 
-        // Prefer the lowest horizontal surface in the bridge's lower band.
-        // This avoids choosing the cross-bracing above the actual deck.
-        if (!support || hit.point.y < support.y) {
-          support = { y: hit.point.y };
+    const shortMin = longAxis === "x" ? bounds.min.z : bounds.min.x;
+    const shortMax = longAxis === "x" ? bounds.max.z : bounds.max.x;
+    const longMin = longAxis === "x" ? bounds.min.x : bounds.min.z;
+    const longMax = longAxis === "x" ? bounds.max.x : bounds.max.z;
+    const rayY = bounds.max.y + Math.max(rayStartHeight, size.y + 0.08);
+    raycaster.near = 0.001;
+    raycaster.far = rayY - bounds.min.y + 0.12;
+
+    const supportPoints = [];
+    for (const shortFraction of shortFractions) {
+      for (const longFraction of longFractions) {
+        const short = THREE.MathUtils.lerp(shortMin, shortMax, shortFraction);
+        const along = THREE.MathUtils.lerp(longMin, longMax, longFraction);
+        const x = longAxis === "x" ? along : short;
+        const z = longAxis === "x" ? short : along;
+
+        raycaster.set(
+          new THREE.Vector3(x, rayY, z),
+          new THREE.Vector3(0, -1, 0)
+        );
+        const hits = raycaster.intersectObject(mesh, false);
+        let support = null;
+
+        for (const hit of hits) {
+          if (!hit.face || !hit.object) continue;
+          normalMatrix.getNormalMatrix(hit.object.matrixWorld);
+          const normalY = hit.face.normal.clone()
+            .applyMatrix3(normalMatrix)
+            .normalize().y;
+
+          // FBX files can contain reversed triangle winding. Both orientations
+          // are acceptable here, but the surface must still be near-horizontal.
+          if (Math.abs(normalY) < 0.58) continue;
+          if (
+            hit.point.y < bounds.min.y - 0.06 ||
+            hit.point.y > bounds.min.y + Math.max(maxSurfaceHeight, size.y + 0.12)
+          ) {
+            continue;
+          }
+
+          // Prefer the lowest horizontal surface in the deck's lower band;
+          // this avoids choosing cross-bracing or an upper rail.
+          if (!support || hit.point.y < support.y) {
+            support = { x, z, y: hit.point.y };
+          }
         }
-      }
 
-      if (!support) continue;
-      return Object.freeze({
-        x,
-        z,
-        deckY: support.y,
-        bounds: Object.freeze({
-          minX: bounds.min.x,
-          maxX: bounds.max.x,
-          minY: bounds.min.y,
-          maxY: bounds.max.y,
-          minZ: bounds.min.z,
-          maxZ: bounds.max.z,
-        }),
+        if (support) supportPoints.push(support);
+      }
+    }
+
+    if (supportPoints.length < 4) continue;
+
+    const heights = supportPoints.map((point) => point.y).sort((a, b) => a - b);
+    const medianY = heights[Math.floor(heights.length / 2)];
+    const coherenceTolerance = Math.max(0.14, Math.min(0.6, size.y * 0.12 + 0.1));
+    const coherentPoints = supportPoints.filter(
+      (point) => Math.abs(point.y - medianY) <= coherenceTolerance
+    );
+    const sampledSections = new Set(coherentPoints.map((point) => {
+      const along = longAxis === "x" ? point.x : point.z;
+      return Math.round(((along - longMin) / Math.max(length, 0.001)) * 4);
+    }));
+    if (coherentPoints.length < 4 || sampledSections.size < 3) continue;
+
+    const coverage = coherentPoints.length / (shortFractions.length * longFractions.length);
+    const crossExtent = longAxis === "x" ? sceneSize.z : sceneSize.x;
+    const widthFraction = width / Math.max(crossExtent, width, 0.001);
+    const heightFraction = THREE.MathUtils.clamp(
+      (medianY - sceneBounds.min.y) / Math.max(sceneSize.y, 0.001),
+      0,
+      1
+    );
+
+    // Narrow, continuous, elevated surfaces score above the cave shell or a
+    // broad ground slab when both happen to contain horizontal triangles.
+    const score =
+      length *
+      Math.sqrt(aspectRatio) *
+      (0.35 + coverage) *
+      (1.3 - 0.7 * widthFraction) *
+      (1 + 0.12 * heightFraction);
+
+    candidates.push({
+      score,
+      bounds,
+      longAxis,
+      longMin,
+      length,
+      width,
+      points: coherentPoints,
+      medianY,
+    });
+  }
+
+  if (!candidates.length) return null;
+  candidates.sort((a, b) => b.score - a.score);
+  const best = candidates[0];
+
+  // Spawn near the entrance end, but clamp the inset to the actual deck size.
+  const inset = THREE.MathUtils.clamp(
+    spawnInset,
+    best.width * 0.75,
+    best.length * 0.42
+  );
+  const targetAlong = best.longMin + inset;
+  const targetShort = best.longAxis === "x"
+    ? (best.bounds.min.z + best.bounds.max.z) * 0.5
+    : (best.bounds.min.x + best.bounds.max.x) * 0.5;
+  const point = best.points.reduce((closest, candidate) => {
+    const along = best.longAxis === "x" ? candidate.x : candidate.z;
+    const across = best.longAxis === "x" ? candidate.z : candidate.x;
+    const score =
+      ((along - targetAlong) / Math.max(best.length, 0.001)) ** 2 +
+      ((across - targetShort) / Math.max(best.width, 0.001)) ** 2;
+    return !closest || score < closest.score
+      ? { score, point: candidate }
+      : closest;
+  }, null).point;
+
+  const size = best.bounds.getSize(new THREE.Vector3());
+  return Object.freeze({
+    x: point.x,
+    z: point.z,
+    deckY: point.y,
+    source: "geometry-surface",
+    bounds: Object.freeze({
+      minX: best.bounds.min.x,
+      maxX: best.bounds.max.x,
+      minY: best.bounds.min.y,
+      maxY: best.bounds.max.y,
+      minZ: best.bounds.min.z,
+      maxZ: best.bounds.max.z,
+    }),
+    dimensions: Object.freeze({
+      width: size.x,
+      height: size.y,
+      length: size.z,
+    }),
+  });
+}
+
+/**
+ * Fallback spawn search used when the FBX has no single mesh that looks like
+ * a bridge deck. It finds an open, horizontal walk surface across the imported
+ * cave rather than refusing to load the entire test map.
+ *
+ * Returned coordinates are local to the cave, ready for the map-root transform.
+ */
+export function findAdminCaveWalkableSpawnPlacement(collision, {
+  bounds,
+  origin = new THREE.Vector3(),
+  rootScale = 1,
+  gridSize = 17,
+  clearanceRadius = 0.3,
+} = {}) {
+  if (
+    !collision ||
+    typeof collision.getWalkableHeight !== "function" ||
+    typeof collision.isBlocked !== "function"
+  ) {
+    throw new TypeError("A prepared cave collision system is required.");
+  }
+  if (
+    !bounds ||
+    !origin?.isVector3 ||
+    !Number.isFinite(rootScale) ||
+    rootScale <= 0 ||
+    !Number.isInteger(gridSize) ||
+    gridSize < 5 ||
+    !Number.isFinite(clearanceRadius) ||
+    clearanceRadius <= 0
+  ) {
+    throw new TypeError("Fallback spawn settings are invalid.");
+  }
+  if (!collision.accelerationReady || collision.disposed) return null;
+
+  const worldBounds = {
+    minX: origin.x + bounds.minX * rootScale,
+    maxX: origin.x + bounds.maxX * rootScale,
+    minY: origin.y + bounds.minY * rootScale,
+    maxY: origin.y + bounds.maxY * rootScale,
+    minZ: origin.z + bounds.minZ * rootScale,
+    maxZ: origin.z + bounds.maxZ * rootScale,
+  };
+  const width = worldBounds.maxX - worldBounds.minX;
+  const height = worldBounds.maxY - worldBounds.minY;
+  const length = worldBounds.maxZ - worldBounds.minZ;
+  if (width <= clearanceRadius * 2 || length <= clearanceRadius * 2 || height < 0) {
+    return null;
+  }
+
+  // Aim slightly above the lower half so a raised platform is preferred over
+  // the cave's lowest shell surface, while excluding the ceiling region.
+  const targetY = worldBounds.minY + Math.max(0.1, height * 0.42);
+  const maxHeight = Math.max(0.25, height * 0.34);
+  const maxDrop = Math.max(0.4, height * 0.58);
+  const centerX = (worldBounds.minX + worldBounds.maxX) * 0.5;
+  const centerZ = (worldBounds.minZ + worldBounds.maxZ) * 0.5;
+  let best = null;
+
+  for (let iz = 1; iz < gridSize - 1; iz++) {
+    const zFraction = iz / (gridSize - 1);
+    const z = THREE.MathUtils.lerp(
+      worldBounds.minZ + clearanceRadius,
+      worldBounds.maxZ - clearanceRadius,
+      zFraction
+    );
+
+    for (let ix = 1; ix < gridSize - 1; ix++) {
+      const xFraction = ix / (gridSize - 1);
+      const x = THREE.MathUtils.lerp(
+        worldBounds.minX + clearanceRadius,
+        worldBounds.maxX - clearanceRadius,
+        xFraction
+      );
+      const supportY = collision.getWalkableHeight(x, z, targetY, {
+        maxHeight,
+        maxDrop,
+        rayClearance: 0.25,
       });
+      if (!Number.isFinite(supportY)) continue;
+      if (collision.isBlocked(x, z, clearanceRadius, supportY)) continue;
+
+      const centerDistance = Math.hypot(
+        (x - centerX) / Math.max(width * 0.5, 0.001),
+        (z - centerZ) / Math.max(length * 0.5, 0.001)
+      );
+      const elevation = (supportY - worldBounds.minY) / Math.max(height, 0.001);
+      const score = elevation * 0.65 - centerDistance * 0.12;
+      if (!best || score > best.score) best = { score, x, z, supportY };
     }
   }
 
-  return null;
+  if (!best) return null;
+  return Object.freeze({
+    x: (best.x - origin.x) / rootScale,
+    z: (best.z - origin.z) / rootScale,
+    deckY: (best.supportY - origin.y) / rootScale,
+    source: "walkable-surface-fallback",
+    bounds: Object.freeze({
+      minX: bounds.minX,
+      maxX: bounds.maxX,
+      minY: bounds.minY,
+      maxY: bounds.maxY,
+      minZ: bounds.minZ,
+      maxZ: bounds.maxZ,
+    }),
+  });
 }
 
 /**
@@ -325,7 +509,7 @@ export class AdminCaveTestMapCollision {
       if(!hit.face||!hit.object)continue;
       normalMatrix.getNormalMatrix(hit.object.matrixWorld);
       const normal=hit.face.normal.clone().applyMatrix3(normalMatrix).normalize();
-      if(normal.y<.55||
+      if(Math.abs(normal.y)<.55||
          hit.point.y>groundY+maxHeight||
          hit.point.y<groundY-maxDrop)continue;
       const delta=Math.abs(hit.point.y-groundY);
