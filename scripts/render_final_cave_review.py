@@ -1,27 +1,27 @@
 #!/usr/bin/env python3
-"""Render non-destructive, material-aware review views of the DeepSeeker cave.
+"""Render non-destructive, material-aware review views of the DeepSeeker FBX cave.
 
 Run from the DeepSeeker repository root:
-  blender -b assets/environment_sources/final_cave/Cave.blend \
-    --python scripts/render_final_cave_review.py
+  blender -b --factory-startup --python scripts/render_final_cave_review.py
 
-Review-only cameras/lights are created in memory. The source .blend is never
-saved or modified. Cycles CPU is used so the review works without a GPU.
+The FBX is imported into a temporary Blender session. Review-only cameras and
+lights are created in memory; the source FBX is never modified. Cycles CPU is
+used so the review works without a GPU.
 """
 from pathlib import Path
-import sys
 import bpy
 from mathutils import Vector
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from cave_texture_utils import relink_cave_textures
-
 ROOT = Path(__file__).resolve().parents[1]
+SOURCE = ROOT / "assets" / "environment_sources" / "final_cave" / "cave.fbx"
 OUT = ROOT / "assets" / "environment_sources" / "final_cave" / "review"
 OUT.mkdir(parents=True, exist_ok=True)
 
+if not SOURCE.is_file() or SOURCE.stat().st_size == 0:
+    raise RuntimeError("The uploaded cave.fbx source is missing or empty.")
+
+bpy.ops.import_scene.fbx(filepath=str(SOURCE))
 scene = bpy.context.scene
-relink_cave_textures(ROOT / "assets", strict=False)
 objects = [o for o in bpy.data.objects if o.type == "MESH" and o.visible_get()]
 if not objects:
     raise RuntimeError("No visible mesh objects found in the cave scene.")
@@ -36,7 +36,7 @@ center = (mins + maxs) * 0.5
 size = maxs - mins
 span = max(size.x, size.y, size.z, 1.0)
 
-print("\n========== FINAL CAVE REVIEW ==========")
+print("\n========== FINAL CAVE FBX REVIEW ==========")
 print("Output:", OUT)
 print("Visible mesh objects:", len(objects))
 print("World bounds min:", tuple(round(v, 3) for v in mins))
@@ -246,4 +246,4 @@ print("Review renders written:")
 for filename, _, _, _, _ in views:
     print(" -", OUT / filename)
 print("Texture audit:", audit_path)
-print("\nOriginal .blend was not saved or modified.")
+print("\nOriginal FBX was not modified.")
