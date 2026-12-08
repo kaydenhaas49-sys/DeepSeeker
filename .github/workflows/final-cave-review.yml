@@ -5,10 +5,8 @@ on:
     branches:
       - final-attempt-one
     paths:
-      - "assets/environment_sources/final_cave/Cave.blend"
+      - "assets/environment_sources/final_cave/cave.fbx"
       - "scripts/render_final_cave_review.py"
-      - "scripts/cave_texture_utils.py"
-      - "assets/**"
       - ".github/workflows/final-cave-review.yml"
   workflow_dispatch:
 
@@ -46,18 +44,17 @@ jobs:
           tar -xJf /tmp/blender-5.2.2-linux-x64.tar.xz -C /tmp
           /tmp/blender-5.2.2-linux-x64/blender --background --factory-startup --python-expr "import bpy; print('BLENDER_VERSION=' + bpy.app.version_string)"
 
-      - name: Verify Git LFS source file
+      - name: Verify FBX source file
         run: |
-          test -s assets/environment_sources/final_cave/Cave.blend
-          file assets/environment_sources/final_cave/Cave.blend
-          ls -lh assets/environment_sources/final_cave/Cave.blend
-          git lfs ls-files
+          test -s assets/environment_sources/final_cave/cave.fbx
+          file assets/environment_sources/final_cave/cave.fbx
+          ls -lh assets/environment_sources/final_cave/cave.fbx
 
       - name: Render cave review images
         run: |
           xvfb-run --auto-servernum --server-args="-screen 0 1600x1200x24" \
             /tmp/blender-5.2.2-linux-x64/blender \
-              --background assets/environment_sources/final_cave/Cave.blend \
+              --background --factory-startup \
               --python scripts/render_final_cave_review.py
 
       - name: Upload review renders
