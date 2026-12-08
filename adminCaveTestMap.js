@@ -70,16 +70,12 @@ export async function applyAdminCaveTextures(scene, {
 
   const image = new Image();
   image.decoding = "async";
-  const imageLoaded = new Promise((resolve, reject) => {
+  await new Promise((resolve, reject) => {
     image.onload = resolve;
     image.onerror = () => reject(new Error("The cave rock texture could not be loaded."));
+    image.src = ADMIN_CAVE_TEST_MAP_TEXTURE_URL;
   });
-  image.src = ADMIN_CAVE_TEST_MAP_TEXTURE_URL;
-  if (typeof image.decode === "function") {
-    await image.decode();
-  } else {
-    await imageLoaded;
-  }
+  if (typeof image.decode === "function") await image.decode();
 
   const sourceWidth = image.naturalWidth || image.width;
   const sourceHeight = image.naturalHeight || image.height;
