@@ -403,10 +403,17 @@ export class AdminCaveTestMapCollision {
     if(!scene||scene.isObject3D!==true)throw new TypeError("A Three.js cave scene is required.");
     if(!bounds||!Number.isFinite(rootScale)||rootScale<=0||!Number.isFinite(groundY))throw new TypeError("Cave bounds, a positive root scale, and a finite ground height are required.");
     this.meshes=[];
+    this.meshBounds=[];
     this.bvhGeometries=new Set();
+    scene.updateMatrixWorld(true);
     scene.traverse(object=>{
       if(object.isMesh&&object.geometry&&object.geometry.getAttribute("position")){
+        object.updateWorldMatrix(true,false);
         this.meshes.push(object);
+        this.meshBounds.push({
+          mesh:object,
+          bounds:new THREE.Box3().setFromObject(object)
+        });
       }
     });
     if(!this.meshes.length)throw new Error("The cave needs at least one collision mesh.");
@@ -438,6 +445,20 @@ export class AdminCaveTestMapCollision {
     this.originScratch=new THREE.Vector3();
     this.rayOriginScratch=new THREE.Vector3();
     this.rayDirectionScratch=new THREE.Vector3();
+  }
+
+  getNearbyMeshes(minX,maxX,minY,maxY,minZ,maxZ){
+    const nearby=[];
+    for(const entry of this.meshBounds){
+      const b=entry.bounds;
+      if(
+        b.max.x<minX||b.min.x>maxX||
+        b.max.y<minY||b.min.y>maxY||
+        b.max.z<minZ||b.min.z>maxZ
+      )continue;
+      nearby.push(entry.mesh);
+    }
+    return nearby;
   }
 
   /**
@@ -493,11 +514,17 @@ export class AdminCaveTestMapCollision {
     // a truss beam above the deck and hide the actual walk surface in the same
     // merged mesh. Inspect all crossings and choose the surface nearest the
     // player's current ground height. Absolute normal accepts reversed faces.
+    const nearbyMeshes=this.getNearbyMeshes(
+      x-.06,x+.06,
+      groundY-maxDrop,groundY+maxHeight+rayClearance,
+      z-.06,z+.06
+    );
+    if(!nearbyMeshes.length)return null;
     const firstHitOnly=this.raycaster.firstHitOnly;
     this.raycaster.firstHitOnly=false;
     let hits;
     try{
-      hits=this.raycaster.intersectObjects(this.meshes,false);
+      hits=this.raycaster.intersectObjects(nearbyMeshes,false);
     }finally{
       this.raycaster.firstHitOnly=firstHitOnly;
     }
@@ -532,12 +559,19 @@ export class AdminCaveTestMapCollision {
     )return true;
 
     const far=safeRadius+.12;
+    const nearbyMeshes=this.getNearbyMeshes(
+      x-far,x+far,
+      groundY+Math.min(...this.probeHeights)-far,
+      groundY+Math.max(...this.probeHeights)+far,
+      z-far,z+far
+    );
+    if(!nearbyMeshes.length)return false;
     for(const height of this.probeHeights){
       this.originScratch.set(x,groundY+height,z);
       for(const direction of this.directions){
         this.raycaster.set(this.originScratch,direction);
         this.raycaster.far=far;
-        const hits=this.raycaster.intersectObjects(this.meshes,false);
+        const hits=this.raycaster.intersectObjects(nearbyMeshes,false);
         if(hits.length&&hits[0].distance<=far)return true;
       }
     }
@@ -553,5 +587,6 @@ export class AdminCaveTestMapCollision {
     }
     this.bvhGeometries.clear();
     this.meshes.length=0;
+    this.meshBounds.length=0;
   }
 }
