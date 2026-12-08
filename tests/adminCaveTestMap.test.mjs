@@ -379,8 +379,9 @@ test("loads the committed cave FBX and builds collision from its actual meshes",
   }
   assert.ok(loaded?.isObject3D,"FBXLoader must return a Three.js scene");
 
-  const prepared=prepareAdminCaveTestMapScene(loaded);
-  assert.ok(prepared.dimensions.width>50&&prepared.dimensions.width<80,
+  const bridge=findAdminCaveBridgePlacement(prepared.scene);
+  const preparedDimensions=prepared.dimensions;
+  assert.ok(preparedDimensions.width>50&&preparedDimensions.width<80,
     "the FBX lateral span must be normalized into the expected Blender-scale range");
   assert.ok(prepared.dimensions.height>40&&prepared.dimensions.height<65,
     "the FBX vertical span must not retain its 100x unit mismatch");
@@ -399,7 +400,6 @@ test("loads the committed cave FBX and builds collision from its actual meshes",
   });
   try{
     await collision.buildAcceleration();
-    const bridge=findAdminCaveBridgePlacement(prepared.scene);
     const hasPlayerClearance=(candidate)=>{
       if(!candidate)return false;
       const x=root.position.x+candidate.x*root.scale.x;
