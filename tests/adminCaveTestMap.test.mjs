@@ -269,3 +269,26 @@ test("cave BVH preparation can be cancelled between geometry batches",async()=>{
   collision.dispose();
   assert.equal(collision.meshes.length,0);
 });
+
+
+test("finds the bridge after the cave and deck are both scaled to one-tenth size",()=>{
+  const scene=new THREE.Group();
+  const deckGeometry=new THREE.PlaneGeometry(.061,1.25);
+  deckGeometry.rotateX(-Math.PI/2);
+  const bridge=new THREE.Mesh(
+    deckGeometry,
+    new THREE.MeshBasicMaterial({side:THREE.DoubleSide})
+  );
+  bridge.name="Cube.001";
+  bridge.position.set(.025,.3,-.625);
+  scene.add(bridge);
+  scene.updateMatrixWorld(true);
+
+  const placement=findAdminCaveBridgePlacement(scene);
+  assert.ok(placement,
+    "a valid 0.061-by-1.25-unit deck must remain detectable after FBX normalization");
+  assert.ok(Math.abs(placement.x-.025)<1e-8);
+  assert.ok(Math.abs(placement.deckY-.3)<1e-6);
+  assert.ok(placement.z>placement.bounds.minZ);
+  assert.ok(placement.z<placement.bounds.maxZ);
+});
