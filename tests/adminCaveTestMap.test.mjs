@@ -431,7 +431,24 @@ test("loads the committed cave FBX and builds collision from its actual meshes",
       preparedBounds:prepared.bounds,
       deckDimensions:bridge?.dimensions||null,
       meshCount:collision.meshes.length,
-      uniqueGeometryCount:new Set(collision.meshes.map(mesh=>mesh.geometry)).size
+      uniqueGeometryCount:new Set(collision.meshes.map(mesh=>mesh.geometry)).size,
+      largestMeshBounds:collision.meshBounds
+        .map(({mesh,bounds})=>{
+          const size=bounds.getSize(new THREE.Vector3());
+          return {
+            name:mesh.name,
+            size:{x:size.x,y:size.y,z:size.z},
+            center:bounds.getCenter(new THREE.Vector3()).toArray(),
+            min:bounds.min.toArray(),
+            max:bounds.max.toArray(),
+            vertices:mesh.geometry.getAttribute("position")?.count||0,
+            triangles:mesh.geometry.index
+              ?mesh.geometry.index.count/3
+              :(mesh.geometry.getAttribute("position")?.count||0)/3
+          };
+        })
+        .sort((a,b)=>(b.size.x*b.size.z)-(a.size.x*a.size.z))
+        .slice(0,24)
     }));
     const worldX=root.position.x+placement.x*root.scale.x;
     const worldZ=root.position.z+placement.z*root.scale.z;
