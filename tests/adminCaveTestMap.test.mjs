@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
+import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
+import { readFile } from "node:fs/promises";
 import {
   ADMIN_CAVE_TEST_MAP_FBX_URL,
   ADMIN_CAVE_TEST_MAP_SCALE,
@@ -280,7 +282,7 @@ test("finds a narrow FBX bridge after both cave and deck are scaled to one-tenth
     deckGeometry,
     new THREE.MeshBasicMaterial({side:THREE.DoubleSide})
   );
-  bridge.name="Cube.001";
+  bridge.name="FBX_Walkway_Segment";
   bridge.position.set(.025,.3,-.625);
   scene.add(bridge);
   scene.updateMatrixWorld(true);
@@ -320,14 +322,8 @@ test("finds a walkable fallback spawn when the cave has no individually identifi
     groundY:0
   });
   await collision.buildAcceleration();
-  const centerSupport=collision.getWalkableHeight(900,900,.1,{maxHeight:.25,maxDrop:.4,rayClearance:.25});
-  console.log("FALLBACK_DIAGNOSTIC",JSON.stringify({
-    bounds:Object.fromEntries(["minX","maxX","minY","maxY","minZ","maxZ"].map(key=>[key,collision.bounds[key]])),
-    meshBounds:collision.meshBounds.map(entry=>({min:entry.bounds.min.toArray(),max:entry.bounds.max.toArray()})),
-    centerSupport,
-    centerBlocked:centerSupport===null?null:collision.isBlocked(900,900,.3,centerSupport)
-  }));
-
+  assert.ok(Object.values(collision.bounds).every(Number.isFinite),
+    "Box3 bounds must be normalized before constructing world collision bounds");
   const placement=findAdminCaveWalkableSpawnPlacement(collision,{
     bounds,
     origin:mapRoot.position,
@@ -360,4 +356,53 @@ test("walkable height accepts reversed FBX triangle winding",async()=>{
 
   assert.ok(Math.abs(collision.getWalkableHeight(0,0,.6)-.6)<1e-6);
   collision.dispose();
+});
+
+test("loads the committed cave FBX and builds collision from its actual meshes",async()=>{
+  const source=await readFile(new URL("../assets/environment_sources/final_cave/cave.fbx",import.meta.url));
+  const arrayBuffer=source.buffer.slice(
+    source.byteOffset,
+    source.byteOffset+source.byteLength
+  );
+  const loaded=new FBXLoader().parse(arrayBuffer,"");
+  assert.ok(loaded?.isObject3D,"FBXLoader must return a Three.js scene");
+
+  const prepared=prepareAdminCaveTestMapScene(loaded);
+  const root=new THREE.Group();
+  root.scale.setScalar(1.5);
+  root.add(prepared.scene);
+  root.updateMatrixWorld(true);
+
+  const collision=new AdminCaveTestMapCollision(prepared.scene,{
+    bounds:prepared.bounds,
+    origin:root.position,
+    rootScale:root.scale.x,
+    groundY:0
+  });
+  try{
+    await collision.buildAcceleration();
+    const bridge=findAdminCaveBridgePlacement(prepared.scene);
+    const placement=bridge||findAdminCaveWalkableSpawnPlacement(collision,{
+      bounds:prepared.bounds,
+      origin:root.position,
+      rootScale:root.scale.x,
+      gridSize:19,
+      clearanceRadius:.34
+    });
+    assert.ok(placement,"the real FBX must provide a deck or another clear walkable spawn");
+    const worldX=root.position.x+placement.x*root.scale.x;
+    const worldZ=root.position.z+placement.z*root.scale.z;
+    const worldY=root.position.y+placement.deckY*root.scale.y;
+    assert.equal(collision.isBlocked(worldX,worldZ,.34,worldY),false,
+      "the selected FBX surface must have player clearance");
+    const supportY=collision.getWalkableHeight(worldX,worldZ,worldY,{
+      maxHeight:.2,maxDrop:.35,rayClearance:.25
+    });
+    assert.ok(Number.isFinite(supportY),
+      "the player spawn must be supported by a real FBX triangle");
+    assert.ok(Math.abs(supportY-worldY)<.08,
+      "the spawn height must match the real FBX walk surface");
+  }finally{
+    collision.dispose();
+  }
 });

@@ -80,7 +80,7 @@ export function prepareAdminCaveTestMapScene(scene) {
  *
  * FBX exports do not consistently preserve Blender object names or hierarchy.
  * Search for thin, elongated, horizontal mesh surfaces instead of relying on
- * Cube.001 / Cube.002 (or any other exporter-specific node name).
+ * any exporter-specific object or mesh name.
  */
 export function findAdminCaveBridgePlacement(scene, {
   spawnInset = 4,
@@ -288,6 +288,25 @@ export function findAdminCaveBridgePlacement(scene, {
  *
  * Returned coordinates are local to the cave, ready for the map-root transform.
  */
+function normalizeAdminCaveBounds(bounds) {
+  const normalized = {
+    minX: bounds?.minX ?? bounds?.min?.x,
+    maxX: bounds?.maxX ?? bounds?.max?.x,
+    minY: bounds?.minY ?? bounds?.min?.y,
+    maxY: bounds?.maxY ?? bounds?.max?.y,
+    minZ: bounds?.minZ ?? bounds?.min?.z,
+    maxZ: bounds?.maxZ ?? bounds?.max?.z,
+  };
+  return Object.values(normalized).every(Number.isFinite) ? normalized : null;
+}
+
+/**
+ * Fallback spawn search when no single mesh can be identified as a bridge.
+ * Samples the actual imported mesh bounds as well as a cave-wide grid, so a
+ * narrow walk surface is not lost between widely spaced global grid points.
+ *
+ * Returned coordinates are local to the cave, ready for the map-root transform.
+ */
 export function findAdminCaveWalkableSpawnPlacement(collision, {
   bounds,
   origin = new THREE.Vector3(),
@@ -302,8 +321,9 @@ export function findAdminCaveWalkableSpawnPlacement(collision, {
   ) {
     throw new TypeError("A prepared cave collision system is required.");
   }
+  const localBounds = normalizeAdminCaveBounds(bounds);
   if (
-    !bounds ||
+    !localBounds ||
     !origin?.isVector3 ||
     !Number.isFinite(rootScale) ||
     rootScale <= 0 ||
@@ -317,12 +337,12 @@ export function findAdminCaveWalkableSpawnPlacement(collision, {
   if (!collision.accelerationReady || collision.disposed) return null;
 
   const worldBounds = {
-    minX: origin.x + bounds.minX * rootScale,
-    maxX: origin.x + bounds.maxX * rootScale,
-    minY: origin.y + bounds.minY * rootScale,
-    maxY: origin.y + bounds.maxY * rootScale,
-    minZ: origin.z + bounds.minZ * rootScale,
-    maxZ: origin.z + bounds.maxZ * rootScale,
+    minX: origin.x + localBounds.minX * rootScale,
+    maxX: origin.x + localBounds.maxX * rootScale,
+    minY: origin.y + localBounds.minY * rootScale,
+    maxY: origin.y + localBounds.maxY * rootScale,
+    minZ: origin.z + localBounds.minZ * rootScale,
+    maxZ: origin.z + localBounds.maxZ * rootScale,
   };
   const width = worldBounds.maxX - worldBounds.minX;
   const height = worldBounds.maxY - worldBounds.minY;
@@ -331,45 +351,109 @@ export function findAdminCaveWalkableSpawnPlacement(collision, {
     return null;
   }
 
-  // Aim slightly above the lower half so a raised platform is preferred over
-  // the cave's lowest shell surface, while excluding the ceiling region.
+  // Keep candidates on the lower part of the cavern, away from the roof.
   const targetY = worldBounds.minY + Math.max(0.1, height * 0.42);
   const maxHeight = Math.max(0.25, height * 0.34);
   const maxDrop = Math.max(0.4, height * 0.58);
+  const lowerSurfaceLimit = worldBounds.minY + Math.max(1, height * 0.78);
   const centerX = (worldBounds.minX + worldBounds.maxX) * 0.5;
   const centerZ = (worldBounds.minZ + worldBounds.maxZ) * 0.5;
   let best = null;
 
+  const evaluate = (x, z, referenceY, above, below, shapeBonus = 0) => {
+    if (
+      x < worldBounds.minX + clearanceRadius ||
+      x > worldBounds.maxX - clearanceRadius ||
+      z < worldBounds.minZ + clearanceRadius ||
+      z > worldBounds.maxZ - clearanceRadius
+    ) return;
+
+    const supportY = collision.getWalkableHeight(x, z, referenceY, {
+      maxHeight: above,
+      maxDrop: below,
+      rayClearance: 0.25,
+    });
+    if (!Number.isFinite(supportY) || supportY > lowerSurfaceLimit) return;
+    if (collision.isBlocked(x, z, clearanceRadius, supportY)) return;
+
+    const centerDistance = Math.hypot(
+      (x - centerX) / Math.max(width * 0.5, 0.001),
+      (z - centerZ) / Math.max(length * 0.5, 0.001)
+    );
+    const elevation = (supportY - worldBounds.minY) / Math.max(height, 0.001);
+    const score = elevation * 0.65 - centerDistance * 0.12 + shapeBonus;
+    if (!best || score > best.score) best = { score, x, z, supportY };
+  };
+
+  // Prioritize plausible horizontal surfaces found in the real FBX mesh bounds.
+  // A few samples along each mesh's long axis are enough to cover a narrow deck
+  // without doing a costly dense scan over the full cave footprint.
+  const surfaceCandidates = [];
+  for (const entry of collision.meshBounds || []) {
+    const b = entry.bounds;
+    if (!b?.min || !b?.max) continue;
+    const sizeX = b.max.x - b.min.x;
+    const sizeY = b.max.y - b.min.y;
+    const sizeZ = b.max.z - b.min.z;
+    const shortExtent = Math.min(sizeX, sizeZ);
+    const longExtent = Math.max(sizeX, sizeZ);
+    if (
+      ![sizeX, sizeY, sizeZ].every(Number.isFinite) ||
+      shortExtent < Math.max(0.2, clearanceRadius * 1.35) ||
+      sizeY > Math.max(2.5, shortExtent * 0.65) ||
+      b.max.y < worldBounds.minY ||
+      b.max.y > lowerSurfaceLimit
+    ) continue;
+
+    const aspect = longExtent / Math.max(shortExtent, 0.001);
+    const flatness = sizeY / Math.max(shortExtent, 0.001);
+    surfaceCandidates.push({
+      bounds: b,
+      aspect,
+      flatness,
+      rank: Math.log1p(sizeX * sizeZ) + Math.min(2, Math.log1p(aspect)) - flatness * 0.35,
+    });
+  }
+  surfaceCandidates.sort((a, b) => b.rank - a.rank);
+
+  for (const candidate of surfaceCandidates.slice(0, 240)) {
+    const b = candidate.bounds;
+    const fractions = candidate.bounds.max.x - candidate.bounds.min.x >=
+      candidate.bounds.max.z - candidate.bounds.min.z
+      ? [[0.2, 0.5], [0.5, 0.5], [0.8, 0.5]]
+      : [[0.5, 0.2], [0.5, 0.5], [0.5, 0.8]];
+    const candidateDrop = Math.max(
+      0.55,
+      Math.min(height * 0.36, (b.max.y - b.min.y) + 0.45)
+    );
+    const shapeBonus = Math.min(0.07, Math.log1p(candidate.aspect) * 0.025);
+    for (const [fx, fz] of fractions) {
+      evaluate(
+        THREE.MathUtils.lerp(b.min.x, b.max.x, fx),
+        THREE.MathUtils.lerp(b.min.z, b.max.z, fz),
+        b.max.y,
+        0.28,
+        candidateDrop,
+        shapeBonus
+      );
+    }
+  }
+
+  // Keep a broad grid for floors built from many small meshes or merged shell
+  // geometry whose individual mesh bounds do not resemble a deck.
   for (let iz = 1; iz < gridSize - 1; iz++) {
-    const zFraction = iz / (gridSize - 1);
     const z = THREE.MathUtils.lerp(
       worldBounds.minZ + clearanceRadius,
       worldBounds.maxZ - clearanceRadius,
-      zFraction
+      iz / (gridSize - 1)
     );
-
     for (let ix = 1; ix < gridSize - 1; ix++) {
-      const xFraction = ix / (gridSize - 1);
       const x = THREE.MathUtils.lerp(
         worldBounds.minX + clearanceRadius,
         worldBounds.maxX - clearanceRadius,
-        xFraction
+        ix / (gridSize - 1)
       );
-      const supportY = collision.getWalkableHeight(x, z, targetY, {
-        maxHeight,
-        maxDrop,
-        rayClearance: 0.25,
-      });
-      if (!Number.isFinite(supportY)) continue;
-      if (collision.isBlocked(x, z, clearanceRadius, supportY)) continue;
-
-      const centerDistance = Math.hypot(
-        (x - centerX) / Math.max(width * 0.5, 0.001),
-        (z - centerZ) / Math.max(length * 0.5, 0.001)
-      );
-      const elevation = (supportY - worldBounds.minY) / Math.max(height, 0.001);
-      const score = elevation * 0.65 - centerDistance * 0.12;
-      if (!best || score > best.score) best = { score, x, z, supportY };
+      evaluate(x, z, targetY, maxHeight, maxDrop);
     }
   }
 
@@ -379,14 +463,7 @@ export function findAdminCaveWalkableSpawnPlacement(collision, {
     z: (best.z - origin.z) / rootScale,
     deckY: (best.supportY - origin.y) / rootScale,
     source: "walkable-surface-fallback",
-    bounds: Object.freeze({
-      minX: bounds.minX,
-      maxX: bounds.maxX,
-      minY: bounds.minY,
-      maxY: bounds.maxY,
-      minZ: bounds.minZ,
-      maxZ: bounds.maxZ,
-    }),
+    bounds: Object.freeze({ ...localBounds }),
   });
 }
 
@@ -400,7 +477,8 @@ export function findAdminCaveWalkableSpawnPlacement(collision, {
 export class AdminCaveTestMapCollision {
   constructor(scene,{bounds,origin=new THREE.Vector3(),rootScale=1,groundY=0}={}){
     if(!scene||scene.isObject3D!==true)throw new TypeError("A Three.js cave scene is required.");
-    if(!bounds||!Number.isFinite(rootScale)||rootScale<=0||!Number.isFinite(groundY))throw new TypeError("Cave bounds, a positive root scale, and a finite ground height are required.");
+    const localBounds=normalizeAdminCaveBounds(bounds);
+    if(!localBounds||!origin?.isVector3||!Number.isFinite(rootScale)||rootScale<=0||!Number.isFinite(groundY))throw new TypeError("Cave bounds, a valid origin, a positive root scale, and a finite ground height are required.");
     this.meshes=[];
     this.meshBounds=[];
     this.bvhGeometries=new Set();
@@ -426,12 +504,12 @@ export class AdminCaveTestMapCollision {
     this.origin=origin.clone();
     this.groundY=groundY;
     this.bounds=Object.freeze({
-      minX:origin.x+bounds.minX*rootScale,
-      maxX:origin.x+bounds.maxX*rootScale,
-      minY:origin.y+bounds.minY*rootScale,
-      maxY:origin.y+bounds.maxY*rootScale,
-      minZ:origin.z+bounds.minZ*rootScale,
-      maxZ:origin.z+bounds.maxZ*rootScale
+      minX:origin.x+localBounds.minX*rootScale,
+      maxX:origin.x+localBounds.maxX*rootScale,
+      minY:origin.y+localBounds.minY*rootScale,
+      maxY:origin.y+localBounds.maxY*rootScale,
+      minZ:origin.z+localBounds.minZ*rootScale,
+      maxZ:origin.z+localBounds.maxZ*rootScale
     });
     this.raycaster=new THREE.Raycaster();
     this.raycaster.near=.025;
