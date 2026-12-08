@@ -133,20 +133,12 @@ add_area(
     span * 0.42,
 )
 
-# Bridge is elongated along world Y in the supplied Blender scene.
-bridge = bpy.data.objects.get("Cube.001")
-if bridge:
-    bridge_corners = [bridge.matrix_world @ Vector(c) for c in bridge.bound_box]
-    bmin = Vector(tuple(min(v[i] for v in bridge_corners) for i in range(3)))
-    bmax = Vector(tuple(max(v[i] for v in bridge_corners) for i in range(3)))
-    bc = (bmin + bmax) * 0.5
-    bridge_low_y, bridge_high_y = bmin.y, bmax.y
-    bridge_z = bc.z
-else:
-    bridge_low_y = center.y - size.y * 0.25
-    bridge_high_y = center.y + size.y * 0.25
-    bc = center.copy()
-    bridge_z = center.z
+# The FBX does not have a reliable named bridge node. Centre these review
+# views on the imported cave bounds instead of looking up an exporter label.
+focus = center.copy()
+focus_low_y = center.y - size.y * 0.25
+focus_high_y = center.y + size.y * 0.25
+focus_z = center.z
 
 # The top-down view uses a portrait frame to fit the cave's unusually long axis.
 top_aspect = 960 / 1800
@@ -161,7 +153,7 @@ views = [
             ortho_scale=top_scale,
             up_axis="X",
         ),
-        "Top-down layout / bridge placement",
+        "Top-down cavern layout",
         960,
         1800,
     ),
@@ -190,26 +182,26 @@ views = [
         750,
     ),
     (
-        "04_bridge_approach.png",
+        "04_cave_approach.png",
         add_camera(
             "__CAVE_REVIEW_BRIDGE_APPROACH__",
-            (bc.x, bridge_high_y + max(size.x * 0.55, 8.0), bridge_z + max(size.z * 0.055, 1.5)),
-            (bc.x, bridge_low_y + (bridge_high_y - bridge_low_y) * 0.32, bridge_z),
+            (focus.x, focus_high_y + max(size.x * 0.55, 8.0), focus_z + max(size.z * 0.055, 1.5)),
+            (focus.x, focus_low_y + (focus_high_y - focus_low_y) * 0.32, focus_z),
             lens=52.0,
         ),
-        "Bridge approach view",
+        "Cave approach view",
         1200,
         750,
     ),
     (
-        "05_bridge_side.png",
+        "05_cave_side.png",
         add_camera(
             "__CAVE_REVIEW_BRIDGE_SIDE__",
-            (bc.x + max(size.x * 1.35, 30.0), bc.y, bridge_z + max(size.z * 0.22, 8.0)),
-            (bc.x, bc.y, bridge_z),
+            (focus.x + max(size.x * 1.35, 30.0), focus.y, focus_z + max(size.z * 0.22, 8.0)),
+            (focus.x, focus.y, focus_z),
             lens=42.0,
         ),
-        "Bridge side elevation",
+        "Cave side elevation",
         1200,
         750,
     ),

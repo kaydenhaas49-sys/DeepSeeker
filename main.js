@@ -9887,9 +9887,9 @@ async function loadAdminBackroomsTestMapCave(root){
     const prepared=prepareAdminCaveTestMapScene(fbxScene);
     const cave=prepared.scene;
     cave.name="AdminBackroomsFinalCave";
-    stage="FINDING WALKABLE BRIDGE SURFACE";
-    // FBXLoader does not guarantee Blender object names or the original node
-    // hierarchy. Find the deck from horizontal mesh geometry, not Cube.001.
+    stage="FINDING WALKABLE CAVE SURFACE";
+    // FBXLoader does not guarantee Blender object names or original hierarchy.
+    // Search actual horizontal geometry instead of relying on exporter labels.
     const bridge=findAdminCaveBridgePlacement(cave);
 
     root.add(cave);
