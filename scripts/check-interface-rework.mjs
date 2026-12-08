@@ -79,7 +79,9 @@ assert.match(main, /adminBackroomsTestMapReady/, "the cave load must remain canc
 assert.match(main, /let stage="DOWNLOADING CAVE ASSET"/, "cave failures must identify the loading stage");
 assert.match(main, /eventText\.textContent=failureMessage/, "the visible cave failure banner must include the actual exception");
 assert.match(main, /findAdminCaveBridgePlacement\(cave\)/, "the test map must detect bridge geometry before spawning the player");
-assert.match(main, /findAdminCaveWalkableSpawnPlacement\(collision/, "the test map must fall back to a clear walkable surface when no individual bridge mesh is recognizable");
+assert.match(main, /if\(!bridge\)\{\s*throw new Error\("The FBX loaded, but no continuous bridge deck was found\."\)/, "the cave must fail visibly instead of silently spawning away from the bridge");
+assert.match(main, /if\(!hasPlayerClearance\(bridge\)\)/, "the player capsule must pass collision clearance on the detected bridge");
+assert.doesNotMatch(main, /findAdminCaveWalkableSpawnPlacement\(collision/, "the cave map must not use an unrelated floor as a bridge spawn");
 assert.match(main, /adminCaveTestMap\.js\?v=20261208-fbx-bridge-surface-v5/, "the cave deck finder must use a fresh cache key");
 assert.match(main, /adminCaveTestMap\.js\?v=20261208-fbx-bridge-surface-v5/, "the bridge node detection helper must use a fresh cache key");
 assert.match(main, /closeAdminAndResume\(\);\s*player\.movementFrozen=true/, "entering the test map must close the admin overlay and freeze input only during loading");
