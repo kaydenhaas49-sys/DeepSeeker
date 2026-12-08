@@ -422,6 +422,44 @@ test("loads the committed cave FBX and builds collision from its actual meshes",
         clearanceRadius:.34
       });
     assert.ok(placement,"the real FBX must provide a deck or another clear walkable spawn");
+
+    const structuralMeshes=collision.meshes
+      .filter(mesh=>!mesh.name.includes("|Dupli|"))
+      .map(mesh=>{
+        const bounds=new THREE.Box3().setFromObject(mesh);
+        const size=bounds.getSize(new THREE.Vector3());
+        const center=bounds.getCenter(new THREE.Vector3());
+        const position=mesh.geometry.getAttribute("position");
+        const normal=mesh.geometry.getAttribute("normal");
+        const index=mesh.geometry.index;
+        const normalMatrix=new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld);
+        const horizontal=[];
+        const triangleCount=index?index.count/3:Math.floor(position.count/3);
+        for(let tri=0;tri<triangleCount;tri++){
+          const ia=index?index.getX(tri*3):tri*3;
+          const ib=index?index.getX(tri*3+1):tri*3+1;
+          const ic=index?index.getX(tri*3+2):tri*3+2;
+          const a=new THREE.Vector3().fromBufferAttribute(position,ia).applyMatrix4(mesh.matrixWorld);
+          const b=new THREE.Vector3().fromBufferAttribute(position,ib).applyMatrix4(mesh.matrixWorld);
+          const c=new THREE.Vector3().fromBufferAttribute(position,ic).applyMatrix4(mesh.matrixWorld);
+          const faceNormal=b.clone().sub(a).cross(c.clone().sub(a)).normalize();
+          if(Math.abs(faceNormal.y)<.9)continue;
+          horizontal.push({y:(a.y+b.y+c.y)/3,x:(a.x+b.x+c.x)/3,z:(a.z+b.z+c.z)/3,normalY:faceNormal.y,area:b.clone().sub(a).cross(c.clone().sub(a)).length()*.5});
+        }
+        horizontal.sort((a,b)=>b.area-a.area);
+        return {
+          name:mesh.name,
+          size:{x:size.x,y:size.y,z:size.z},
+          center:center.toArray(),
+          bounds:{min:bounds.min.toArray(),max:bounds.max.toArray()},
+          vertexCount:position.count,
+          triangles:triangleCount,
+          horizontalTriangleCount:horizontal.length,
+          highestHorizontal:horizontal.slice(0,12)
+        };
+      });
+    console.log("FBX_STRUCTURAL_RUNTIME",JSON.stringify(structuralMeshes));
+
     console.log("FBX_SPAWN_RESULT",JSON.stringify({
       source:placement.source,
       bridgeDetected:Boolean(bridge),
