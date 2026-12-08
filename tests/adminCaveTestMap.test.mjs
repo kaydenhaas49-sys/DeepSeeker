@@ -406,6 +406,8 @@ test("loads the committed cave FBX and builds collision from its actual meshes",
       source:placement.source,
       bridgeDetected:Boolean(bridge),
       position:{x:placement.x,y:placement.deckY,z:placement.z},
+      preparedDimensions:prepared.dimensions,
+      preparedBounds:prepared.bounds,
       deckDimensions:bridge?.dimensions||null,
       meshCount:collision.meshes.length,
       uniqueGeometryCount:new Set(collision.meshes.map(mesh=>mesh.geometry)).size
