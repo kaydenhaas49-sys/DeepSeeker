@@ -6,6 +6,184 @@ export const ADMIN_CAVE_TEST_MAP_SCALE = 1 / 1000;
 export const ADMIN_CAVE_TEST_MAP_FBX_URL =
   "./assets/environment_sources/final_cave/cave.fbx?v=20261208-fbx-clearance-spawn";
 
+
+export const ADMIN_CAVE_TEST_MAP_TEXTURE_URL =
+  "./assets/rock_cave_0026_01.jpg?v=20261208-cave-texture-pass-v1";
+
+/**
+ * Supply lightweight UVs when a mesh arrives without them. Existing FBX UVs
+ * are preserved; the fallback chooses the two largest local-space axes.
+ */
+function ensureAdminCaveTextureUV(geometry) {
+  const position = geometry?.getAttribute?.("position");
+  if (!position || position.count < 3) return false;
+
+  const currentUV = geometry.getAttribute("uv");
+  if (currentUV && currentUV.count === position.count) return true;
+
+  geometry.computeBoundingBox();
+  const bounds = geometry.boundingBox;
+  if (!bounds) return false;
+
+  const size = [
+    bounds.max.x - bounds.min.x,
+    bounds.max.y - bounds.min.y,
+    bounds.max.z - bounds.min.z,
+  ];
+  const axes = [0, 1, 2].sort((a, b) => size[b] - size[a]);
+  const uAxis = axes[0];
+  const vAxis = axes[1];
+  const minima = [bounds.min.x, bounds.min.y, bounds.min.z];
+  const uScale = 1 / Math.max(size[uAxis], 0.001);
+  const vScale = 1 / Math.max(size[vAxis], 0.001);
+  const uv = new Float32Array(position.count * 2);
+
+  for (let i = 0; i < position.count; i++) {
+    uv[i * 2] = (position.getComponent(uAxis, i) - minima[uAxis]) * uScale;
+    uv[i * 2 + 1] = (position.getComponent(vAxis, i) - minima[vAxis]) * vScale;
+  }
+
+  geometry.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+  return true;
+}
+
+/**
+ * Texture the imported cave with one shared, downscaled rock image.
+ *
+ * The shared map keeps GPU memory bounded on Chromebooks. Bridge/metal meshes
+ * receive small material tint/roughness variations without extra texture files.
+ */
+export async function applyAdminCaveTextures(scene, {
+  maxTextureSize = 1024,
+  anisotropy = 2,
+} = {}) {
+  if (!scene || scene.isObject3D !== true) {
+    throw new TypeError("A Three.js cave scene is required.");
+  }
+
+  const image = new Image();
+  image.decoding = "async";
+  const imageLoaded = new Promise((resolve, reject) => {
+    image.onload = resolve;
+    image.onerror = () => reject(new Error("The cave rock texture could not be loaded."));
+  });
+  image.src = ADMIN_CAVE_TEST_MAP_TEXTURE_URL;
+  if (typeof image.decode === "function") {
+    await image.decode();
+  } else {
+    await imageLoaded;
+  }
+
+  const sourceWidth = image.naturalWidth || image.width;
+  const sourceHeight = image.naturalHeight || image.height;
+  if (!sourceWidth || !sourceHeight) {
+    throw new Error("The cave rock texture has no usable image dimensions.");
+  }
+
+  const limit = Math.min(2048, Math.max(256, Math.floor(maxTextureSize) || 1024));
+  const scale = Math.min(1, limit / Math.max(sourceWidth, sourceHeight));
+  const width = Math.max(1, Math.round(sourceWidth * scale));
+  const height = Math.max(1, Math.round(sourceHeight * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d", { alpha: false });
+  if (!context) throw new Error("A 2D canvas is unavailable for cave texture preparation.");
+  context.imageSmoothingEnabled = true;
+  context.imageSmoothingQuality = "high";
+  context.drawImage(image, 0, 0, width, height);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(3, 3);
+  texture.generateMipmaps = true;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.anisotropy = Math.max(1, Math.min(4, Math.floor(anisotropy) || 1));
+  texture.needsUpdate = true;
+
+  const materialCache = new Map();
+  const getMaterial = (category, vertexColors, original) => {
+    const key = category + (vertexColors ? ":vertex" : ":plain");
+    if (materialCache.has(key)) return materialCache.get(key);
+
+    const tint = category === "bridge"
+      ? 0xc0b6a6
+      : category === "metal"
+        ? 0x92918d
+        : 0xb4aea4;
+    const material = new THREE.MeshStandardMaterial({
+      name: "DeepSeeker_Cave_" + category,
+      color: tint,
+      map: texture,
+      roughness: category === "metal" ? 0.72 : category === "bridge" ? 0.92 : 0.97,
+      metalness: category === "metal" ? 0.18 : 0.015,
+      side: THREE.DoubleSide,
+      vertexColors,
+      transparent: Boolean(original?.transparent),
+      opacity: Number.isFinite(original?.opacity) ? original.opacity : 1,
+      alphaTest: Number.isFinite(original?.alphaTest) ? original.alphaTest : 0,
+      depthWrite: original?.depthWrite !== false,
+    });
+    materialCache.set(key, material);
+    return material;
+  };
+
+  let meshCount = 0;
+  let texturedMeshes = 0;
+  let generatedUVMeshes = 0;
+  let skippedMeshes = 0;
+
+  scene.traverse((object) => {
+    if (!object.isMesh || !object.geometry?.getAttribute?.("position")) return;
+    meshCount++;
+
+    const hasUV = ensureAdminCaveTextureUV(object.geometry);
+    if (!hasUV) {
+      skippedMeshes++;
+      return;
+    }
+    if (!object.geometry.userData?.adminCaveUVOriginal) {
+      if (!object.geometry.userData) object.geometry.userData = {};
+      if (!object.geometry.getAttribute("uv")?.userData?.source) {
+        // The counter is diagnostic only; UV data is left untouched after creation.
+      }
+      if (!object.geometry.userData.adminCaveHadUV) generatedUVMeshes++;
+      object.geometry.userData.adminCaveHadUV = true;
+    }
+
+    const originalMaterials = Array.isArray(object.material)
+      ? object.material
+      : [object.material];
+    object.material = originalMaterials.map((original) => {
+      const label = (object.name + " " + (original?.name || "")).toLowerCase();
+      const category = /metal|iron|steel|chain/.test(label)
+        ? "metal"
+        : /bridge|deck|walkway|plank|railing|beam|support/.test(label)
+          ? "bridge"
+          : "rock";
+      return getMaterial(
+        category,
+        Boolean(object.geometry.getAttribute("color")),
+        original
+      );
+    });
+    texturedMeshes++;
+  });
+
+  return Object.freeze({
+    meshCount,
+    texturedMeshes,
+    generatedUVMeshes,
+    skippedMeshes,
+    textureWidth: width,
+    textureHeight: height,
+    anisotropy: texture.anisotropy,
+  });
+}
+
 /**
  * Normalize the imported Blender FBX cave for the isolated browser test map.
  * The FBX is authored Y-up; keep its longest horizontal axis along Three.js +Z
