@@ -29,7 +29,7 @@ import {
 } from "./multiplayerEvents.js";
 import { normalizeSpiderSnapshot } from "./spiderSnapshot.js";
 import { isTextEntryTarget, shouldCancelPendingCaveLoad } from "./keyboardInput.js?v=20261203-admin-keyboard-routing";
-import { ADMIN_CAVE_TEST_MAP_FBX_URL, AdminCaveTestMapCollision, findAdminCaveBridgePlacement, prepareAdminCaveTestMapScene } from "./adminCaveTestMap.js?v=20261208-fbx-cave-swap";
+import { ADMIN_CAVE_TEST_MAP_FBX_URL, AdminCaveTestMapCollision, findAdminCaveBridgePlacement, prepareAdminCaveTestMapScene } from "./adminCaveTestMap.js?v=20261208-fbx-bridge-scale-fix";
 import { StoryMissionWorld } from "./storyMission.js?v=20261125-beta-exit-wall-fix";
 
 let arachnophobiaMode=getArachnophobiaMode();
