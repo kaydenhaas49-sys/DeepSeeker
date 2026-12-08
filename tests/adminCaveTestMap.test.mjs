@@ -364,7 +364,19 @@ test("loads the committed cave FBX and builds collision from its actual meshes",
     source.byteOffset,
     source.byteOffset+source.byteLength
   );
-  const loaded=new FBXLoader().parse(arrayBuffer,"");
+  let loaded;
+  const originalWindow=globalThis.window;
+  try{
+    // FBXLoader creates its exported camera using the browser viewport size.
+    // The test does not render, so provide only the two dimensions it reads.
+    if(typeof globalThis.window==="undefined"){
+      globalThis.window={innerWidth:1280,innerHeight:720};
+    }
+    loaded=new FBXLoader().parse(arrayBuffer,"");
+  }finally{
+    if(typeof originalWindow==="undefined")delete globalThis.window;
+    else globalThis.window=originalWindow;
+  }
   assert.ok(loaded?.isObject3D,"FBXLoader must return a Three.js scene");
 
   const prepared=prepareAdminCaveTestMapScene(loaded);
