@@ -69,6 +69,6 @@ The former indoor play-centre and service corridor have been removed. The mainte
 
 ## Final cave developer test map
 
-The developer `TESTMAP` command now loads the Blender cave and its bridge around the existing spider wall-crawl test surface. The Pages build converts `assets/environment_sources/final_cave/Cave.blend` into a browser-ready `Cave.glb`; the generated GLB is not committed.
+The developer `TESTMAP` command loads `assets/environment_sources/final_cave/cave.fbx` directly through Three.js `FBXLoader`. The FBX is the runtime source of truth; the old Blender-to-GLB export path has been removed from the Pages build.
 
-The export step searches recursively under `assets/` for the source texture filenames `rock_cave_0026_01.jpg` and `Most_texture_None_color.jpg`, so they can be placed in the assets folder without preserving the original Downloads subfolders. The Blender source is excluded from the deployed website.
+The cave's `Cube.001` bridge is located after import and used as the player entry point. A separate CI-only Blender review workflow imports the FBX into a temporary session, checks the source geometry, and renders review views without modifying the FBX. Review outputs are kept out of the deployed website.

@@ -29,8 +29,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
-        with:
-          lfs: true
 
       - name: Validate JavaScript module syntax
         shell: bash
@@ -156,24 +154,14 @@ jobs:
           ls -lh assets/Spider-Psionic/spider.fbx assets/Spider-Psionic-runtime/spider.glb assets/Spider-Psionic-runtime/spider.glb
 
 
-      - name: Export Blender cave for the browser test map
+      - name: Verify FBX cave asset for the browser test map
         shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y rsync libxrender1 libxi6 libxxf86vm1 libxfixes3 libxkbcommon0 libsm6 libgl1 libegl1 libglib2.0-0 libdbus-1-3 libfontconfig1 libfreetype6
-          curl --fail --location --retry 3 \
-            https://download.blender.org/release/Blender5.2/blender-5.2.2-linux-x64.tar.xz \
-            --output /tmp/blender-5.2.2-linux-x64.tar.xz
-          tar -xJf /tmp/blender-5.2.2-linux-x64.tar.xz -C /tmp
-          test -s assets/environment_sources/final_cave/Cave.blend
-          /tmp/blender-5.2.2-linux-x64/blender \
-            --background assets/environment_sources/final_cave/Cave.blend \
-            --python scripts/export_final_cave_glb.py
-          test -s assets/environment_sources/final_cave/Cave.glb
-          ls -lh assets/environment_sources/final_cave/Cave.glb
-
-      - name: Stage the browser site without Blender source files
+          test -s assets/environment_sources/final_cave/cave.fbx
+          file assets/environment_sources/final_cave/cave.fbx
+          ls -lh assets/environment_sources/final_cave/cave.fbx
+      - name: Stage browser site without review-only outputs
         shell: bash
         run: |
           set -euo pipefail
@@ -182,7 +170,6 @@ jobs:
             --exclude='.git/' \
             --exclude='.github/' \
             --exclude='_site/' \
-            --exclude='assets/environment_sources/final_cave/Cave.blend' \
             --exclude='assets/environment_sources/final_cave/review/' \
             ./ ./_site/
 
