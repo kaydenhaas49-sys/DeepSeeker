@@ -29,7 +29,7 @@ import {
 } from "./multiplayerEvents.js";
 import { normalizeSpiderSnapshot } from "./spiderSnapshot.js";
 import { isTextEntryTarget, shouldCancelPendingCaveLoad } from "./keyboardInput.js?v=20261203-admin-keyboard-routing";
-import { ADMIN_CAVE_TEST_MAP_GLB_URL, AdminCaveTestMapCollision, findAdminCaveBridgePlacement, prepareAdminCaveTestMapScene } from "./adminCaveTestMap.js?v=20261208-cave-deck-detection";
+import { ADMIN_CAVE_TEST_MAP_FBX_URL, AdminCaveTestMapCollision, findAdminCaveBridgePlacement, prepareAdminCaveTestMapScene } from "./adminCaveTestMap.js?v=20261208-fbx-cave-swap";
 import { StoryMissionWorld } from "./storyMission.js?v=20261125-beta-exit-wall-fix";
 
 let arachnophobiaMode=getArachnophobiaMode();
@@ -9860,9 +9860,10 @@ async function loadAdminBackroomsTestMapCave(root){
 
   try{
     showLoadStatus("DOWNLOADING CAVE ASSET…");
-    const gltf=await new Promise((resolve,reject)=>{
-      gltfLoader.load(
-        ADMIN_CAVE_TEST_MAP_GLB_URL,
+    const caveFbxLoader=new FBXLoader();
+    const fbxScene=await new Promise((resolve,reject)=>{
+      caveFbxLoader.load(
+        ADMIN_CAVE_TEST_MAP_FBX_URL,
         resolve,
         progress=>{
           if(!isCurrentLoad())return;
@@ -9877,13 +9878,13 @@ async function loadAdminBackroomsTestMapCave(root){
       );
     });
     if(!isCurrentLoad()){
-      disposeAdminTestMapAsset(gltf.scene);
+      disposeAdminTestMapAsset(fbxScene);
       return false;
     }
 
     stage="PREPARING CAVE GEOMETRY";
     showLoadStatus("PREPARING CAVE GEOMETRY…");
-    const prepared=prepareAdminCaveTestMapScene(gltf.scene);
+    const prepared=prepareAdminCaveTestMapScene(fbxScene);
     const cave=prepared.scene;
     cave.name="AdminBackroomsFinalCave";
     stage="FINDING BRIDGE ENTRY";
