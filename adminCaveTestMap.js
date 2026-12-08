@@ -128,7 +128,10 @@ export function findAdminCaveBridgePlacement(scene, {
   if (bounds.isEmpty()) return null;
 
   const size = bounds.getSize(new THREE.Vector3());
-  if (size.x < ADMIN_CAVE_TEST_MAP_SCALE || size.z < 3 || size.y < 0) return null;
+  // The imported cave is already scaled to one-tenth size. The deck can therefore
+  // be much narrower and shorter than the source-model dimensions used by the
+  // original detector. Reject only degenerate geometry, not a valid scaled deck.
+  if (size.x < 0.015 || size.z < 0.3 || size.y < 0) return null;
 
   const centerX = (bounds.min.x + bounds.max.x) * 0.5;
   const inset = Math.min(spawnInset, Math.max(1.5, size.z * 0.32));
