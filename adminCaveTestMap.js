@@ -112,6 +112,11 @@ export function findAdminCaveBridgePlacement(scene, {
   const raycaster = new THREE.Raycaster();
   const normalMatrix = new THREE.Matrix3();
   const candidates = [];
+  // A structural bridge mesh can include tall rails and support members.
+  // Inspect walkable triangles within the lower 82% of the cave rather than
+  // rejecting an otherwise useful deck because its full mesh is tall.
+  const minimumDeckY = sceneBounds.min.y + Math.max(0.5, sceneSize.y * 0.12);
+  const maximumDeckY = sceneBounds.min.y + sceneSize.y * 0.82;
   const shortFractions = [0.3, 0.5, 0.7];
   const longFractions = [0.12, 0.3, 0.5, 0.7, 0.88];
 
@@ -133,8 +138,7 @@ export function findAdminCaveBridgePlacement(scene, {
       !Number.isFinite(width) ||
       length < 0.55 ||
       width < 0.035 ||
-      aspectRatio < 1.35 ||
-      size.y > Math.max(1.5, width * 0.45)
+      aspectRatio < 1.35
     ) {
       continue;
     }
@@ -173,15 +177,16 @@ export function findAdminCaveBridgePlacement(scene, {
           // are acceptable here, but the surface must still be near-horizontal.
           if (Math.abs(normalY) < 0.58) continue;
           if (
-            hit.point.y < bounds.min.y - 0.06 ||
-            hit.point.y > bounds.min.y + Math.max(maxSurfaceHeight, size.y + 0.12)
+            hit.point.y < minimumDeckY - 0.06 ||
+            hit.point.y > maximumDeckY
           ) {
             continue;
           }
 
-          // Prefer the lowest horizontal surface in the deck's lower band;
-          // this avoids choosing cross-bracing or an upper rail.
-          if (!support || hit.point.y < support.y) {
+          // Select the highest coherent horizontal surface in the walkable
+          // cave band. This finds decks built into a tall structural mesh
+          // without mistaking its lower supports for the walking surface.
+          if (!support || hit.point.y > support.y) {
             support = { x, z, y: hit.point.y };
           }
         }
