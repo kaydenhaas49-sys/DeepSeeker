@@ -2,11 +2,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
 import {
+  ADMIN_CAVE_TEST_MAP_FBX_URL,
   ADMIN_CAVE_TEST_MAP_SCALE,
   findAdminCaveBridgePlacement,
   prepareAdminCaveTestMapScene,
   AdminCaveTestMapCollision,
 } from "../adminCaveTestMap.js";
+
+test("admin cave test map points at the uploaded FBX asset", () => {
+  assert.match(ADMIN_CAVE_TEST_MAP_FBX_URL, /\/assets\/environment_sources\/final_cave\/cave\.fbx(?:\?|$)/);
+});
 
 function makeCave(width, height, depth, position) {
   const root = new THREE.Group();
