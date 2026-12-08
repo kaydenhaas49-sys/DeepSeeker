@@ -29,7 +29,7 @@ import {
 } from "./multiplayerEvents.js";
 import { normalizeSpiderSnapshot } from "./spiderSnapshot.js";
 import { isTextEntryTarget, shouldCancelPendingCaveLoad } from "./keyboardInput.js?v=20261203-admin-keyboard-routing";
-import { ADMIN_CAVE_TEST_MAP_FBX_URL, AdminCaveTestMapCollision, findAdminCaveBridgePlacement, findAdminCaveWalkableSpawnPlacement, prepareAdminCaveTestMapScene } from "./adminCaveTestMap.js?v=20261208-fbx-clearance-spawn-v4";
+import { ADMIN_CAVE_TEST_MAP_FBX_URL, AdminCaveTestMapCollision, findAdminCaveBridgePlacement, findAdminCaveWalkableSpawnPlacement, prepareAdminCaveTestMapScene } from "./adminCaveTestMap.js?v=20261208-fbx-bridge-surface-v5";
 import { StoryMissionWorld } from "./storyMission.js?v=20261125-beta-exit-wall-fix";
 
 let arachnophobiaMode=getArachnophobiaMode();
@@ -9936,20 +9936,15 @@ async function loadAdminBackroomsTestMapCave(root){
         !collision.isBlocked(worldX,worldZ,.34,supportY);
     };
 
-    // A geometry match is only a candidate until collision confirms that the
-    // player capsule fits there. Reject railings, walls, and cramped fragments,
-    // then search the actual cave triangles for another clear walk surface.
-    const spawnSurface=hasPlayerClearance(bridge)?bridge:
-      findAdminCaveWalkableSpawnPlacement(collision,{
-        bounds:prepared.bounds,
-        origin:root.position,
-        rootScale,
-        gridSize:19,
-        clearanceRadius:.34
-      });
-    if(!spawnSurface||!hasPlayerClearance(spawnSurface)){
-      throw new Error("The FBX loaded, but no clear walkable surface was found for the player spawn.");
+    // This test map is specifically a bridge-entry scene. Never report a
+    // successful load by silently placing the player on an unrelated floor.
+    if(!bridge){
+      throw new Error("The FBX loaded, but no continuous bridge deck was found.");
     }
+    if(!hasPlayerClearance(bridge)){
+      throw new Error("The FBX bridge was found, but its player capsule clearance check failed.");
+    }
+    const spawnSurface=bridge;
     adminBackroomsTestMapBridgePlacement=Object.freeze({
       x:root.position.x+spawnSurface.x*rootScale,
       z:root.position.z+spawnSurface.z*rootScale,
