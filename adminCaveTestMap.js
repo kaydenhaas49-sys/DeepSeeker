@@ -134,8 +134,7 @@ export function findAdminCaveBridgePlacement(scene, {
       length < 0.55 ||
       width < 0.035 ||
       aspectRatio < 1.35 ||
-      length > overallHorizontalSpan * 0.98 ||
-      size.y > Math.max(2.25, width * 4.25)
+      size.y > Math.max(1.5, width * 0.45)
     ) {
       continue;
     }
