@@ -95,35 +95,51 @@ export function findAdminCaveBridgePlacement(scene, {
 
   scene.updateMatrixWorld(true);
   const bridgeMeshes = new Set();
+  const bridgeNodePattern = /^Cube\.001(?:_|$)/;
+  const bridgePrimitivePattern = /^Cube\.002(?:_|$)/;
   scene.traverse((object) => {
-    // glTF exports a Blender object name on the node, while its mesh data can
-    // carry a different name (the current cave exports Cube.001 -> Cube.002).
-    // Walk descendants so multi-material bridge objects are detected too.
-    if (!/^Cube\.001(?:_|$)/.test(object.name || "")) return;
-    object.traverse((child) => {
-      if (child.isMesh && child.geometry?.getAttribute("position")) {
-        bridgeMeshes.add(child);
-      }
-    });
+    const names = [object.name, object.userData?.name].filter(
+      (name) => typeof name === "string" && name.length > 0
+    );
+    const isBridgeNode = names.some((name) => bridgeNodePattern.test(name));
+    const isBridgePrimitive = object.isMesh &&
+      names.some((name) => bridgePrimitivePattern.test(name));
+
+    // Blender's object node is Cube.001; glTF names its mesh primitives
+    // Cube.002 (and Three.js adds suffixes for the material-split children).
+    if (isBridgeNode) {
+      object.traverse((child) => {
+        if (child.isMesh && child.geometry?.getAttribute("position")) {
+          bridgeMeshes.add(child);
+        }
+      });
+    }
+    // Also support loaders/exporters that expose primitive meshes directly
+    // without retaining the original Blender object node.
+    if (isBridgePrimitive && object.geometry?.getAttribute("position")) {
+      bridgeMeshes.add(object);
+    }
   });
   if (!bridgeMeshes.size) return null;
-  const bridgeMeshList = [...bridgeMeshes];
 
+  const bridgeMeshList = [...bridgeMeshes];
   const bounds = new THREE.Box3().makeEmpty();
   for (const mesh of bridgeMeshList) bounds.expandByObject(mesh);
   if (bounds.isEmpty()) return null;
 
   const size = bounds.getSize(new THREE.Vector3());
-  // This scene has already been normalized to one-tenth scale. Keep the
-  // minimum width in the same coordinate space instead of applying the
-  // unscaled one-unit threshold (the authored bridge is about 0.61 units wide).
   if (size.x < ADMIN_CAVE_TEST_MAP_SCALE || size.z < 3 || size.y < 0) return null;
 
-  const x = (bounds.min.x + bounds.max.x) * 0.5;
+  const centerX = (bounds.min.x + bounds.max.x) * 0.5;
   const inset = Math.min(spawnInset, Math.max(1.5, size.z * 0.32));
-  const z = Math.min(bounds.max.z - 1, bounds.min.z + inset);
-  // Cast from above the highest truss. The supplied bridge's walk-deck faces
-  // are wound downward, so deck detection must not depend on face-normal sign.
+  const zOffsets = [
+    inset,
+    inset + 0.75,
+    inset + 1.5,
+    inset + 2.25,
+    Math.min(size.z - 0.5, Math.max(inset + 3, size.z * 0.15)),
+  ];
+  const xOffsets = [0, -size.x * 0.15, size.x * 0.15, -size.x * 0.30, size.x * 0.30];
   const rayY = bounds.max.y + rayStartHeight;
   if (!Number.isFinite(rayY) || rayY <= bounds.min.y) return null;
 
@@ -131,43 +147,62 @@ export function findAdminCaveBridgePlacement(scene, {
   raycaster.near = 0.001;
   raycaster.far = rayY - bounds.min.y + 0.18;
   raycaster.set(
-    new THREE.Vector3(x, rayY, z),
+    new THREE.Vector3(),
     new THREE.Vector3(0, -1, 0)
   );
-
-  const hits = raycaster.intersectObjects(bridgeMeshList, false);
   const normalMatrix = new THREE.Matrix3();
-  let support = null;
-  for (const hit of hits) {
-    if (!hit.face || !hit.object) continue;
-    normalMatrix.getNormalMatrix(hit.object.matrixWorld);
-    const normal = hit.face.normal.clone().applyMatrix3(normalMatrix).normalize();
-    // The bridge's upper deck faces are upward-facing but some are steeply
-    // pitched; the overhead truss lives above this lower height band.
-    if (normal.y < 0.55) continue;
-    if (hit.point.y < bounds.min.y - 0.04 ||
-        hit.point.y > bounds.min.y + maxSurfaceHeight) continue;
-    if (!support || hit.point.y > support.y) {
-      support = {y: hit.point.y};
+
+  for (const zOffset of zOffsets) {
+    const z = Math.min(bounds.max.z - 0.5, bounds.min.z + zOffset);
+    for (const xOffset of xOffsets) {
+      const x = THREE.MathUtils.clamp(
+        centerX + xOffset,
+        bounds.min.x + 0.05,
+        bounds.max.x - 0.05
+      );
+      raycaster.ray.origin.set(x, rayY, z);
+      const hits = raycaster.intersectObjects(bridgeMeshList, false);
+      let support = null;
+
+      for (const hit of hits) {
+        if (!hit.face || !hit.object) continue;
+        normalMatrix.getNormalMatrix(hit.object.matrixWorld);
+        const normalY = hit.face.normal.clone()
+          .applyMatrix3(normalMatrix)
+          .normalize().y;
+
+        // The exported bridge deck has reversed triangle winding. Accept either
+        // face orientation while still requiring a near-horizontal surface.
+        if (Math.abs(normalY) < 0.55) continue;
+        if (hit.point.y < bounds.min.y - 0.04 ||
+            hit.point.y > bounds.min.y + maxSurfaceHeight) continue;
+
+        // Prefer the lowest horizontal surface in the bridge's lower band.
+        // This avoids choosing the cross-bracing above the actual deck.
+        if (!support || hit.point.y < support.y) {
+          support = { y: hit.point.y };
+        }
+      }
+
+      if (!support) continue;
+      return Object.freeze({
+        x,
+        z,
+        deckY: support.y,
+        bounds: Object.freeze({
+          minX: bounds.min.x,
+          maxX: bounds.max.x,
+          minY: bounds.min.y,
+          maxY: bounds.max.y,
+          minZ: bounds.min.z,
+          maxZ: bounds.max.z,
+        }),
+      });
     }
   }
-  if (!support) return null;
 
-  return Object.freeze({
-    x,
-    z,
-    deckY: support.y,
-    bounds: Object.freeze({
-      minX: bounds.min.x,
-      maxX: bounds.max.x,
-      minY: bounds.min.y,
-      maxY: bounds.max.y,
-      minZ: bounds.min.z,
-      maxZ: bounds.max.z,
-    }),
-  });
+  return null;
 }
-
 
 /**
  * Lightweight solid collision queries for the isolated cave map.
