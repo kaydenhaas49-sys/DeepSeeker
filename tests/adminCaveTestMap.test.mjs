@@ -120,7 +120,7 @@ test("finds bridge meshes below the named Blender glTF node",()=>{
   const bridgeNode=new THREE.Group();
   bridgeNode.name="Cube.001";
   const deckGeometry=new THREE.PlaneGeometry(.61,12.5);
-  deckGeometry.rotateX(-Math.PI/2);
+  deckGeometry.rotateX(Math.PI/2);
   const deck=new THREE.Mesh(
     deckGeometry,
     new THREE.MeshBasicMaterial({side:THREE.DoubleSide})
@@ -139,6 +139,25 @@ test("finds bridge meshes below the named Blender glTF node",()=>{
   assert.ok(Math.abs(placement.deckY-.3)<1e-6);
   assert.ok(placement.z>placement.bounds.minZ);
   assert.ok(placement.z<placement.bounds.maxZ);
+});
+
+test("finds a reversed-winding bridge when glTF exposes Cube.002 meshes directly",()=>{
+  const scene=new THREE.Group();
+  const deckGeometry=new THREE.PlaneGeometry(.61,12.5);
+  deckGeometry.rotateX(Math.PI/2);
+  const deck=new THREE.Mesh(
+    deckGeometry,
+    new THREE.MeshBasicMaterial({side:THREE.DoubleSide})
+  );
+  deck.name="Cube.002_2";
+  deck.position.set(.256,.3,-9.33);
+  scene.add(deck);
+  scene.updateMatrixWorld(true);
+
+  const placement=findAdminCaveBridgePlacement(scene);
+  assert.ok(placement,"a directly exposed Cube.002 primitive must be found");
+  assert.ok(Math.abs(placement.deckY-.3)<1e-6,
+    "a downward-facing deck must still produce a walkable spawn height");
 });
 
 test("finds the authored bridge after the cave has been normalized to one-tenth scale",()=>{
