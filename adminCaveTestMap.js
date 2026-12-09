@@ -55,6 +55,50 @@ function ensureAdminCaveTextureUV(geometry) {
 }
 
 /**
+ * Repair FBX material groups before either Three.js or MeshBVH raycasting.
+ * Some Blender FBX exports contain sparse/invalid group entries or material
+ * indices that no longer exist after the texture pass. BVH raycasting assumes
+ * every group is a valid object with a usable materialIndex.
+ */
+function normalizeAdminCaveRaycastGroups(mesh) {
+  const geometry = mesh?.geometry;
+  const position = geometry?.getAttribute?.("position");
+  if (!geometry || !position) return false;
+
+  const elementCount = geometry.index?.count ?? position.count;
+  if (!Number.isInteger(elementCount) || elementCount < 3) return false;
+  const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  const materialCount = Math.max(1, materials.length);
+  const sourceGroups = Array.isArray(geometry.groups) ? geometry.groups : [];
+  const validGroups = sourceGroups.filter((group) =>
+    group &&
+    Number.isInteger(group.start) && group.start >= 0 && group.start < elementCount &&
+    Number.isInteger(group.count) && group.count >= 3 &&
+    Number.isInteger(group.materialIndex) && group.materialIndex >= 0
+  );
+
+  geometry.clearGroups();
+  if (!validGroups.length) {
+    geometry.addGroup(0, elementCount - (elementCount % 3), 0);
+    return true;
+  }
+
+  for (const group of validGroups) {
+    const start = group.start - (group.start % 3);
+    const available = elementCount - start;
+    const count = Math.min(group.count - (group.count % 3), available - (available % 3));
+    if (count < 3) continue;
+    const materialIndex = Math.min(group.materialIndex, materialCount - 1);
+    geometry.addGroup(start, count, materialIndex);
+  }
+
+  if (geometry.groups.length === 0) {
+    geometry.addGroup(0, elementCount - (elementCount % 3), 0);
+  }
+  return true;
+}
+
+/**
  * Texture the imported cave with one shared, downscaled rock image.
  *
  * The shared map keeps GPU memory bounded on Chromebooks. Bridge/metal meshes
@@ -218,6 +262,7 @@ export function prepareAdminCaveTestMapScene(scene) {
   scene.traverse((object) => {
     object.userData.adminCaveAsset = true;
     if (!object.isMesh) return;
+    normalizeAdminCaveRaycastGroups(object);
     const materials=Array.isArray(object.material)?object.material:[object.material];
     for(const material of materials){
       if(!material)continue;
