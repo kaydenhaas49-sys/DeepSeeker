@@ -105,7 +105,7 @@ function normalizeAdminCaveRaycastGroups(mesh) {
  * receive small material tint/roughness variations without extra texture files.
  */
 export async function applyAdminCaveTextures(scene, {
-  maxTextureSize = 1024,
+  maxTextureSize = 2048,
   anisotropy = 2,
 } = {}) {
   if (!scene || scene.isObject3D !== true) {
