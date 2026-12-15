@@ -12,6 +12,7 @@ on:
       - fix/spider-locomotion-audit-20261130
       - feat/final-hallway-room-20261130
       - final-attempt-one
+      - test/continuous-spider-pursuit
   workflow_dispatch:
 
 permissions:
