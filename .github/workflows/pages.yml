@@ -17,6 +17,7 @@ on:
 
 permissions:
   contents: read
+  actions: write
   pages: write
   id-token: write
 
@@ -51,7 +52,7 @@ jobs:
         run: |
           set -euo pipefail
           npm ci --prefix ./threejs-procedural-spider-main --ignore-scripts --no-audit --no-fund
-          printf '{"type":"module"}\n' > package.json
+          printf '{"type":"module"}\\n' > package.json
           ln -s "${GITHUB_WORKSPACE}/threejs-procedural-spider-main/node_modules" "${GITHUB_WORKSPACE}/node_modules"
           node --test ./tests/spiderLegIK.test.mjs
           rm -rf ./threejs-procedural-spider-main/node_modules ./node_modules
@@ -154,7 +155,6 @@ jobs:
 
           ls -lh assets/Spider-Psionic/spider.fbx assets/Spider-Psionic-runtime/spider.glb assets/Spider-Psionic-runtime/spider.glb
 
-
       - name: Verify FBX cave asset for the browser test map
         shell: bash
         run: |
@@ -162,17 +162,35 @@ jobs:
           test -s assets/environment_sources/final_cave/cave.fbx
           file assets/environment_sources/final_cave/cave.fbx
           ls -lh assets/environment_sources/final_cave/cave.fbx
+
       - name: Stage browser site without review-only outputs
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p _site
-          rsync -a \
-            --exclude='.git/' \
-            --exclude='.github/' \
-            --exclude='_site/' \
-            --exclude='assets/environment_sources/final_cave/review/' \
+          rsync -a \\
+            --exclude='.git/' \\
+            --exclude='.github/' \\
+            --exclude='_site/' \\
+            --exclude='assets/environment_sources/final_cave/review/' \\
             ./ ./_site/
+
+      # A failed deploy-job retry re-runs the build job but keeps artifacts
+      # from earlier attempts of the same workflow run. deploy-pages rejects
+      # multiple artifacts with the same name, so remove the old one first.
+      - name: Remove previous Pages artifacts from this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?per_page=100" \\
+            --jq '.artifacts[] | select(.name == "github-pages") | .id' |
+          while IFS= read -r artifact_id; do
+            [ -n "${artifact_id}" ] || continue
+            echo "Deleting previous github-pages artifact ${artifact_id}"
+            gh api --method DELETE "repos/${GITHUB_REPOSITORY}/actions/artifacts/${artifact_id}"
+          done
 
       - name: Upload site
         uses: actions/upload-pages-artifact@v5
