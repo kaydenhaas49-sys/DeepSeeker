@@ -11771,6 +11771,16 @@ function animate(){
               let normal=spiderSurfaceController.wallNormal.clone().normalize();
               let forward=new THREE.Vector3(0,1,0);
               let planePoint=spiderSurfaceController.wallSurfacePoint;
+              if(surfacePhase==="wall"){
+                // Step the feet along the pursuit direction so the climb reads
+                // as continuous movement toward the player, not a fixed climb.
+                const pursuit=spiderSurfaceController.wallPursuitDir;
+                if(pursuit.lengthSq()>1e-6){
+                  forward.copy(pursuit).addScaledVector(normal,-pursuit.dot(normal));
+                  if(forward.lengthSq()<1e-8)forward.set(0,1,0);
+                  forward.normalize();
+                }
+              }
               if(surfacePhase==="corner"){
                 const t=THREE.MathUtils.clamp(
                   spiderSurfaceController.elapsed/spiderSurfaceController.cornerDuration,0,1
@@ -11905,7 +11915,8 @@ function animate(){
                 mode:normalSpiderHunter.mode,
                 elapsed:chaseElapsed,
                 delay:SPIDER_SURFACE_AMBUSH_DELAY,
-                alreadyAttempted:spiderAmbushAttempted
+                alreadyAttempted:spiderAmbushAttempted,
+                targetVisible:huntInfo.targetVisible===true
               })){
                 if(spiderSurfaceController.startAmbush()){
                   spiderAmbushAttempted=true;
