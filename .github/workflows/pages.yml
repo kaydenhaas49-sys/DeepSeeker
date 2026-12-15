@@ -52,7 +52,7 @@ jobs:
         run: |
           set -euo pipefail
           npm ci --prefix ./threejs-procedural-spider-main --ignore-scripts --no-audit --no-fund
-          printf '{"type":"module"}\\n' > package.json
+          printf '{"type":"module"}\n' > package.json
           ln -s "${GITHUB_WORKSPACE}/threejs-procedural-spider-main/node_modules" "${GITHUB_WORKSPACE}/node_modules"
           node --test ./tests/spiderLegIK.test.mjs
           rm -rf ./threejs-procedural-spider-main/node_modules ./node_modules
@@ -121,7 +121,7 @@ jobs:
           if json_bytes is None:
               raise SystemExit("runtime spider GLB has no JSON chunk")
 
-          doc = json.loads(json_bytes.decode("utf-8").rstrip(" \\t\\r\\n\\x00"))
+          doc = json.loads(json_bytes.decode("utf-8").rstrip(" \t\r\n\x00"))
           images = doc.get("images", [])
           rewrites = 0
 
@@ -129,7 +129,7 @@ jobs:
               uri = image.get("uri")
               if not uri:
                   continue
-              if uri.lower().replace("\\\\", "/").endswith("/spider2_color.jpg") or uri.lower().endswith("spider2_color.jpg"):
+              if uri.lower().replace("\\", "/").endswith("/spider2_color.jpg") or uri.lower().endswith("spider2_color.jpg"):
                   image["uri"] = "../../spider2_color.jpg"
                   rewrites += 1
 
@@ -168,11 +168,11 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p _site
-          rsync -a \\
-            --exclude='.git/' \\
-            --exclude='.github/' \\
-            --exclude='_site/' \\
-            --exclude='assets/environment_sources/final_cave/review/' \\
+          rsync -a \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            --exclude='_site/' \
+            --exclude='assets/environment_sources/final_cave/review/' \
             ./ ./_site/
 
       # A failed deploy-job retry re-runs the build job but keeps artifacts
@@ -184,7 +184,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?per_page=100" \\
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?per_page=100" \
             --jq '.artifacts[] | select(.name == "github-pages") | .id' |
           while IFS= read -r artifact_id; do
             [ -n "${artifact_id}" ] || continue
