@@ -476,12 +476,14 @@ test("surfaceWallClimbUsesTheSynchronizedTestMapPace",()=>{
 });
 
 test("backroomsGroundChaseRunsBeforeTheSurfaceAmbushCanStart",()=>{
-  const ready={mode:"hunt",elapsed:4.25,delay:4.25,alreadyAttempted:false};
+  const ready={mode:"hunt",elapsed:4.25,delay:4.25,alreadyAttempted:false,targetVisible:true};
   assert.equal(shouldStartSpiderSurfaceAmbush(ready),true);
   assert.equal(shouldStartSpiderSurfaceAmbush({...ready,elapsed:4.24}),false);
   assert.equal(shouldStartSpiderSurfaceAmbush({...ready,mode:"roam"}),false);
   assert.equal(shouldStartSpiderSurfaceAmbush({...ready,alreadyAttempted:true}),false);
   assert.equal(shouldStartSpiderSurfaceAmbush({...ready,delay:-1}),false);
+  assert.equal(shouldStartSpiderSurfaceAmbush({...ready,targetVisible:false}),false);
+  assert.equal(shouldStartSpiderSurfaceAmbush({...ready,targetVisible:undefined}),false);
 });
 
 
