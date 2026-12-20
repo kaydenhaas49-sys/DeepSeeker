@@ -10849,10 +10849,10 @@ function restoreSpiderAuthoritySnapshot(snapshot){
   spiderEncounterWasTriggered=snapshot.encounterWasTriggered;
   spiderAmbushAttempted=snapshot.ambushAttempted;
   spiderChaseStartedAt=null;
-  spiderAfterDodge=snapshot.afterDodge;
+  spiderAfterDodge=legacySurfacePose?false:snapshot.afterDodge;
   spiderChaseDuration=Math.max(SPIDER_CHASE_MIN_TIME,snapshot.chaseDuration||SPIDER_CHASE_MIN_TIME);
   spiderSelectedTargetId=snapshot.targetId;
-  spiderPounceTargetId=snapshot.pounceTargetId;
+  spiderPounceTargetId=legacySurfacePose?null:snapshot.pounceTargetId;
   const migratedCatchElapsed=snapshot.remoteCatch?Math.min(
     SPIDER_CAUGHT_FREEZE_TIME,
     snapshot.remoteCatch.elapsed+
@@ -10880,7 +10880,7 @@ function restoreSpiderAuthoritySnapshot(snapshot){
   spiderPounceTargetId=snapshot.pounceTargetId;
   spiderTargetRefreshElapsed=0;
   spiderSyncNeedsInitial=true;
-  setSpiderAnimation(snapshot.animation,true);
+  setSpiderAnimation(legacySurfacePose?"chase":snapshot.animation,true);
   return true;
 }
 
@@ -11058,18 +11058,19 @@ function applyRemoteSpiderSnapshot(dt){
     remoteSpiderAnimationSyncAt=remoteSpiderSnapshotReceivedAt;
     spiderWallCrawlGait?.reset();
     spiderSurfaceGait?.reset();
+    const remoteAnimation=legacySurfacePose?"chase":snapshot.animation;
     const sequenceChanged=snapshot.animationSequence!==remoteSpiderAnimationSequence;
-    if(snapshot.animation==="static"){
+    if(remoteAnimation==="static"){
       if(spiderAnimationState || spiderWantedState!=="stalk"){
         spiderMixer?.stopAllAction();
         spiderAnimationState="";
         spiderWantedState="stalk";
       }
     }else{
-      if(sequenceChanged || spiderWantedState!==snapshot.animation || !spiderAnimationState){
-        setSpiderAnimation(snapshot.animation,sequenceChanged);
+      if(sequenceChanged || spiderWantedState!==remoteAnimation || !spiderAnimationState){
+        setSpiderAnimation(remoteAnimation,sequenceChanged);
       }
-      const clipName=SPIDER_ANIMATION_ALIAS[snapshot.animation]||snapshot.animation;
+      const clipName=SPIDER_ANIMATION_ALIAS[remoteAnimation]||remoteAnimation;
       const action=spiderActions.get(clipName);
       if(action && Number.isFinite(snapshot.animationTime)){
         const targetTime=THREE.MathUtils.clamp(
