@@ -11,8 +11,8 @@ const RELAYS = Object.freeze([
   // Keep the first radio discoverable from the starting region; put the two
   // follow-up relays in opposite outer regions of the finite Backrooms map.
   { id: 0, title: "FIELD RADIO", x: -80, z: -92, device: "radio" },
-  { id: 1, title: "SIGNAL RELAY 02", x: 480, z: -480, device: "transmitter" },
-  { id: 2, title: "SIGNAL RELAY 03", x: -480, z: 480, device: "transmitter" },
+  { id: 1, title: "GENERATOR 01", x: 480, z: -480, device: "generator" },
+  { id: 2, title: "GENERATOR 02", x: -480, z: 480, device: "generator" },
 ]);
 
 function makeBox(parent, name, w, h, d, x, y, z, material) {
@@ -43,29 +43,52 @@ function addDeviceTube(parent, name, points, radius, material) {
   return addDeviceMesh(parent,name,new THREE.TubeGeometry(curve,24,radius,8,false),material);
 }
 
-function makeRelayDisplayTexture(relay, active=false) {
+function makeRelayDisplayTexture(relay, active=false, progress=0) {
   const canvas = document.createElement("canvas");
   canvas.width = 384;
   canvas.height = 192;
   const ctx = canvas.getContext("2d");
+  const isGenerator=relay.device==="generator";
+  const completed=Math.max(0,Math.min(3,Number(progress)||0));
   ctx.fillStyle = "#06100d";
   ctx.fillRect(0,0,canvas.width,canvas.height);
-  ctx.strokeStyle = "#436957";
+  ctx.strokeStyle = isGenerator ? "#776244" : "#436957";
   ctx.lineWidth = 5;
   ctx.strokeRect(7,7,370,178);
-  ctx.fillStyle = "#85c59c";
+  ctx.fillStyle = "#a7c99f";
   ctx.font = "bold 24px monospace";
-  ctx.fillText(relay.device === "radio" ? "FIELD LINK" : "RF TRANSMITTER",20,38);
-  ctx.fillStyle = "#bde9c7";
-  ctx.font = "bold 36px monospace";
-  ctx.fillText("CH 0"+(relay.id+1),20,91);
-  ctx.fillStyle = "#df9a54";
-  ctx.font = "bold 23px monospace";
-  ctx.fillText(active ? "SIGNAL LOCKED" : "NO CARRIER",20,127);
-  ctx.fillStyle = "#345a45";
-  for(let i=0;i<14;i++){
-    const h=8+((i*17+relay.id*11)%30);
-    ctx.fillRect(20+i*24,164-h,12,h);
+  ctx.fillText(
+    relay.device === "radio" ? "FIELD LINK" :
+      isGenerator ? "DIESEL GENERATOR" : "RF TRANSMITTER",
+    20,38
+  );
+  ctx.fillStyle = "#d5ddc2";
+  ctx.font = "bold 34px monospace";
+  ctx.fillText(isGenerator ? "UNIT 0"+relay.id : "CH 0"+(relay.id+1),20,91);
+  ctx.fillStyle = active ? "#8bd39c" : (isGenerator ? "#e3b16e" : "#df9a54");
+  ctx.font = "bold 22px monospace";
+  ctx.fillText(
+    active ? (isGenerator ? "POWER ONLINE" : "SIGNAL LOCKED")
+      : (isGenerator ? "REPAIR "+completed+"/3" : "NO CARRIER"),
+    20,127
+  );
+  if(isGenerator){
+    for(let i=0;i<3;i++){
+      ctx.fillStyle=i<completed?"#83c58d":"#344338";
+      ctx.fillRect(20+i*112,148,94,17);
+      ctx.strokeStyle="#809078";
+      ctx.lineWidth=1;
+      ctx.strokeRect(20+i*112,148,94,17);
+    }
+    ctx.fillStyle="#60755e";
+    ctx.font="bold 12px monospace";
+    ctx.fillText(active?"OUTPUT STABLE":"CONTACT CALIBRATION",20,179);
+  }else{
+    ctx.fillStyle = "#345a45";
+    for(let i=0;i<14;i++){
+      const h=8+((i*17+relay.id*11)%30);
+      ctx.fillRect(20+i*24,164-h,12,h);
+    }
   }
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -101,7 +124,7 @@ function makeDishGeometry(radius=0.23, depth=0.12, radialSegments=12, segments=2
 
 function buildRelayDevice(station, relay, baseMaterial) {
   const root=new THREE.Group();
-  root.name=relay.device==="radio" ? "DetailedFieldRadio" : "DetailedSignalTransmitter";
+  root.name=relay.device==="radio" ? "DetailedFieldRadio" : relay.device==="generator" ? "ProceduralBackupGenerator" : "DetailedSignalTransmitter";
   station.add(root);
 
   const housing=new THREE.MeshStandardMaterial({
@@ -112,7 +135,7 @@ function buildRelayDevice(station, relay, baseMaterial) {
   const edgeMetal=new THREE.MeshStandardMaterial({color:0x73776b,roughness:0.42,metalness:0.66});
   const panelMat=new THREE.MeshStandardMaterial({color:0x171c19,roughness:0.48,metalness:0.32});
   const rubber=new THREE.MeshStandardMaterial({color:0x101512,roughness:0.94,metalness:0.02});
-  let screenTexture=makeRelayDisplayTexture(relay);
+  let screenTexture=makeRelayDisplayTexture(relay,false,0);
   const screenMat=screenTexture ? new THREE.MeshBasicMaterial({map:screenTexture,toneMapped:false}) : null;
   const redLed=new THREE.MeshStandardMaterial({color:0xb33a27,emissive:0x601005,emissiveIntensity:0.8,roughness:0.3});
   const greenLed=new THREE.MeshStandardMaterial({color:0x58b87e,emissive:0x087432,emissiveIntensity:1.05,roughness:0.24});
@@ -224,6 +247,71 @@ function buildRelayDevice(station, relay, baseMaterial) {
     // Add a worn rubber antenna tip and a small base collar.
     addDeviceMesh(root,"RadioAntennaCollar",new THREE.CylinderGeometry(0.013,0.018,0.045,12),
       rubber,0.285,1.285,-0.085,[0,0,-0.035]);
+  }else if(relay.device==="generator"){
+    // Original industrial backup generator: exposed engine, flywheel, cooling
+    // fins, cable runs and a front calibration display.
+    addDeviceMesh(root,"GeneratorLowerFrame",new RoundedBoxGeometry(1.48,0.16,1.12,5,0.035),
+      trim,0,0.20,0);
+    for(const x of [-0.62,0.62]){
+      for(const z of [-0.43,0.43]){
+        addDeviceMesh(root,"GeneratorRubberMount",new THREE.CylinderGeometry(0.07,0.08,0.12,12),
+          rubber,x,0.12,z);
+      }
+    }
+    addDeviceMesh(root,"GeneratorEngineHousing",new RoundedBoxGeometry(0.88,0.78,0.76,6,0.045),
+      housing,-0.10,0.70,-0.01);
+    addDeviceMesh(root,"GeneratorFrontPanel",new RoundedBoxGeometry(0.69,0.57,0.045,5,0.018),
+      panelMat,-0.10,0.72,0.395);
+    addDeviceMesh(root,"GeneratorControlBezel",new RoundedBoxGeometry(0.48,0.205,0.024,4,0.008),
+      edgeMetal,-0.14,0.94,0.429);
+    addDeviceMesh(root,"GeneratorControlGasket",new RoundedBoxGeometry(0.44,0.17,0.012,3,0.004),
+      rubber,-0.14,0.94,0.448);
+    addDeviceMesh(root,"GeneratorControlScreen",new THREE.PlaneGeometry(0.416,0.148),
+      screenMat,-0.14,0.94,0.456);
+    addDeviceMesh(root,"GeneratorStatusLED",new THREE.SphereGeometry(0.035,12,10),
+      redLed,0.36,0.96,0.444);
+    addDeviceMesh(root,"GeneratorStartButton",new THREE.CylinderGeometry(0.052,0.055,0.045,16),
+      amberLed,0.36,0.78,0.45,[Math.PI/2,0,0]);
+    addDeviceMesh(root,"GeneratorFuelTank",new RoundedBoxGeometry(0.80,0.19,0.56,5,0.04),
+      edgeMetal,-0.12,1.19,-0.015);
+    addDeviceMesh(root,"GeneratorFuelCap",new THREE.CylinderGeometry(0.065,0.07,0.035,16),
+      trim,-0.12,1.30,-0.015);
+    addDeviceMesh(root,"GeneratorFuelCapGrip",new THREE.BoxGeometry(0.11,0.012,0.018),
+      edgeMetal,-0.12,1.322,-0.015);
+    for(let i=0;i<9;i++){
+      addDeviceMesh(root,"GeneratorCoolingFin",new RoundedBoxGeometry(0.018,0.48,0.42,2,0.004),
+        edgeMetal,0.377,0.67,-0.02+(i-4)*0.048);
+    }
+    addDeviceMesh(root,"GeneratorFlywheel",new THREE.TorusGeometry(0.245,0.032,8,28),
+      edgeMetal,0.58,0.70,-0.025,[0,Math.PI/2,0]);
+    addDeviceMesh(root,"GeneratorFlywheelHub",new THREE.CylinderGeometry(0.075,0.075,0.11,16),
+      trim,0.58,0.70,-0.025,[0,0,Math.PI/2]);
+    for(let i=0;i<4;i++){
+      const spoke=new THREE.Mesh(new RoundedBoxGeometry(0.025,0.18,0.025,2,0.004),edgeMetal);
+      spoke.name="GeneratorFlywheelSpoke";
+      spoke.position.set(0.615,0.70,-0.025);
+      spoke.rotation.x=i*Math.PI/2;
+      root.add(spoke);
+    }
+    addDeviceTube(root,"GeneratorExhaust",
+      [[-0.35,1.08,-0.24],[-0.45,1.20,-0.27],[-0.45,1.42,-0.27],[-0.34,1.48,-0.27]],
+      0.035,edgeMetal);
+    addDeviceMesh(root,"GeneratorExhaustTip",new THREE.CylinderGeometry(0.045,0.035,0.10,12),
+      rubber,-0.34,1.50,-0.27,[0,0,Math.PI/2]);
+    addDeviceTube(root,"GeneratorCopperCable",
+      [[0.32,0.42,0.40],[0.54,0.36,0.38],[0.70,0.30,0.20],[0.62,0.24,-0.20]],
+      0.025,amberLed);
+    addDeviceTube(root,"GeneratorGroundCable",
+      [[-0.45,0.39,0.40],[-0.62,0.29,0.35],[-0.68,0.23,0.10],[-0.61,0.20,-0.33]],
+      0.025,rubber);
+    for(let i=0;i<3;i++){
+      addDeviceMesh(root,"GeneratorTerminal",new THREE.CylinderGeometry(0.028,0.028,0.07,10),
+        i===0?redLed:(i===1?amberLed:greenLed),0.25+i*0.12,1.15,0.28);
+    }
+    addDeviceMesh(root,"GeneratorLiftHandle",new THREE.TorusGeometry(0.22,0.018,6,20),
+      trim,-0.47,1.25,0.18,[Math.PI/2,0,0]);
+    addDeviceMesh(root,"GeneratorBreakerLever",new THREE.CylinderGeometry(0.018,0.024,0.18,10),
+      edgeMetal,0.39,0.53,0.48,[0.42,0,0]);
   }else{
     addDeviceMesh(root,"TransmitterCabinet",new RoundedBoxGeometry(0.91,1.10,0.49,5,0.045),
       housing,0,0.76,0);
@@ -281,14 +369,16 @@ function buildRelayDevice(station, relay, baseMaterial) {
 
   return {
     root,
-    setActive(active){
+    setActive(active,progress=0){
       const online=Boolean(active);
+      const repaired=Math.max(0,Math.min(3,Number(progress)||0));
       statusLed.material=online?greenLed:redLed;
-      if(root.userData.online!==online){
+      if(root.userData.online!==online||root.userData.progress!==repaired){
         root.userData.online=online;
+        root.userData.progress=repaired;
         if(screenTexture && screenMat){
           screenTexture.dispose();
-          screenTexture=makeRelayDisplayTexture(relay,online);
+          screenTexture=makeRelayDisplayTexture(relay,online,repaired);
           screenMat.map=screenTexture;
           screenMat.needsUpdate=true;
         }
@@ -608,9 +698,9 @@ export class StoryMissionWorld {
       const device=buildRelayDevice(station,relay,darkMetal);
       this.relayDevices.push(device);
       device.root.userData.interactable = {
-        type: "storyRelay",
+        type: relay.device==="generator" ? "storyGenerator" : "storyRelay",
         relayIndex: relay.id,
-        prompt: relay.id === 0 ? "Pick up the field radio" : "Tune " + relay.title,
+        prompt: relay.id === 0 ? "Pick up the field radio" : "Repair " + relay.title,
       };
       // Raycast the actual device meshes; the overhead sign is no longer needed.
       this.interactables.push(device.root);
@@ -755,15 +845,20 @@ export class StoryMissionWorld {
       (relays.length >= 3 && relays.slice(0, 3).every(Boolean) &&
         state?.breakerSolved)
     );
+    const generatorProgress=Array.isArray(state?.generatorProgress)
+      ?state.generatorProgress:[0,0];
     for (let i = 0; i < this.relayDevices.length; i++) {
       const active = Boolean(relays[i]);
       const device = this.relayDevices[i];
-      device?.setActive(active);
+      const progress=i>0?Math.max(0,Math.min(3,Number(generatorProgress[i-1])||0)):0;
+      device?.setActive(active,progress);
       const interactable = device?.root?.userData?.interactable;
       if (interactable) {
         interactable.prompt = active
-          ? (i === 0 ? "Field radio already collected" : RELAYS[i].title + " already online")
-          : (i === 0 ? "Pick up the field radio" : "Tune " + RELAYS[i].title);
+          ? (i === 0 ? "Field radio already collected" : RELAYS[i].title + " powered")
+          : (i === 0 ? "Pick up the field radio" :
+            progress>0 ? "Continue repairing "+RELAYS[i].title+" · "+progress+"/3"
+              : "Repair "+RELAYS[i].title);
       }
       // Picking up the first radio removes its whole pedestal from the world.
       if (i === 0 && device?.root?.parent) device.root.parent.visible = !active;
