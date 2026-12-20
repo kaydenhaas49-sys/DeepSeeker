@@ -17,7 +17,7 @@ assert.doesNotMatch(readme, /\bP\s+—\s+phone/i, "the controls guide must not a
 assert.match(index, /id="adminOverlay"/, "developer tools must remain available outside the player phone UI");
 assert.match(index, /id="signalGlitchDetail"/, "the signal transmission overlay must include a message body");
 assert.match(main, /signalGlitchDetail\.textContent/, "signal transmissions must display their detail text");
-assert.match(main, /function showHouseIntroTransmission/, "the opening tutorial must use a signal transmission");
+assert.doesNotMatch(main, /showHouseIntroTransmission|UNKNOWN TRANSMISSION/, "automatic unknown-transmission popups must be removed");
 assert.match(main, /RADIO_CHANNELS/, "the handheld receiver must expose tunable channels");
 assert.match(main, /function cycleRadioChannel/, "the player must be able to cycle receiver channels");
 assert.match(main, /for\(let i=0;i<100;i\+\+\)/, "each transmission must create one hundred background fragments");
