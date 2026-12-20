@@ -9498,7 +9498,7 @@ function updateStoryProgress(){
     nextStage++;
   }
   if(nextStage!==storyStage){
-    applyStoryStage(nextStage,true);
+    applyStoryStage(nextStage);
   }
   updateMissionObjective();
 
@@ -9572,16 +9572,6 @@ function toggleFlashlight(){
     setHouseTutorialStage(7);
   }
 }
-function showHouseIntroTransmission(){
-  if(houseIntroMessageShown)return;
-  houseIntroMessageShown=true;
-  showSignalGlitch(
-    "UNKNOWN TRANSMISSION",
-    "You are in the Backrooms. Have a look around. Press F to try your flashlight.",
-    4200
-  );
-}
-
 function setAdminStatus(message){
   if(adminAuthStatus) adminAuthStatus.textContent=message;
   if(adminPanelStatus) adminPanelStatus.textContent=message;
@@ -10496,7 +10486,7 @@ function runAdminCommand(){
   if(glitchMatch){
     const supplied=String(glitchMatch[1]||"");
     const [headlineInput,...messageParts]=supplied.split("|");
-    const headline=headlineInput.trim()||"UNKNOWN TRANSMISSION";
+    const headline=headlineInput.trim()||"MANUAL SIGNAL TEST";
     const detail=messageParts.join("|").trim()||
       (supplied.trim()?"MANUAL FIELD SIGNAL // SIGNAL ACQUIRED":"MANUAL ADMIN SIGNAL TEST");
     showSignalGlitch(headline,detail,6500);
