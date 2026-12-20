@@ -1896,6 +1896,7 @@ let houseLoaded=false;
 let houseMode=false;
 let radioCollected=false;
 let equippedTool="flashlight";
+const generatorSkillEventTimes=new Map();
 let missionState={
   relays:[false,false,false],
   generatorProgress:[0,0],
@@ -4098,6 +4099,26 @@ const multiplayer=new Multiplayer({
       }
       return;
     }
+    if(event?.type==="mission_generator_skill"){
+      if(!multiplayer.isWorldAuthority())return;
+      const index=Number(event.payload?.index);
+      const generator=storyMissionWorld?.getRelayLocations?.()[index];
+      const playerId=String(event.playerId||"");
+      const remote=multiplayer.players.get(playerId);
+      const state=remote?.current||remote?.target;
+      const now=Date.now();
+      const last=generatorSkillEventTimes.get(playerId)||0;
+      if(
+        generator&&index>=1&&index<=2&&state&&
+        Number.isFinite(Number(state.x))&&Number.isFinite(Number(state.z))&&
+        Math.hypot(Number(state.x)-generator.x,Number(state.z)-generator.z)<5.0&&
+        now-last>=650
+      ){
+        generatorSkillEventTimes.set(playerId,now);
+        completeMissionGeneratorSkillCheck(index,{broadcast:true});
+      }
+      return;
+    }
     if(event?.type==="demo_complete_attempt"||event?.type==="poolrooms_enter_attempt"){
       if(multiplayer.isWorldAuthority()&&missionState.poolroomsUnlocked){
         beginVictoryEnding({broadcast:true,demo:true});
@@ -4315,14 +4336,15 @@ const interaction=new InteractionSystem({
         activateMissionRelay(index,{broadcast:true});
       }else{
         multiplayer.broadcastWorldEvent("mission_relay_attempt","campaign",{index});
-        eventText.textContent="SIGNAL RELAY REQUESTED.";
-        eventText.style.opacity="1";
       }
       return true;
     }
+    if(target.type==="storyGenerator"){
+      return openGeneratorRepair(Number(target.relayIndex));
+    }
     if(target.type==="poolroomsDoor"){
       if(!missionState.poolroomsUnlocked){
-        eventText.textContent="THE RELEASE LEVER HAS NO POWER · RESTORE ALL THREE RELAYS AND REACH THE BRIDGE.";
+        eventText.textContent="THE RELEASE LEVER HAS NO POWER · RESTORE BOTH GENERATORS AND REACH THE BRIDGE.";
         eventText.style.opacity="1";
         return true;
       }
