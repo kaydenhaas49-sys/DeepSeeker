@@ -21,9 +21,15 @@ assert.doesNotMatch(main, /showHouseIntroTransmission|UNKNOWN TRANSMISSION/, "au
 const relayActivation = main.match(/function activateMissionRelay\(index,\{broadcast=true\}=\{\}\)\{([\s\S]*?)\n\}\n\nfunction completeMissionGeneratorSkillCheck/);
 assert.ok(relayActivation, "relay activation must remain defined");
 assert.doesNotMatch(relayActivation[1], /showSignalGlitch|recordMissionLog|FIELD RADIO RESTORED|RELAY TWO ONLINE|RELAY THREE ONLINE/, "relay completion must not show restored notices or add notification log entries");
-assert.doesNotMatch(main, /RADIO_CHANNELS|cycleRadioChannel|radioChannelIndex|KeyR/, "the field radio must not require manual channel tuning");
-assert.match(main, /let radioCompassAngle=/, "the field radio must track a smoothed compass bearing");
-assert.match(main, /function drawHandheldRadioRadar/, "the handheld radio must render its compass");
+assert.doesNotMatch(main, /RADIO_CHANNELS|cycleRadioChannel|radioChannelIndex|KeyR/, "the compass must not require manual channel tuning");
+assert.match(main, /let compassNeedleAngle=/, "the pocket compass must track a smoothed destination bearing");
+assert.match(main, /function updatePocketCompass/, "the held pocket compass must update its needle");
+assert.match(storyMission, /title: "POCKET COMPASS"/, "the first mission pickup must be a pocket compass");
+assert.match(storyMission, /PocketCompassPickup/, "the first mission item must use a dedicated compass model");
+assert.match(storyMission, /PocketCompassBrassBezel/, "the world pickup must have a recognisable compass bezel");
+assert.match(storyMission, /Pick up the pocket compass/, "the compass must be collected through the world interaction");
+assert.doesNotMatch(storyMission, /DetailedFieldRadio|RadioAntenna|RadioSpeakerPlate/, "the old radio pickup model must be removed");
+assert.doesNotMatch(main, /HandheldRadio|HandheldSignalRadio|radioViewmodel|drawHandheldRadioRadar/, "the old handheld radio viewmodel must be removed");
 assert.match(main, /const target=typeof getMissionTarget==="function"\?getMissionTarget\(\):null/, "the compass must follow the next mission objective");
 assert.match(main, /Math\.atan2\(rightDot,forwardDot\)/, "the compass must calculate the objective bearing relative to player heading");
 assert.match(main, /Math\.exp\(-8\*elapsed\)/, "the destination needle must smoothly interpolate between bearings");
@@ -85,8 +91,8 @@ assert.match(main, /function showBetaCompletionScreen/, "the exit must route to 
 assert.match(main, /if\(demo\)\{\s*showBetaCompletionScreen\(\{broadcast\}\);/, "demo completion must not use the stylized victory ending");
 assert.match(main, /function triggerMissionEnding\(\{broadcast=true\}=\{\}\)[\s\S]*?showBetaCompletionScreen\(\{broadcast\}\)/, "the actual Poolrooms exit must display the beta completion screen");
 assert.match(main, /world\.js\?v=20261220-relay-map-spread/, "the world module must use the scattered-relay cache key");
-assert.match(main, /storyMission\.js\?v=20261220-generator-objects/, "the story mission module must use the generator-object cache key");
-assert.match(index, /main\.js\?v=20261220-generator-repair-compass/, "the changed game entrypoint must use the generator and compass cache key");
+assert.match(main, /storyMission\.js\?v=20261220-pocket-compass/, "the story mission module must use the generator-object cache key");
+assert.match(index, /main\.js\?v=20261220-pocket-compass/, "the changed game entrypoint must use the generator and compass cache key");
 assert.match(main, /adminCaveTestMap\.js\?v=20261209-bvh-groups-fix/, "the cave test-map helper must use a fresh cache key after the bridge-width fix");
 assert.match(main, /new AdminCaveTestMapCollision\(cave/, "the entire cave mesh must supply test-map collision");
 assert.match(main, /await collision\.buildAcceleration\(/, "cave BVH construction must yield asynchronously before movement is enabled");
@@ -118,4 +124,4 @@ console.log("Interface migration and ruined-bridge checks passed.");
 
 assert.match(main, /loadAdminBackroomsTestMapCave/, "the developer test map must load the final cave asset");
 assert.match(main, /prepareAdminCaveTestMapScene/, "the cave must be normalized before it is attached to the test map");
-assert.ok(index.includes("main.js?v=20261220-generator-repair-compass"), "the cave test-map entrypoint must use a fresh cache key");
+assert.ok(index.includes("main.js?v=20261220-pocket-compass"), "the cave test-map entrypoint must use a fresh cache key");
