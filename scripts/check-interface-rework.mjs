@@ -38,8 +38,8 @@ assert.doesNotMatch(player, /phone/i, "player input must contain no phone overla
 assert.doesNotMatch(readme, /phone/i, "documentation must not describe the retired phone system");
 assert.doesNotMatch(main, /Press P to open|READ M'S MESSAGE|OPEN THE DEEPSEEKER PHONE/i, "the tutorial must no longer teach the retired phone");
 assert.match(index, /\.adminOverlay\{position:fixed/, "developer tools must be a standalone overlay");
-assert.match(storyMission, /x:480,z:-480/, "the second signal relay must be placed across the map");
-assert.match(storyMission, /x:-480,z:480/, "the third signal relay must be placed across the map");
+assert.match(storyMission, /x:\s*480,\s*z:\s*-480/, "the second signal relay must be placed across the map");
+assert.match(storyMission, /x:\s*-480,\s*z:\s*480/, "the third signal relay must be placed across the map");
 assert.match(world, /gx >= 118 && gx <= 122 && gz >= -122 && gz <= -118/, "the second relay approach pad must stay clear of generated walls");
 assert.match(world, /gx >= -122 && gx <= -118 && gz >= 118 && gz <= 122/, "the third relay approach pad must stay clear of generated walls");
 assert.match(main, /breakerRoomDoorOpen:Boolean\(world\.breakerRoomDoor\?\.targetOpen\)/, "saves must remember whether the breaker-room entrance was left open");
