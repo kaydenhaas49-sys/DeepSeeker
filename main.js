@@ -17,7 +17,7 @@ import { NavigationSystem } from "./navigation.js?v=20261030-finish-pass7";
 import { ComputerSystem } from "./computer.js?v=20261030-finish-pass7";
 import { SecurityCameraSystem } from "./securityCameras.js?v=20261030-finish-pass7";
 import { createFunnyDuckEntity, getArachnophobiaMode, setArachnophobiaMode, preloadBiscuitTexture } from "./entityMode.js?v=20261030-finish-pass7";
-import { SpiderHunter, shouldStartSpiderSurfaceAmbush } from "./spiderHunter.js?v=20261130-obstacle-steering";
+import { SpiderHunter } from "./spiderHunter.js?v=20261130-obstacle-steering";
 import { SpiderSurfaceController } from "./spiderSurface.js?v=20261130-audit-stage1";
 import { SpiderLegIK, SpiderGroundGait, SpiderSurfaceGait, SpiderWallCrawlGait, SPIDER_WALL_REACH_LEG_LAYOUT, SPIDER_WALL_CRAWL_TIMING, getWallCrawlPathPose, projectWallFootTargetToReach, sortWallReachLegsFrontToBack, applyProceduralFootSwingTarget } from "./spiderLegIK.js?v=20261130-corner-contact";
 import { selectSpiderTarget } from "./multiplayerPolicy.js";
@@ -5807,6 +5807,9 @@ function setupSpiderGroundGait(model){
   try{
     spiderGroundGait=new SpiderGroundGait(spiderEntity,model,{
       groundY:.02,
+      getWallMeshes:()=>adminBackroomsTestMapActive
+        ?(adminBackroomsTestMapCollision?.meshes||[])
+        :(world.wallOccluders||[]),
       activeJointCount:3,
       iterations:12,
       maxStepAngle:.42,
@@ -5960,10 +5963,6 @@ const SPIDER_PATH_TARGET_SHIFT=LOW_END_PERFORMANCE?3.6:2.4;
 const SPIDER_STALK_MIN_SPAWN_DISTANCE=18;
 const SPIDER_STALK_MAX_SPAWN_DISTANCE=34;
 const SPIDER_NORMAL_ENCOUNTER_MAX_TIME=72;
-// Let the real Backrooms enemy demonstrate its ground chase before wall ambush.
-const SPIDER_SURFACE_AMBUSH_DELAY=4.25;
-const SPIDER_SURFACE_AMBUSH_RETRY_DELAY=2.4;
-
 const SPIDER_POST_DODGE_CHASE_MIN=24;
 const SPIDER_POST_DODGE_CHASE_MAX=32;
 const SPIDER_DODGE_QTE_WINDOW=1.45;
@@ -6161,11 +6160,11 @@ function updateSpiderTargetPerception(dt=0){
   return activeSpiderTarget;
 }
 
-function startSpiderSurfaceRetreat(target=activeSpiderTarget){
-  if(!spiderSurfaceController.startRetreat(target))return false;
-  hideSpiderDodgeQTE();spiderDodgeQTEResult=null;player.movementFrozen=false;
-  spiderBehaviorState="retreating";spiderRevealLight.visible=false;spiderRevealLight.intensity=0;
-  setSpiderAnimation("walk");return true;
+function startSpiderSurfaceRetreat(){
+  // Surface escapes used to send the spider up a wall and across the ceiling.
+  // End the encounter on the floor instead; no roof pounce or climb-out.
+  finishSpiderSurfaceRetreat();
+  return true;
 }
 
 function finishSpiderSurfaceRetreat(){
@@ -10828,12 +10827,11 @@ function restoreSpiderAuthoritySnapshot(snapshot){
   if(!snapshot||snapshot.schemaVersion!==1||!snapshot.active||!snapshot.hunter||!snapshot.surface)return false;
   if(String(snapshot.authorityId||"")===String(multiplayer.playerId||""))return false;
   if(!normalSpiderHunter.restoreState(snapshot.hunter))return false;
-  if(!spiderSurfaceController.restoreState(snapshot.surface))return false;
-  if(spiderWallCrawlGait&&snapshot.wallGait){
-    if(!spiderWallCrawlGait.restoreState(snapshot.wallGait))return false;
-  }else{
-    spiderWallCrawlGait?.reset();
-  }
+  // Never restore legacy wall/ceiling traversal snapshots into the ground-only
+  // spider behavior used by this build.
+  spiderSurfaceController.reset();
+  spiderWallCrawlGait?.reset();
+  spiderSurfaceGait?.reset();
   spiderEntity.position.set(snapshot.x,snapshot.y,snapshot.z);
   spiderEntity.rotation.set(snapshot.rotationX,snapshot.rotationY,snapshot.rotationZ);
   spiderEntity.scale.setScalar(snapshot.scale);
@@ -11926,32 +11924,6 @@ function animate(){
             }
             if(normalSpiderHunter.mode==="hunt"||normalSpiderHunter.mode==="enrage"){
               spiderEncounterWasTriggered=true;
-              if(!Number.isFinite(spiderChaseStartedAt))spiderChaseStartedAt=t;
-              const chaseElapsed=Math.max(0,t-spiderChaseStartedAt);
-              if(shouldStartSpiderSurfaceAmbush({
-                mode:normalSpiderHunter.mode,
-                elapsed:chaseElapsed,
-                delay:SPIDER_SURFACE_AMBUSH_DELAY,
-                alreadyAttempted:spiderAmbushAttempted,
-                targetVisible:huntInfo.targetVisible===true
-              })){
-                if(spiderSurfaceController.startAmbush()){
-                  spiderAmbushAttempted=true;
-                  spiderBehaviorTime=0;spiderBehaviorState="climbing";
-                  spiderRevealLight.visible=false;spiderRevealLight.intensity=0;setSpiderAnimation("walk");
-                }else{
-                  // No wall is currently within reach. Keep the actual hunter
-                  // chase active and retry shortly instead of falling back to
-                  // an endless floor-level "climb".
-                  spiderAmbushAttempted=false;
-                  spiderChaseStartedAt=t-SPIDER_SURFACE_AMBUSH_DELAY+
-                    SPIDER_SURFACE_AMBUSH_RETRY_DELAY;
-                }
-              }
-            }else if(!spiderAmbushAttempted){
-              // Losing sight breaks the continuous chase; start the delay afresh
-              // when the hunter reacquires the player.
-              spiderChaseStartedAt=null;
             }
             const caughtX=huntInfo.target.pos.x,caughtZ=huntInfo.target.pos.z;
             const caughtDistance=normalSpiderHunter.distanceToHitbox(caughtX,caughtZ);
