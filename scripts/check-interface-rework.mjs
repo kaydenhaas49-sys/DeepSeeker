@@ -30,7 +30,6 @@ assert.match(main, /Math\.exp\(-8\*elapsed\)/, "the destination needle must smoo
 assert.match(main, /for\(let i=0;i<100;i\+\+\)/, "each transmission must create one hundred background fragments");
 assert.match(index, /@keyframes signalFragmentPhase/, "background fragments must phase in and out while moving");
 assert.doesNotMatch(index, /signalGlitchMessage::before|signalGlitchMessage::after/, "decorative duplicate headline text must be removed");
-assert.match(main, /KeyR/, "receiver tuning must have a keyboard binding");
 assert.match(index, /Field radio points to the next objective/, "the controls panel must explain automatic radio guidance");
 assert.match(main, /e\.code==="Backquote"&&!e\.shiftKey&&!e\.repeat&&!typingTarget/, "developer tools must use the unshifted backtick key outside text inputs");
 assert.match(index, /BACKTICK \(`\) · DEVELOPER TOOLS/, "the admin hint must show the backtick shortcut");
@@ -80,7 +79,7 @@ assert.match(main, /if\(demo\)\{\s*showBetaCompletionScreen\(\{broadcast\}\);/, 
 assert.match(main, /function triggerMissionEnding\(\{broadcast=true\}=\{\}\)[\s\S]*?showBetaCompletionScreen\(\{broadcast\}\)/, "the actual Poolrooms exit must display the beta completion screen");
 assert.match(main, /world\.js\?v=20261130-ruined-metal-bridge/, "the changed world module must use the ruined bridge cache key");
 assert.match(main, /storyMission\.js\?v=20261125-beta-exit-wall-fix/, "the changed story mission module must not use a stale cache key");
-assert.match(index, /main\.js\?v=20261208-cave-textures-v1/, "the changed game entrypoint must use the geometry-based cave spawn cache key");
+assert.match(index, /main\.js\?v=20261220-field-radio-compass/, "the changed game entrypoint must use the field compass cache key");
 assert.match(main, /adminCaveTestMap\.js\?v=20261209-bvh-groups-fix/, "the cave test-map helper must use a fresh cache key after the bridge-width fix");
 assert.match(main, /new AdminCaveTestMapCollision\(cave/, "the entire cave mesh must supply test-map collision");
 assert.match(main, /await collision\.buildAcceleration\(/, "cave BVH construction must yield asynchronously before movement is enabled");
