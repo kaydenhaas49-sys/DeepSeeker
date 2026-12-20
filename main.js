@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
-import { World, EYE, WALL_H, WALL_T, CHUNK_SIZE, MAP_MIN_CHUNK, MAP_MAX_CHUNK, mulberry32 } from "./world.js?v=20261130-ruined-metal-bridge";
+import { World, EYE, WALL_H, WALL_T, CHUNK_SIZE, MAP_MIN_CHUNK, MAP_MAX_CHUNK, mulberry32 } from "./world.js?v=20261220-relay-map-spread";
 import { createTextures } from "./textures.js?v=20261030-finish-pass7";
 import { Player } from "./player.js?v=20261102-hand-beam-qte-fix";
 import { HorrorAudio } from "./audio.js?v=20261030-finish-pass7";
@@ -30,7 +30,7 @@ import {
 import { normalizeSpiderSnapshot } from "./spiderSnapshot.js";
 import { isTextEntryTarget, shouldCancelPendingCaveLoad } from "./keyboardInput.js?v=20261203-admin-keyboard-routing";
 import { ADMIN_CAVE_TEST_MAP_FBX_URL, AdminCaveTestMapCollision, applyAdminCaveTextures, findAdminCaveBridgePlacement, prepareAdminCaveTestMapScene } from "./adminCaveTestMap.js?v=20261209-bvh-groups-fix";
-import { StoryMissionWorld } from "./storyMission.js?v=20261125-beta-exit-wall-fix";
+import { StoryMissionWorld } from "./storyMission.js?v=20261220-scattered-relays";
 
 let arachnophobiaMode=getArachnophobiaMode();
 
@@ -1617,8 +1617,8 @@ const radioAccentMaterial = new THREE.MeshBasicMaterial({
   color:0x6b8b70, toneMapped:false, depthTest:false, depthWrite:false
 });
 const radioRadarCanvas=document.createElement("canvas");
-radioRadarCanvas.width=256;
-radioRadarCanvas.height=256;
+radioRadarCanvas.width=320;
+radioRadarCanvas.height=240;
 const radioRadarContext=radioRadarCanvas.getContext("2d");
 radioRadarContext.fillStyle="#06100b";
 radioRadarContext.fillRect(0,0,256,256);
@@ -1628,7 +1628,7 @@ radioRadarContext.strokeRect(5,5,246,246);
 radioRadarContext.fillStyle="#8ac59b";
 radioRadarContext.font="bold 18px monospace";
 radioRadarContext.textAlign="center";
-radioRadarContext.fillText("SIGNAL RADIO",128,126);
+radioRadarContext.fillText("FIELD COMPASS",160,120);
 const radioRadarTexture=new THREE.CanvasTexture(radioRadarCanvas);
 radioRadarTexture.colorSpace=THREE.SRGBColorSpace;
 radioRadarTexture.anisotropy=4;
@@ -1690,51 +1690,71 @@ for(let i=0;i<4;i++){
 addRadioViewPart(new THREE.TorusGeometry(0.055,0.006,7,18),radioEdgeMaterial,
   "HandheldRadioShoulderStrapLoop",-0.045,0.185,-0.020,[Math.PI/2,0,0]);
 
-const RADIO_CHANNELS=Object.freeze([
-  {id:"mission",label:"CH 01 · MISSION"},
-  {id:"unlisted",label:"CH 02 · UNLISTED"},
-  {id:"quiet",label:"CH 03 · QUIET"}
-]);
-let radioChannelIndex=0;
 let radioRadarLastDraw=0;
+let radioCompassLastUpdate=0;
+let radioCompassHeading=0;
+let radioCompassAngle=0;
+let radioCompassHeadingInitialized=false;
+let radioCompassBearingInitialized=false;
+
 function drawHandheldRadioRadar(force=false){
   if(!radioCollected || equippedTool!=="radio" || !radioRadarContext)return;
   const now=performance.now();
-  if(!force && now-radioRadarLastDraw<110)return;
+  if(!force && now-radioRadarLastDraw<45)return;
+
+  const elapsed=radioCompassLastUpdate
+    ?THREE.MathUtils.clamp((now-radioCompassLastUpdate)/1000,0.001,.25)
+    :.12;
   radioRadarLastDraw=now;
+  radioCompassLastUpdate=now;
+
+  const target=typeof getMissionTarget==="function"?getMissionTarget():null;
+  const playerPos=player?.pos;
+  if(!target||!playerPos)return;
+
+  const dx=Number(target.x)-Number(playerPos.x);
+  const dz=Number(target.z)-Number(playerPos.z);
+  const distance=Math.hypot(dx,dz);
+  const currentYaw=Number.isFinite(player?.yaw)?player.yaw:0;
+
+  // Smooth the compass card with the player's heading, then smooth the
+  // destination needle independently so both remain calm during fast turns.
+  if(!radioCompassHeadingInitialized){
+    radioCompassHeading=currentYaw;
+    radioCompassHeadingInitialized=true;
+  }else{
+    const headingDelta=Math.atan2(
+      Math.sin(currentYaw-radioCompassHeading),
+      Math.cos(currentYaw-radioCompassHeading)
+    );
+    radioCompassHeading+=headingDelta*(1-Math.exp(-12*elapsed));
+  }
+
+  const forwardX=-Math.sin(radioCompassHeading);
+  const forwardZ=-Math.cos(radioCompassHeading);
+  const rightX=Math.cos(radioCompassHeading);
+  const rightZ=-Math.sin(radioCompassHeading);
+  const forwardDot=dx*forwardX+dz*forwardZ;
+  const rightDot=dx*rightX+dz*rightZ;
+  const desiredAngle=Math.atan2(rightDot,forwardDot);
+
+  if(!radioCompassBearingInitialized){
+    radioCompassAngle=desiredAngle;
+    radioCompassBearingInitialized=true;
+  }else{
+    const bearingDelta=Math.atan2(
+      Math.sin(desiredAngle-radioCompassAngle),
+      Math.cos(desiredAngle-radioCompassAngle)
+    );
+    radioCompassAngle+=bearingDelta*(1-Math.exp(-8*elapsed));
+  }
 
   const ctx=radioRadarContext;
-  const w=radioRadarCanvas.width,h=radioRadarCanvas.height;
-  const channel=RADIO_CHANNELS[radioChannelIndex];
-  const target=channel.id==="mission"&&typeof getMissionTarget==="function"
-    ?getMissionTarget():null;
-  const playerPos=player?.pos;
-  const distance=target&&playerPos
-    ?Math.hypot((playerPos.x??0)-target.x,(playerPos.z??0)-target.z)
-    :Infinity;
-  const missionStrength=Number.isFinite(distance)
-    ?THREE.MathUtils.clamp(1-distance/115,0,1):0;
-
-  // CH 02 hears occasional unlisted carrier bursts. These are deliberately
-  // unlocated and never advance or change the campaign mission.
-  const seconds=now*.001;
-  const burstWave=.5+.5*Math.sin(seconds*.83+Math.sin(seconds*.19)*.8);
-  const unlistedBurst=burstWave>.90?THREE.MathUtils.clamp((burstWave-.90)/.10,0,1):0;
-  const rawStrength=channel.id==="mission"
-    ?missionStrength
-    :channel.id==="unlisted"?unlistedBurst*.82:0;
-  const interference=channel.id==="mission"
-    ?THREE.MathUtils.clamp(.18+(1-missionStrength)*.56,.18,.82)
-    :channel.id==="unlisted"?.92:.98;
-  const noise=(Math.sin(seconds*17.1)+Math.sin(seconds*37.7+1.2)*.55)*.025*interference;
-  const strength=THREE.MathUtils.clamp(rawStrength+noise,0,1);
-  const bars=Math.max(0,Math.min(5,Math.floor(strength*5+.15)));
-  const locked=channel.id==="mission"&&missionStrength>=.94&&bars===5;
-  const status=channel.id==="mission"
-    ?locked?"SIGNAL LOCKED":bars>=3?"CARRIER PRESENT":bars>=1?"WEAK CARRIER":"SCANNING"
-    :channel.id==="unlisted"
-      ?bars>=3?"UNLISTED CARRIER":bars>=1?"FRAGMENTARY BURST":"NO CARRIER"
-      :"NO CARRIER";
+  const w=radioRadarCanvas.width;
+  const h=radioRadarCanvas.height;
+  const cx=w*.5;
+  const cy=116;
+  const dialRadius=76;
 
   ctx.fillStyle="#06100b";
   ctx.fillRect(0,0,w,h);
@@ -1743,72 +1763,118 @@ function drawHandheldRadioRadar(force=false){
   ctx.strokeRect(5,5,w-10,h-10);
 
   ctx.textAlign="center";
-  ctx.fillStyle="#85b991";
+  ctx.fillStyle="#a7cda8";
   ctx.font="bold 15px monospace";
-  ctx.fillText("FIELD RECEIVER",w/2,26);
-  ctx.fillStyle="#567b5d";
-  ctx.font="bold 11px monospace";
-  ctx.fillText(channel.label,w/2,45);
+  ctx.fillText("FIELD COMPASS",cx,21);
+  ctx.fillStyle="#587b5d";
+  ctx.font="bold 9px monospace";
+  ctx.fillText("AUTO · NEXT OBJECTIVE",cx,35);
 
-  ctx.textAlign="left";
-  ctx.fillStyle="#45634b";
-  ctx.font="bold 11px monospace";
-  ctx.fillText("CARRIER",17,65);
-  const barX=17,barY=74,barGap=7,barW=37,maxH=26;
-  for(let i=0;i<5;i++){
-    const bh=7+i*4.5;
-    ctx.fillStyle=i<bars?(locked?"#c5e5a2":bars>=3?"#a9d18c":"#79bd87"):"#203528";
-    ctx.fillRect(barX+i*(barW+barGap),barY+maxH-bh,barW,bh);
-    ctx.strokeStyle="#345440";
-    ctx.lineWidth=1;
-    ctx.strokeRect(barX+i*(barW+barGap),barY+maxH-bh,barW,bh);
-  }
-
-  ctx.textAlign="center";
-  ctx.fillStyle=locked?"#c5e5a2":bars>=2?"#8ac59b":"#bd9a72";
-  ctx.font="bold 12px monospace";
-  ctx.fillText(status,w/2,121);
-
-  // Strong mission carriers produce a tighter trace; weak or unknown
-  // transmissions break up into static rather than a directional arrow.
-  ctx.strokeStyle=locked?"#b7d58b":"#4f986b";
-  ctx.lineWidth=2;
   ctx.beginPath();
-  const amplitude=2+interference*18;
-  const phase=seconds*12;
-  for(let x=16;x<w-16;x+=2){
-    const staticWave=(Math.sin(x*.105+phase)*.55+
-      Math.sin(x*.037-phase*1.7)*.3+
-      Math.sin(x*.31+phase*.6)*.15)*amplitude;
-    const carrier=channel.id==="mission"
-      ?Math.sin(x*.09+phase)*missionStrength*3
-      :channel.id==="unlisted"?Math.sin(x*.16+phase*1.7)*unlistedBurst*8:0;
-    const dropout=channel.id==="unlisted"&&unlistedBurst<.08&&x%22<4
-      ?Math.sin(x*1.8+phase)*9:0;
-    const y=h*.68+staticWave+carrier+dropout;
-    if(x===16)ctx.moveTo(x,y);else ctx.lineTo(x,y);
-  }
+  ctx.arc(cx,cy,dialRadius,0,Math.PI*2);
+  ctx.strokeStyle="#456b4b";
+  ctx.lineWidth=2;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(cx,cy,dialRadius-5,0,Math.PI*2);
+  ctx.strokeStyle="#203d2b";
+  ctx.lineWidth=1;
   ctx.stroke();
 
-  ctx.textAlign="center";
-  ctx.fillStyle="#8ac59b";
-  ctx.font="bold 10px monospace";
-  ctx.fillText(channel.id==="mission"
-    ?locked?"CARRIER STABLE":"SEARCH FOR STRONGER CARRIER"
-    :channel.id==="unlisted"
-      ?"LISTENING BETWEEN STATIONS":"BAND CLEAR · NO TRANSMISSION",
-    w/2,h-31);
-  ctx.fillStyle="#567b5d";
-  ctx.font="bold 9px monospace";
-  ctx.fillText("R · TUNE BAND",w/2,h-14);
-  radioRadarTexture.needsUpdate=true;
-}
+  // The compass rose turns with the player's heading. Cardinal labels stay
+  // upright while their positions remain tied to world north/east/south/west.
+  ctx.save();
+  ctx.translate(cx,cy);
+  ctx.rotate(radioCompassHeading);
+  for(let tick=0;tick<36;tick++){
+    const angle=-Math.PI/2+tick*Math.PI/18;
+    const major=tick%9===0;
+    const medium=tick%3===0;
+    const inner=dialRadius-(major?15:medium?10:6);
+    const outer=dialRadius-3;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(angle)*inner,Math.sin(angle)*inner);
+    ctx.lineTo(Math.cos(angle)*outer,Math.sin(angle)*outer);
+    ctx.strokeStyle=major?"#9dbb91":"#42664a";
+    ctx.lineWidth=major?2:1;
+    ctx.stroke();
+  }
 
-function cycleRadioChannel(){
-  if(!radioCollected||equippedTool!=="radio")return false;
-  radioChannelIndex=(radioChannelIndex+1)%RADIO_CHANNELS.length;
-  drawHandheldRadioRadar(true);
-  return true;
+  for(const marker of [
+    {label:"N",angle:-Math.PI/2,color:"#d5d9a7"},
+    {label:"E",angle:0,color:"#83a889"},
+    {label:"S",angle:Math.PI/2,color:"#83a889"},
+    {label:"W",angle:Math.PI,color:"#83a889"}
+  ]){
+    const x=Math.cos(marker.angle)*54;
+    const y=Math.sin(marker.angle)*54;
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.rotate(-radioCompassHeading);
+    ctx.fillStyle=marker.color;
+    ctx.font=marker.label==="N"?"bold 12px monospace":"bold 10px monospace";
+    ctx.textAlign="center";
+    ctx.textBaseline="middle";
+    ctx.fillText(marker.label,0,0);
+    ctx.restore();
+  }
+  ctx.restore();
+
+  // Red tip points toward the next mission location; the green tail marks
+  // the opposite direction. The interpolation above makes objective changes
+  // glide rather than snap.
+  ctx.save();
+  ctx.translate(cx,cy);
+  ctx.rotate(radioCompassAngle);
+  ctx.shadowColor="rgba(0,0,0,.65)";
+  ctx.shadowBlur=4;
+  ctx.beginPath();
+  ctx.moveTo(0,-47);
+  ctx.lineTo(-9,-8);
+  ctx.lineTo(0,-16);
+  ctx.lineTo(9,-8);
+  ctx.closePath();
+  ctx.fillStyle="#d17a68";
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(0,47);
+  ctx.lineTo(-8,9);
+  ctx.lineTo(0,17);
+  ctx.lineTo(8,9);
+  ctx.closePath();
+  ctx.fillStyle="#79ad83";
+  ctx.fill();
+  ctx.restore();
+
+  ctx.beginPath();
+  ctx.arc(cx,cy,4.5,0,Math.PI*2);
+  ctx.fillStyle="#d8dfbc";
+  ctx.fill();
+  ctx.strokeStyle="#223a29";
+  ctx.lineWidth=2;
+  ctx.stroke();
+
+  const missingRelay=missionState.relays.findIndex(value=>!value);
+  const targetLabel=String(
+    target.title||
+    (missingRelay>=0?"NEXT RELAY":
+      !missionState.breakerSolved&&!world.maintenanceDoor?.unlocked
+        ?"MAINTENANCE WING":"POOLROOMS DOOR")
+  ).toUpperCase().slice(0,25);
+  const distanceLabel=distance>=1000
+    ?(distance/1000).toFixed(1)+" KM"
+    :Math.round(distance)+" M";
+
+  ctx.textAlign="center";
+  ctx.textBaseline="alphabetic";
+  ctx.fillStyle="#91b99a";
+  ctx.font="bold 10px monospace";
+  ctx.fillText("TARGET · "+targetLabel,cx,211);
+  ctx.fillStyle="#c3cda9";
+  ctx.font="bold 12px monospace";
+  ctx.fillText("DISTANCE · "+distanceLabel,cx,228);
+
+  radioRadarTexture.needsUpdate=true;
 }
 
 const audio=new HorrorAudio();
@@ -1894,7 +1960,12 @@ function resetMissionState(){
     log:[]
   };
   radioCollected=false;
-  radioChannelIndex=0;
+  radioRadarLastDraw=0;
+  radioCompassLastUpdate=0;
+  radioCompassHeading=0;
+  radioCompassAngle=0;
+  radioCompassHeadingInitialized=false;
+  radioCompassBearingInitialized=false;
   equippedTool="flashlight";
   radioViewmodel.visible=false;
   player.proceduralArmFlashlight.visible=true;
@@ -1916,8 +1987,8 @@ function getMissionTarget(){
     const relay=storyMissionWorld?.getRelayLocations?.()[missingRelay];
     const fallbacks=[
       {x:-80,z:-92,title:"FIELD RADIO"},
-      {x:240,z:-280,title:"SIGNAL RELAY 02"},
-      {x:-280,z:420,title:"SIGNAL RELAY 03"}
+      {x:480,z:-480,title:"SIGNAL RELAY 02"},
+      {x:-480,z:480,title:"SIGNAL RELAY 03"}
     ];
     const point=relay||fallbacks[missingRelay];
     return {...point,hint:"SIGNAL "+missionState.relays.filter(Boolean).length+"/3 · FIND "+point.title};
@@ -10728,9 +10799,6 @@ document.addEventListener("keydown",e=>{
       e.preventDefault();
       setEquippedTool(equippedTool==="radio"?"flashlight":"radio");
     }
-  }else if(e.code==="KeyR" && !e.repeat && gameStarted && !controlsOpen && radioCollected && equippedTool==="radio"){
-    e.preventDefault();
-    cycleRadioChannel();
   }else if(e.code==="KeyM" && !controlsOpen){
     muted=audio.toggleMute();
   }else if(e.code==="KeyN" && !e.repeat){
