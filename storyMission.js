@@ -10,7 +10,7 @@ const ASSETS = Object.freeze({
 const RELAYS = Object.freeze([
   // Keep the first radio discoverable from the starting region; put the two
   // follow-up relays in opposite outer regions of the finite Backrooms map.
-  { id: 0, title: "FIELD RADIO", x: -80, z: -92, device: "radio" },
+  { id: 0, title: "POCKET COMPASS", x: -80, z: -92, device: "compass" },
   { id: 1, title: "GENERATOR 01", x: 480, z: -480, device: "generator" },
   { id: 2, title: "GENERATOR 02", x: -480, z: 480, device: "generator" },
 ]);
@@ -58,7 +58,7 @@ function makeRelayDisplayTexture(relay, active=false, progress=0) {
   ctx.fillStyle = "#a7c99f";
   ctx.font = "bold 24px monospace";
   ctx.fillText(
-    relay.device === "radio" ? "FIELD LINK" :
+    relay.device === "compass" ? "POCKET COMPASS" :
       isGenerator ? "DIESEL GENERATOR" : "RF TRANSMITTER",
     20,38
   );
@@ -124,11 +124,176 @@ function makeDishGeometry(radius=0.23, depth=0.12, radialSegments=12, segments=2
 
 function buildRelayDevice(station, relay, baseMaterial) {
   const root=new THREE.Group();
-  root.name=relay.device==="radio" ? "DetailedFieldRadio" : relay.device==="generator" ? "ProceduralBackupGenerator" : "DetailedSignalTransmitter";
+  root.name=relay.device==="compass" ? "PocketCompassPickup" : relay.device==="generator" ? "ProceduralBackupGenerator" : "DetailedSignalTransmitter";
   station.add(root);
 
+  if(relay.device==="compass"){
+    // A single pocket compass rests directly on the floor: no stand, pedestal,
+    // antenna, display, or surrounding equipment.
+    const caseMaterial=new THREE.MeshStandardMaterial({
+      color:0x41463b,roughness:0.48,metalness:0.68
+    });
+    const brassMaterial=new THREE.MeshStandardMaterial({
+      color:0xa88d59,roughness:0.36,metalness:0.78
+    });
+    const edgeMaterial=new THREE.MeshStandardMaterial({
+      color:0x6f664e,roughness:0.42,metalness:0.62
+    });
+    const faceCanvas=document.createElement("canvas");
+    faceCanvas.width=512;
+    faceCanvas.height=512;
+    const ctx=faceCanvas.getContext("2d");
+    ctx.fillStyle="#e7dec5";
+    ctx.fillRect(0,0,512,512);
+    ctx.beginPath();
+    ctx.arc(256,256,246,0,Math.PI*2);
+    ctx.strokeStyle="#6d644e";
+    ctx.lineWidth=7;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(256,256,229,0,Math.PI*2);
+    ctx.strokeStyle="#b5a987";
+    ctx.lineWidth=2;
+    ctx.stroke();
+    for(let tick=0;tick<64;tick++){
+      const angle=-Math.PI/2+tick*Math.PI/32;
+      const major=tick%8===0;
+      const medium=tick%4===0;
+      const inner=major?174:medium?190:207;
+      const outer=224;
+      ctx.beginPath();
+      ctx.moveTo(256+Math.cos(angle)*inner,256+Math.sin(angle)*inner);
+      ctx.lineTo(256+Math.cos(angle)*outer,256+Math.sin(angle)*outer);
+      ctx.strokeStyle=major?"#494537":"#8c8267";
+      ctx.lineWidth=major?5:medium?3:2;
+      ctx.stroke();
+    }
+    ctx.textAlign="center";
+    ctx.textBaseline="middle";
+    for(const marker of [
+      {label:"N",x:256,y:68,color:"#a13c31",size:35},
+      {label:"E",x:444,y:256,color:"#3d4038",size:30},
+      {label:"S",x:256,y:444,color:"#3d4038",size:30},
+      {label:"W",x:68,y:256,color:"#3d4038",size:30}
+    ]){
+      ctx.fillStyle=marker.color;
+      ctx.font="bold "+marker.size+"px Georgia,serif";
+      ctx.fillText(marker.label,marker.x,marker.y);
+    }
+    const faceTexture=new THREE.CanvasTexture(faceCanvas);
+    faceTexture.colorSpace=THREE.SRGBColorSpace;
+    faceTexture.anisotropy=4;
+
+    const body=new THREE.Mesh(
+      new THREE.CylinderGeometry(0.178,0.184,0.052,48),
+      caseMaterial
+    );
+    body.name="PocketCompassCase";
+    body.position.y=0.031;
+    body.castShadow=true;
+    body.receiveShadow=true;
+    root.add(body);
+
+    const lowerTrim=new THREE.Mesh(
+      new THREE.TorusGeometry(0.176,0.006,8,48),
+      edgeMaterial
+    );
+    lowerTrim.name="PocketCompassLowerSeam";
+    lowerTrim.rotation.x=-Math.PI/2;
+    lowerTrim.position.y=0.018;
+    root.add(lowerTrim);
+
+    const face=new THREE.Mesh(
+      new THREE.CircleGeometry(0.166,64),
+      new THREE.MeshBasicMaterial({map:faceTexture,toneMapped:false,side:THREE.DoubleSide})
+    );
+    face.name="PocketCompassDial";
+    face.rotation.x=-Math.PI/2;
+    face.position.y=0.058;
+    root.add(face);
+
+    const bezel=new THREE.Mesh(
+      new THREE.TorusGeometry(0.171,0.010,10,48),
+      brassMaterial
+    );
+    bezel.name="PocketCompassBrassBezel";
+    bezel.rotation.x=-Math.PI/2;
+    bezel.position.y=0.061;
+    root.add(bezel);
+
+    const needleGeometry=new THREE.BufferGeometry();
+    needleGeometry.setAttribute("position",new THREE.Float32BufferAttribute([
+      0,0.083,-0.108, -0.014,0.083,0.004, 0.014,0.083,0.004
+    ],3));
+    needleGeometry.setIndex([0,1,2]);
+    needleGeometry.computeVertexNormals();
+    const northNeedle=new THREE.Mesh(
+      needleGeometry,
+      new THREE.MeshBasicMaterial({color:0xb43e32,side:THREE.DoubleSide,toneMapped:false})
+    );
+    northNeedle.name="PocketCompassNorthNeedle";
+    root.add(northNeedle);
+
+    const southGeometry=new THREE.BufferGeometry();
+    southGeometry.setAttribute("position",new THREE.Float32BufferAttribute([
+      0,0.083,0.105, 0.012,0.083,0.004, -0.012,0.083,0.004
+    ],3));
+    southGeometry.setIndex([0,1,2]);
+    southGeometry.computeVertexNormals();
+    const southNeedle=new THREE.Mesh(
+      southGeometry,
+      new THREE.MeshBasicMaterial({color:0x526c79,side:THREE.DoubleSide,toneMapped:false})
+    );
+    southNeedle.name="PocketCompassSouthNeedle";
+    root.add(southNeedle);
+
+    const pivot=new THREE.Mesh(
+      new THREE.SphereGeometry(0.010,12,8),
+      brassMaterial
+    );
+    pivot.name="PocketCompassNeedlePivot";
+    pivot.position.set(0,0.091,0);
+    root.add(pivot);
+
+    const glass=new THREE.Mesh(
+      new THREE.CircleGeometry(0.168,64),
+      new THREE.MeshPhysicalMaterial({
+        color:0xffffff,transparent:true,opacity:0.13,roughness:0.05,
+        metalness:0,clearcoat:0.6,depthWrite:false,side:THREE.DoubleSide
+      })
+    );
+    glass.name="PocketCompassGlass";
+    glass.rotation.x=-Math.PI/2;
+    glass.position.y=0.096;
+    root.add(glass);
+
+    const hinge=new THREE.Mesh(
+      new THREE.TorusGeometry(0.035,0.006,8,24),
+      brassMaterial
+    );
+    hinge.name="PocketCompassCarryLoop";
+    hinge.rotation.x=-Math.PI/2;
+    hinge.position.set(0.19,0.035,-0.018);
+    root.add(hinge);
+
+    const latch=new THREE.Mesh(
+      new RoundedBoxGeometry(0.035,0.014,0.025,3,0.004),
+      brassMaterial
+    );
+    latch.name="PocketCompassLatch";
+    latch.position.set(0,0.055,0.185);
+    root.add(latch);
+
+    return {
+      root,
+      setActive(active){
+        root.userData.collected=Boolean(active);
+      }
+    };
+  }
+
   const housing=new THREE.MeshStandardMaterial({
-    color:relay.device==="radio"?0x505847:(relay.id===1?0x434a43:0x45433a),
+    color:(relay.id===1?0x434a43:0x45433a),
     roughness:0.76,metalness:0.22
   });
   const trim=new THREE.MeshStandardMaterial({color:0x252c28,roughness:0.54,metalness:0.52});
@@ -150,104 +315,7 @@ function buildRelayDevice(station, relay, baseMaterial) {
   }
 
   let statusLed;
-  if(relay.device==="radio"){
-    // Self-contained field radio: no network model request, so it cannot
-    // silently disappear when a third-party asset host blocks a GLB download.
-    addDeviceMesh(root,"RadioCradle",new RoundedBoxGeometry(0.88,0.075,0.49,5,0.018),
-      trim,0,0.205,0.01);
-    addDeviceMesh(root,"RadioHousing",new RoundedBoxGeometry(0.76,0.68,0.34,8,0.055),
-      housing,0,0.53,0.01);
-    addDeviceMesh(root,"RadioFrontBezel",new RoundedBoxGeometry(0.708,0.622,0.028,7,0.022),
-      trim,0,0.53,0.184);
-    addDeviceMesh(root,"RadioFrontPanel",new RoundedBoxGeometry(0.674,0.589,0.026,7,0.022),
-      panelMat,0,0.53,0.203);
-    for(const x of [-0.37,0.37]){
-      addDeviceMesh(root,"RadioRubberSideGrip",new RoundedBoxGeometry(0.048,0.45,0.055,5,0.012),
-        rubber,x,0.52,0.035);
-      for(let i=0;i<5;i++){
-        addDeviceMesh(root,"RadioGripRidge",new RoundedBoxGeometry(0.012,0.035,0.009,2,0.003),
-          trim,x,0.36+i*0.075,0.065);
-      }
-    }
-    addDeviceMesh(root,"RadioScreenFrame",new RoundedBoxGeometry(0.405,0.225,0.025,5,0.012),
-      edgeMetal,-0.085,0.665,0.225);
-    addDeviceMesh(root,"RadioScreenGasket",new RoundedBoxGeometry(0.375,0.195,0.013,4,0.006),
-      rubber,-0.085,0.665,0.244);
-    addDeviceMesh(root,"RadioSignalScreen",new THREE.PlaneGeometry(0.345,0.155),
-      screenMat,-0.085,0.665,0.253);
-    addDeviceMesh(root,"RadioSpeakerPlate",new RoundedBoxGeometry(0.30,0.115,0.016,4,0.006),
-      rubber,-0.105,0.385,0.229);
-    for(let row=0;row<4;row++){
-      for(let col=0;col<7;col++){
-        addDeviceMesh(root,"RadioSpeakerSlot",new RoundedBoxGeometry(0.021,0.006,0.005,2,0.001),
-          edgeMetal,-0.198+col*0.031,0.347+row*0.025,0.239);
-      }
-    }
-    for(const [sx,sy] of [[-.29,.775],[.29,.775],[-.29,.285],[.29,.285]]){
-      addDeviceMesh(root,"RadioCaseScrew",new THREE.CylinderGeometry(0.012,0.012,0.009,10),
-        edgeMetal,sx,sy,0.239,[Math.PI/2,0,0]);
-      addDeviceMesh(root,"RadioScrewSlot",new THREE.BoxGeometry(0.012,0.002,0.002),
-        rubber,sx,sy,0.245);
-    }
-    addDeviceMesh(root,"RadioTuningKnobRing",new THREE.TorusGeometry(0.052,0.007,6,18),
-      edgeMetal,0.235,0.705,0.232,[Math.PI/2,0,0]);
-    addDeviceMesh(root,"RadioTuningKnob",new THREE.CylinderGeometry(0.043,0.047,0.042,20),
-      trim,0.235,0.705,0.248,[Math.PI/2,0,0]);
-    addDeviceMesh(root,"RadioVolumeKnobRing",new THREE.TorusGeometry(0.045,0.006,6,18),
-      edgeMetal,0.235,0.535,0.232,[Math.PI/2,0,0]);
-    addDeviceMesh(root,"RadioVolumeKnob",new THREE.CylinderGeometry(0.034,0.039,0.042,18),
-      edgeMetal,0.235,0.535,0.248,[Math.PI/2,0,0]);
-    addDeviceMesh(root,"RadioTuningIndex",new THREE.BoxGeometry(0.004,0.015,0.004),
-      amberLed,0.235,0.736,0.273);
-    addDeviceMesh(root,"RadioAntennaFoot",new THREE.CylinderGeometry(0.042,0.05,0.052,14),
-      trim,0.285,0.88,-0.085);
-    for(let i=0;i<4;i++){
-      addDeviceMesh(root,"RadioAntennaCoil",new THREE.TorusGeometry(0.021,0.0045,6,14),
-        edgeMetal,0.285,0.915+i*0.018,-0.085,[Math.PI/2,0,0]);
-    }
-    addDeviceMesh(root,"RadioAntenna",new THREE.CylinderGeometry(0.006,0.011,0.37,12),
-      edgeMetal,0.285,1.105,-0.085,[0,0,-0.035]);
-    addDeviceMesh(root,"RadioHandleBase",new THREE.CylinderGeometry(0.018,0.02,0.055,12),
-      trim,-0.06,0.87,-0.075);
-    addDeviceMesh(root,"RadioHandle",new THREE.TorusGeometry(0.145,0.018,8,28),
-      trim,-0.06,0.91,-0.075);
-    statusLed=addDeviceMesh(root,"RadioLinkStatusLED",new THREE.SphereGeometry(0.026,14,10),
-      redLed,0.19,0.79,0.273);
-    addDeviceMesh(root,"RadioStatusButton",new THREE.SphereGeometry(0.024,12,8),
-      amberLed,0.16,0.405,0.272);
-    addDeviceMesh(root,"RadioChannelButton",new THREE.CylinderGeometry(0.016,0.016,0.018,12),
-      rubber,0.18,0.45,0.259,[Math.PI/2,0,0]);
-
-    // Small analog tuning scale makes the face read like rugged field equipment,
-    // rather than a plain rectangular prop.
-    addDeviceMesh(root,"RadioTuningScaleBed",new RoundedBoxGeometry(0.16,0.052,0.008,3,0.002),
-      rubber,0.225,0.615,0.232);
-    for(let i=0;i<9;i++){
-      const x=0.158+i*0.017;
-      addDeviceMesh(root,"RadioTuningTick",new THREE.BoxGeometry(0.003, i%2===0?0.022:0.012,0.003),
-        i===4?amberLed:edgeMetal,x,0.615+(i%2===0?0.002:0),0.239);
-    }
-    addDeviceMesh(root,"RadioTuningNeedle",new THREE.BoxGeometry(0.004,0.034,0.004),
-      amberLed,0.225,0.617,0.243);
-
-    // Reinforced top handle and a short, flexible lead tucked beside the housing.
-    addDeviceMesh(root,"RadioCarryHandleFoot",new THREE.CylinderGeometry(0.024,0.027,0.045,12),
-      trim,-0.235,0.875,-0.075);
-    addDeviceMesh(root,"RadioCarryHandleFootRight",new THREE.CylinderGeometry(0.024,0.027,0.045,12),
-      trim,0.115,0.875,-0.075);
-    addDeviceTube(root,"RadioCarryHandleGrip",
-      [[-0.235,0.88,-0.075],[-0.225,0.965,-0.075],[-0.18,0.99,-0.075],[-0.015,0.99,-0.075],[0.07,0.965,-0.075],[0.115,0.88,-0.075]],
-      0.014,rubber);
-    addDeviceTube(root,"RadioCoiledLead",
-      [[-0.37,0.43,-0.015],[-0.43,0.39,-0.02],[-0.44,0.33,-0.06],[-0.42,0.27,-0.10],[-0.35,0.25,-0.13],[-0.28,0.27,-0.15]],
-      0.012,rubber);
-    addDeviceMesh(root,"RadioBeltClip",new RoundedBoxGeometry(0.09,0.28,0.018,4,0.006),
-      edgeMetal,0,0.51,-0.188,[0.12,0,0]);
-
-    // Add a worn rubber antenna tip and a small base collar.
-    addDeviceMesh(root,"RadioAntennaCollar",new THREE.CylinderGeometry(0.013,0.018,0.045,12),
-      rubber,0.285,1.285,-0.085,[0,0,-0.035]);
-  }else if(relay.device==="generator"){
+  if(relay.device==="generator"){
     // Original industrial backup generator: exposed engine, flywheel, cooling
     // fins, cable runs and a front calibration display.
     addDeviceMesh(root,"GeneratorLowerFrame",new RoundedBoxGeometry(1.48,0.16,1.12,5,0.035),
@@ -666,7 +734,7 @@ export class StoryMissionWorld {
     const gateBarrierMat = new THREE.MeshStandardMaterial({ color: 0x373e38, roughness: 0.9 });
 
     // A small set of claw gouges is embedded just above the floor along
-    // the approach to the radio. Keeping them on the floor avoids floating
+    // the approach to the compass. Keeping them on the floor avoids floating
     // marks when procedural corridor walls are absent or offset.
     const scratchGroove = new THREE.MeshBasicMaterial({
       color: 0x332b1d, transparent: true, opacity: 0.72,
@@ -700,7 +768,7 @@ export class StoryMissionWorld {
       device.root.userData.interactable = {
         type: relay.device==="generator" ? "storyGenerator" : "storyRelay",
         relayIndex: relay.id,
-        prompt: relay.id === 0 ? "Pick up the field radio" : "Repair " + relay.title,
+        prompt: relay.id === 0 ? "Pick up the pocket compass" : "Repair " + relay.title,
       };
       // Raycast the actual device meshes; the overhead sign is no longer needed.
       this.interactables.push(device.root);
@@ -855,12 +923,12 @@ export class StoryMissionWorld {
       const interactable = device?.root?.userData?.interactable;
       if (interactable) {
         interactable.prompt = active
-          ? (i === 0 ? "Field radio already collected" : RELAYS[i].title + " powered")
-          : (i === 0 ? "Pick up the field radio" :
+          ? (i === 0 ? "Pocket compass already collected" : RELAYS[i].title + " powered")
+          : (i === 0 ? "Pick up the pocket compass" :
             progress>0 ? "Continue repairing "+RELAYS[i].title+" · "+progress+"/3"
               : "Repair "+RELAYS[i].title);
       }
-      // Picking up the first radio removes its whole pedestal from the world.
+      // Picking up the compass removes the loose floor item from the world.
       if (i === 0 && device?.root?.parent) device.root.parent.visible = !active;
     }
     if (this.poolroomsDoorInteractable) {
