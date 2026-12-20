@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="500" viewBox="0 0 600 500">
+<defs>
+  <linearGradient id="rubber" x1="0.18" y1="0.08" x2="0.78" y2="0.94">
+    <stop offset="0" stop-color="#fff3a8"/>
+    <stop offset=".32" stop-color="#ffe15a"/>
+    <stop offset=".72" stop-color="#f6b92e"/>
+    <stop offset="1" stop-color="#c98219"/>
+  </linearGradient>
+  <linearGradient id="wing" x1=".2" y1=".1" x2=".8" y2="1">
+    <stop offset="0" stop-color="#ffe981"/>
+    <stop offset="1" stop-color="#e9a72c"/>
+  </linearGradient>
+  <linearGradient id="bill" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#ffb04a"/>
+    <stop offset="1" stop-color="#df641c"/>
+  </linearGradient>
+  <radialGradient id="shine" cx=".32" cy=".22" r=".76">
+    <stop offset="0" stop-color="#fff9d5" stop-opacity=".86"/>
+    <stop offset=".55" stop-color="#fff3ae" stop-opacity=".18"/>
+    <stop offset="1" stop-color="#fff3ae" stop-opacity="0"/>
+  </radialGradient>
+  <filter id="shadow" x="-30%" y="-30%" width="160%" height="180%">
+    <feGaussianBlur stdDeviation="12"/>
+  </filter>
+</defs>
+
+<ellipse cx="292" cy="438" rx="205" ry="27" fill="#4f3510" opacity=".25" filter="url(#shadow)"/>
+
+<!-- Plump body, neck and head form one rubber-duck silhouette. -->
+<path d="M91 321
+  C79 269 104 221 148 194
+  C188 169 240 155 289 168
+  C309 173 328 184 342 200
+  C335 168 339 134 357 108
+  C379 77 424 69 455 91
+  C481 110 491 146 478 174
+  C472 188 460 198 444 205
+  C463 208 487 217 512 230
+  C534 241 526 263 502 268
+  L465 272
+  C455 343 387 398 292 412
+  C207 425 126 391 101 346
+  C95 337 92 329 91 321Z"
+  fill="url(#rubber)" stroke="#b8751c" stroke-width="7" stroke-linejoin="round"/>
+
+<!-- Tail and rear contour. -->
+<path d="M103 303 C74 283 61 257 77 239 C98 244 116 257 126 276Z"
+  fill="#f5c13d" stroke="#b8751c" stroke-width="6" stroke-linejoin="round"/>
+
+<!-- Soft highlight on the head and upper body. -->
+<path d="M350 203 C345 165 352 130 377 111 C399 95 432 101 448 121
+  C461 137 460 159 450 175 C428 190 389 198 350 203Z"
+  fill="url(#shine)"/>
+<ellipse cx="232" cy="239" rx="119" ry="65" fill="url(#shine)" opacity=".72"/>
+
+<!-- Wing with simple feather grooves. -->
+<path d="M157 301
+  C172 254 225 232 280 246
+  C321 256 340 287 327 317
+  C309 356 251 373 204 353
+  C171 340 150 322 157 301Z"
+  fill="url(#wing)" stroke="#d79524" stroke-width="5"/>
+<path d="M183 309 C216 285 260 281 300 298
+  M190 329 C226 312 264 313 290 326
+  M211 346 C237 337 260 339 277 346"
+  fill="none" stroke="#d18d20" stroke-width="7" stroke-linecap="round" opacity=".55"/>
+
+<!-- Beak. -->
+<path d="M469 178
+  C499 179 535 190 548 205
+  C556 215 548 229 532 231
+  L468 226
+  C476 211 478 194 469 178Z"
+  fill="url(#bill)" stroke="#a94c19" stroke-width="6" stroke-linejoin="round"/>
+<path d="M482 196 C506 197 526 204 538 214"
+  fill="none" stroke="#ffd28a" stroke-width="5" stroke-linecap="round" opacity=".68"/>
+
+<!-- Eye and a tiny molded nostril. -->
+<ellipse cx="443" cy="145" rx="8" ry="11" fill="#30251b"/>
+<circle cx="446" cy="141" r="3" fill="#fff5d2"/>
+<ellipse cx="520" cy="208" rx="3.5" ry="2.4" fill="#8d431b" opacity=".72"/>
+
+<!-- Small molded base seam and glossy accents. -->
+<path d="M120 354 C165 398 236 417 309 405"
+  fill="none" stroke="#c1841e" stroke-width="6" stroke-linecap="round" opacity=".38"/>
+<path d="M185 194 C221 178 267 179 300 194"
+  fill="none" stroke="#fff5be" stroke-width="7" stroke-linecap="round" opacity=".58"/>
+</svg>
