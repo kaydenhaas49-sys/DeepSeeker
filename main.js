@@ -4111,7 +4111,9 @@ const multiplayer=new Multiplayer({
       const last=generatorSkillEventTimes.get(playerId)||0;
       if(
         generator&&index>=1&&index<=2&&state&&
+        state.validPosition===true&&state.level==="backrooms"&&state.spiderCaught!==true&&
         Number.isFinite(Number(state.x))&&Number.isFinite(Number(state.z))&&
+        Number.isFinite(remote.lastStateReceivedAt)&&performance.now()-remote.lastStateReceivedAt<3500&&
         Math.hypot(Number(state.x)-generator.x,Number(state.z)-generator.z)<5.0&&
         now-last>=650
       ){
