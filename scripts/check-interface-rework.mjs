@@ -71,7 +71,7 @@ assert.match(main, /function triggerMissionEnding\(\{broadcast=true\}=\{\}\)[\s\
 assert.match(main, /world\.js\?v=20261130-ruined-metal-bridge/, "the changed world module must use the ruined bridge cache key");
 assert.match(main, /storyMission\.js\?v=20261125-beta-exit-wall-fix/, "the changed story mission module must not use a stale cache key");
 assert.match(index, /main\.js\?v=20261208-cave-textures-v1/, "the changed game entrypoint must use the geometry-based cave spawn cache key");
-assert.match(main, /adminCaveTestMap\.js\?v=20261208-cave-textures-v1/, "the cave test-map helper must use a fresh cache key after the bridge-width fix");
+assert.match(main, /adminCaveTestMap\.js\?v=20261209-bvh-groups-fix/, "the cave test-map helper must use a fresh cache key after the bridge-width fix");
 assert.match(main, /new AdminCaveTestMapCollision\(cave/, "the entire cave mesh must supply test-map collision");
 assert.match(main, /await collision\.buildAcceleration\(/, "cave BVH construction must yield asynchronously before movement is enabled");
 assert.match(main, /adminBackroomsTestMapPendingCollision/, "pending cave collision must be disposable during cancellation");
@@ -82,8 +82,8 @@ assert.match(main, /findAdminCaveBridgePlacement\(cave\)/, "the test map must de
 assert.match(main, /if\(!bridge\)\{\s*throw new Error\("The FBX loaded, but no continuous bridge deck was found\."\)/, "the cave must fail visibly instead of silently spawning away from the bridge");
 assert.match(main, /if\(!hasPlayerClearance\(bridge\)\)/, "the player capsule must pass collision clearance on the detected bridge");
 assert.doesNotMatch(main, /findAdminCaveWalkableSpawnPlacement\(collision/, "the cave map must not use an unrelated floor as a bridge spawn");
-assert.match(main, /adminCaveTestMap\.js\?v=20261208-cave-textures-v1/, "the cave deck finder must use a fresh cache key");
-assert.match(main, /adminCaveTestMap\.js\?v=20261208-cave-textures-v1/, "the bridge node detection helper must use a fresh cache key");
+assert.match(main, /adminCaveTestMap\.js\?v=20261209-bvh-groups-fix/, "the cave deck finder must use a fresh cache key");
+assert.match(main, /adminCaveTestMap\.js\?v=20261209-bvh-groups-fix/, "the bridge node detection helper must use a fresh cache key");
 assert.match(main, /closeAdminAndResume\(\);\s*player\.movementFrozen=true/, "entering the test map must close the admin overlay and freeze input only during loading");
 assert.match(main, /adminBackroomsTestMapCollision\.isBlocked\(x,z,ADMIN_CAVE_SPIDER_COLLISION_RADIUS\)/, "the scaled spider must pathfind against cave surfaces");
 assert.match(main, /updateAdminBackroomsTestMapSpider\(dt\)/, "the real spider AI must update inside the cave test map");
