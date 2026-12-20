@@ -18,6 +18,9 @@ assert.match(index, /id="adminOverlay"/, "developer tools must remain available 
 assert.match(index, /id="signalGlitchDetail"/, "the signal transmission overlay must include a message body");
 assert.match(main, /signalGlitchDetail\.textContent/, "signal transmissions must display their detail text");
 assert.doesNotMatch(main, /showHouseIntroTransmission|UNKNOWN TRANSMISSION/, "automatic unknown-transmission popups must be removed");
+const relayActivation = main.match(/function activateMissionRelay\\(index,\\{broadcast=true\\}=\\{\\}\\)\\{([\\s\\S]*?)\\n\\}\\n\\nasync function enterPoolroomsLevel/);
+assert.ok(relayActivation, "relay activation must remain defined");
+assert.doesNotMatch(relayActivation[1], /showSignalGlitch|recordMissionLog|FIELD RADIO RESTORED|RELAY TWO ONLINE|RELAY THREE ONLINE/, "relay completion must not show restored notices or add notification log entries");
 assert.match(main, /RADIO_CHANNELS/, "the handheld receiver must expose tunable channels");
 assert.match(main, /function cycleRadioChannel/, "the player must be able to cycle receiver channels");
 assert.match(main, /for\(let i=0;i<100;i\+\+\)/, "each transmission must create one hundred background fragments");
@@ -102,4 +105,4 @@ console.log("Interface migration and ruined-bridge checks passed.");
 
 assert.match(main, /loadAdminBackroomsTestMapCave/, "the developer test map must load the final cave asset");
 assert.match(main, /prepareAdminCaveTestMapScene/, "the cave must be normalized before it is attached to the test map");
-assert.ok(index.includes("main.js?v=20261208-cave-textures-v1"), "the cave test-map entrypoint must use a fresh cache key");
+assert.ok(index.includes("main.js?v=20261220-quiet-relay-completion"), "the cave test-map entrypoint must use a fresh cache key");
