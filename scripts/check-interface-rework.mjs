@@ -46,15 +46,15 @@ assert.match(main, /for\(let i=0;i<100;i\+\+\)/, "each transmission must create 
 assert.match(index, /@keyframes signalFragmentPhase/, "background fragments must phase in and out while moving");
 assert.doesNotMatch(index, /signalGlitchMessage::before|signalGlitchMessage::after/, "decorative duplicate headline text must be removed");
 assert.match(index, /Pocket compass points to the next objective/, "the controls panel must explain automatic compass guidance");
-assert.doesNotMatch(main, /function applyArachnophobiaVisual\\(\\)\\{\\s*if\\(!spiderOriginalModel\\) return;/, "arachnophobia mode must work before the spider pack is loaded");
-assert.match(main, /new Set\\(\\[spiderModel,funnyDuckModel,spiderOriginalModel\\]\\)/, "switching visuals must remove stale spider and duck models");
-assert.match(main, /applyArachnophobiaVisual\\(\\);\\s*spiderLoadStarted=false;/, "the selected replacement must be applied again when the spider asset finishes loading");
+assert.doesNotMatch(main, /function applyArachnophobiaVisual\(\)\{\s*if\(!spiderOriginalModel\) return;/, "arachnophobia mode must work before the spider pack is loaded");
+assert.match(main, /new Set\(\[spiderModel,funnyDuckModel,spiderOriginalModel\]\)/, "switching visuals must remove stale spider and duck models");
+assert.match(main, /applyArachnophobiaVisual\(\);\s*spiderLoadStarted=false;/, "the selected replacement must be applied again when the spider asset finishes loading");
 assert.match(main, /initialLandingShown && arachnophobiaMode && !menuSpiderActual && !spiderModel/, "a saved duck setting must populate the title screen without waiting for the spider pack");
-assert.match(entityMode, /rubber-duck\\.svg/, "arachnophobia mode must load the rubber-duck artwork");
-assert.match(entityMode, /sprite\\.scale\\.set\\(5\\.4,4\\.5,1\\)/, "the replacement duck must be large enough to read clearly");
+assert.match(entityMode, /rubber-duck\.svg/, "arachnophobia mode must load the rubber-duck artwork");
+assert.match(entityMode, /sprite\.scale\.set\(5\.4,4\.5,1\)/, "the replacement duck must be large enough to read clearly");
 assert.match(entityMode, /entityLabel="RUBBER DUCK"/, "the replacement entity must be identified as a rubber duck");
 assert.match(rubberDuckSvg, /<svg[^>]*viewBox="0 0 600 500"/, "the duck artwork must be a valid authored SVG");
-assert.doesNotMatch(entityMode, /biscuit\\.svg|BISCUIT|ArachnophobiaBiscuit/, "the old biscuit placeholder must be fully retired");
+assert.doesNotMatch(entityMode, /biscuit\.svg|BISCUIT|ArachnophobiaBiscuit/, "the old biscuit placeholder must be fully retired");
 
 assert.match(main, /e\.code==="Backquote"&&!e\.shiftKey&&!e\.repeat&&!typingTarget/, "developer tools must use the unshifted backtick key outside text inputs");
 assert.match(index, /BACKTICK \(`\) · DEVELOPER TOOLS/, "the admin hint must show the backtick shortcut");
