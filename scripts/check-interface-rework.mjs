@@ -21,13 +21,17 @@ assert.doesNotMatch(main, /showHouseIntroTransmission|UNKNOWN TRANSMISSION/, "au
 const relayActivation = main.match(/function activateMissionRelay\(index,\{broadcast=true\}=\{\}\)\{([\s\S]*?)\n\}\n\nasync function enterPoolroomsLevel/);
 assert.ok(relayActivation, "relay activation must remain defined");
 assert.doesNotMatch(relayActivation[1], /showSignalGlitch|recordMissionLog|FIELD RADIO RESTORED|RELAY TWO ONLINE|RELAY THREE ONLINE/, "relay completion must not show restored notices or add notification log entries");
-assert.match(main, /RADIO_CHANNELS/, "the handheld receiver must expose tunable channels");
-assert.match(main, /function cycleRadioChannel/, "the player must be able to cycle receiver channels");
+assert.doesNotMatch(main, /RADIO_CHANNELS|cycleRadioChannel|radioChannelIndex|KeyR/, "the field radio must not require manual channel tuning");
+assert.match(main, /let radioCompassAngle=/, "the field radio must track a smoothed compass bearing");
+assert.match(main, /function drawHandheldRadioRadar/, "the handheld radio must render its compass");
+assert.match(main, /const target=typeof getMissionTarget==="function"\?getMissionTarget\(\):null/, "the compass must follow the next mission objective");
+assert.match(main, /Math\.atan2\(rightDot,forwardDot\)/, "the compass must calculate the objective bearing relative to player heading");
+assert.match(main, /Math\.exp\(-8\*elapsed\)/, "the destination needle must smoothly interpolate between bearings");
 assert.match(main, /for\(let i=0;i<100;i\+\+\)/, "each transmission must create one hundred background fragments");
 assert.match(index, /@keyframes signalFragmentPhase/, "background fragments must phase in and out while moving");
 assert.doesNotMatch(index, /signalGlitchMessage::before|signalGlitchMessage::after/, "decorative duplicate headline text must be removed");
 assert.match(main, /KeyR/, "receiver tuning must have a keyboard binding");
-assert.match(index, /<span class="key">R<\/span>/, "the controls panel must explain receiver tuning");
+assert.match(index, /Field radio points to the next objective/, "the controls panel must explain automatic radio guidance");
 assert.match(main, /e\.code==="Backquote"&&!e\.shiftKey&&!e\.repeat&&!typingTarget/, "developer tools must use the unshifted backtick key outside text inputs");
 assert.match(index, /BACKTICK \(`\) · DEVELOPER TOOLS/, "the admin hint must show the backtick shortcut");
 assert.doesNotMatch(main, /phone/i, "the active game code must contain no phone system references");
@@ -35,7 +39,10 @@ assert.doesNotMatch(player, /phone/i, "player input must contain no phone overla
 assert.doesNotMatch(readme, /phone/i, "documentation must not describe the retired phone system");
 assert.doesNotMatch(main, /Press P to open|READ M'S MESSAGE|OPEN THE DEEPSEEKER PHONE/i, "the tutorial must no longer teach the retired phone");
 assert.match(index, /\.adminOverlay\{position:fixed/, "developer tools must be a standalone overlay");
-assert.match(main, /radioChannelIndex=0/, "new runs must start on the mission receiver band");
+assert.match(storyMission, /x:480,z:-480/, "the second signal relay must be placed across the map");
+assert.match(storyMission, /x:-480,z:480/, "the third signal relay must be placed across the map");
+assert.match(world, /gx >= 118 && gx <= 122 && gz >= -122 && gz <= -118/, "the second relay approach pad must stay clear of generated walls");
+assert.match(world, /gx >= -122 && gx <= -118 && gz >= 118 && gz <= 122/, "the third relay approach pad must stay clear of generated walls");
 assert.match(main, /breakerRoomDoorOpen:Boolean\(world\.breakerRoomDoor\?\.targetOpen\)/, "saves must remember whether the breaker-room entrance was left open");
 assert.match(main, /breakerRoomDoorOpen:Boolean\(save\?\.breakerRoomDoorOpen\)/, "loading must pass the saved breaker-room entrance state into restoration");
 assert.match(world, /buildFinalHallway\(centerX,backZ\)/, "the maintenance setpiece must build the final hallway");
@@ -105,4 +112,4 @@ console.log("Interface migration and ruined-bridge checks passed.");
 
 assert.match(main, /loadAdminBackroomsTestMapCave/, "the developer test map must load the final cave asset");
 assert.match(main, /prepareAdminCaveTestMapScene/, "the cave must be normalized before it is attached to the test map");
-assert.ok(index.includes("main.js?v=20261220-quiet-relay-completion"), "the cave test-map entrypoint must use a fresh cache key");
+assert.ok(index.includes("main.js?v=20261220-field-radio-compass"), "the cave test-map entrypoint must use a fresh cache key");
