@@ -8,7 +8,7 @@ const ASSETS = Object.freeze({
 });
 
 const RELAYS = Object.freeze([
-  // Keep the first radio discoverable from the starting region; put the two
+  // Keep the first compass discoverable from the starting region; put the two
   // follow-up relays in opposite outer regions of the finite Backrooms map.
   { id: 0, title: "POCKET COMPASS", x: -80, z: -92, device: "compass" },
   { id: 1, title: "GENERATOR 01", x: 480, z: -480, device: "generator" },
@@ -748,7 +748,7 @@ export class StoryMissionWorld {
           new THREE.BoxGeometry(0.045, 0.009, 0.52 + (slash % 2) * 0.12),
           scratchGroove
         );
-        groove.name = "RadioApproachClawScratch";
+        groove.name = "CompassApproachClawScratch";
         groove.position.set(-80 + (slash - 1) * 0.24, 0.014, centerZ + (slash - 1) * 0.10);
         groove.rotation.y = (slash - 1) * 0.10 + (groupIndex % 2 ? -0.04 : 0.04);
         groove.renderOrder = 2;
