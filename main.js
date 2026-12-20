@@ -16,7 +16,7 @@ import { InteractionSystem } from "./interaction.js?v=20261030-finish-pass7";
 import { NavigationSystem } from "./navigation.js?v=20261030-finish-pass7";
 import { ComputerSystem } from "./computer.js?v=20261030-finish-pass7";
 import { SecurityCameraSystem } from "./securityCameras.js?v=20261030-finish-pass7";
-import { createFunnyDuckEntity, getArachnophobiaMode, setArachnophobiaMode, preloadBiscuitTexture } from "./entityMode.js?v=20261030-finish-pass7";
+import { createFunnyDuckEntity, getArachnophobiaMode, setArachnophobiaMode, preloadDuckTexture } from "./entityMode.js?v=20261220-rubber-duck-mode";
 import { SpiderHunter } from "./spiderHunter.js?v=20261130-obstacle-steering";
 import { SpiderSurfaceController } from "./spiderSurface.js?v=20261130-audit-stage1";
 import { SpiderLegIK, SpiderGroundGait, SpiderSurfaceGait, SpiderWallCrawlGait, SPIDER_WALL_REACH_LEG_LAYOUT, SPIDER_WALL_CRAWL_TIMING, getWallCrawlPathPose, projectWallFootTargetToReach, sortWallReachLegsFrontToBack, applyProceduralFootSwingTarget } from "./spiderLegIK.js?v=20261220-corridor-wall-bracing-guard";
@@ -1208,10 +1208,13 @@ function rebuildSpiderOverlapAnimation(){
 }
 
 function applyArachnophobiaVisual(){
-  if(!spiderOriginalModel) return;
-
-  if(spiderModel && spiderModel.parent===spiderEntity){
-    spiderEntity.remove(spiderModel);
+  // The warning can be answered before the optional spider pack finishes.
+  // Remove every known visual first so a late model load cannot leave both
+  // the spider and the duck attached to the same gameplay entity.
+  for(const candidate of new Set([spiderModel,funnyDuckModel,spiderOriginalModel])){
+    if(candidate?.parent===spiderEntity){
+      spiderEntity.remove(candidate);
+    }
   }
 
   spiderActions.clear();
@@ -1220,24 +1223,29 @@ function applyArachnophobiaVisual(){
   stopSpiderOverlapAnimation();
   spiderAnimationState="";
 
+  if(menuSpiderActual?.parent===menuSpider){
+    menuSpider.remove(menuSpiderActual);
+  }
+  menuSpiderActual=null;
+  menuSpiderMixer=null;
+
   if(arachnophobiaMode){
     if(!funnyDuckModel){
       funnyDuckModel=createFunnyDuckEntity();
     }
     spiderModel=funnyDuckModel;
     spiderEntity.add(funnyDuckModel);
-  }else{
+  }else if(spiderOriginalModel){
     spiderModel=spiderOriginalModel;
     spiderEntity.add(spiderOriginalModel);
+  }else{
+    // Switching the option off while the spider pack is still loading leaves
+    // the visual empty until the loader applies the current preference.
+    spiderModel=null;
+    spiderEntity.visible=false;
   }
 
-  if(menuSpiderActual){
-    menuSpider.remove(menuSpiderActual);
-    menuSpiderActual=null;
-    menuSpiderMixer=null;
-  }
-
-  if(!arachnophobiaMode && spiderAnimationClips.size){
+  if(!arachnophobiaMode && spiderModel && spiderAnimationClips.size){
     // Rebuild normal spider animation actions when switching back.
     const animationRoot=
       spiderModel.getObjectByName("SpiderSource") ||
@@ -1264,6 +1272,8 @@ function applyArachnophobiaVisual(){
       tutorialOpenRoomActive &&
       houseTutorialSpiderPrepared
     );
+  }else{
+    spiderEntity.visible=false;
   }
 
   syncTutorialSpiderFromGameplayModel(true);
@@ -1450,8 +1460,15 @@ function updateMenuScene(t,dt){
   menuDust.position.z=Math.cos(t*.029)*.55;
   menuSet.rotation.y=Math.sin(t*.008)*.004;
 
+  // A saved duck setting should render immediately without waiting for the spider pack.
+  if(initialLandingShown && arachnophobiaMode && !menuSpiderActual && !spiderModel){
+    if(!funnyDuckModel) funnyDuckModel=createFunnyDuckEntity();
+    spiderModel=funnyDuckModel;
+    syncMenuSpiderFromGameplayModel();
+  }
+
   // Load the title-screen spider only after the boot gate has opened the menu.
-  if(initialLandingShown && !menuSpiderActual){
+  if(initialLandingShown && !arachnophobiaMode && !menuSpiderActual){
     if(!menuSpiderLoadRequested){
       menuSpiderLoadRequested=true;
       // Share the guarded loader with gameplay so the menu and game cannot
@@ -5735,8 +5752,8 @@ function beginInitialLoading(){
   // Keep optional assets asynchronous. The title/menu must not wait for the
   // spider archive, player GLB, duck texture, or geometry decoder warm-up.
   prepareInitialStartupAssets();
-  preloadBiscuitTexture().catch(error=>{
-    console.warn("[DeepSeeker] Biscuit replacement texture unavailable:",error);
+  preloadDuckTexture().catch(error=>{
+    console.warn("[DeepSeeker] Rubber duck texture unavailable:",error);
   });
   world.update(32,32);
   void geometryDecoderPromise;
@@ -9002,8 +9019,9 @@ function finishSpiderModel(model,animations,sourceName){
     halfHeight:spiderModelHalfHeight
   });
 
-  syncTutorialSpiderFromGameplayModel(true);
-  syncMenuSpiderFromGameplayModel();
+  // Re-apply the current setting after the normal model has loaded. The
+  // warning-screen toggle may have been used while this asset was pending.
+  applyArachnophobiaVisual();
 
   spiderLoadStarted=false;
 
