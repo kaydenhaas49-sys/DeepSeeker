@@ -1965,14 +1965,7 @@ function activateMissionRelay(index,{broadcast=true}={}){
   if(!multiplayer.isWorldAuthority())return false;
   if(!Number.isInteger(index)||index<0||index>=3||missionState.relays[index])return false;
   missionState.relays[index]=true;
-  const details=[
-    ["FIELD RADIO RESTORED","The radio finally clears. A fragment of M's transmission breaks through the static."],
-    ["RELAY TWO ONLINE","The second relay repeats a message from the maintenance room."],
-    ["RELAY THREE ONLINE","The last relay locks onto a signal beyond the Poolrooms door."]
-  ][index];
-  recordMissionLog(details[0],details[1]);
-  showSignalGlitch(details[0],details[1],index===0?4600:3600);
-  eventText.style.opacity="0";
+  // Relay completion updates quietly; no restored/online notification is shown.
   refreshMissionState({broadcast});
   if(gameStarted)void saveGame(undefined,{confirmOverwrite:false});
   return true;
