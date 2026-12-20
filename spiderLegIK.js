@@ -309,6 +309,7 @@ export class SpiderGroundGait {
     this.wallRaycaster=new THREE.Raycaster();
     this.wallRayOrigin=new THREE.Vector3();
     this.wallRayDirection=new THREE.Vector3();
+    this.oppositeWallDirection=new THREE.Vector3();
     this.wallRight=new THREE.Vector3();
     this.wallNormal=new THREE.Vector3();
     this.normalMatrix=new THREE.Matrix3();
@@ -410,26 +411,49 @@ export class SpiderGroundGait {
     this.wallRayDirection.copy(this.wallRight).multiplyScalar(
       leg.side==="left"?-1:1
     );
-    this.wallRayOrigin.copy(root).addScaledVector(this.wallRayDirection,.04);
-    this.wallRaycaster.set(this.wallRayOrigin,this.wallRayDirection);
-    this.wallRaycaster.near=.04;
-    this.wallRaycaster.far=Math.min(leg.solver.maxReach*.88,2.65);
-    const hits=this.wallRaycaster.intersectObjects(meshes,false);
-    for(const hit of hits){
-      if(!hit.face||!hit.object)continue;
-      hit.object.updateWorldMatrix?.(true,false);
-      this.normalMatrix.getNormalMatrix(hit.object.matrixWorld);
-      this.wallNormal.copy(hit.face.normal)
-        .applyMatrix3(this.normalMatrix).normalize();
-      if(Math.abs(this.wallNormal.y)>.28)continue;
-      // The contact normal must point back into the corridor, toward the leg.
-      if(this.wallNormal.dot(this.wallRayDirection)>0)this.wallNormal.negate();
-      if(this.wallNormal.dot(this.wallRayDirection)>-.45)continue;
-      const point=hit.point.clone().addScaledVector(this.wallNormal,.035);
-      if(root.distanceTo(point)>leg.solver.maxReach*.90)continue;
-      return {normal:this.wallNormal.clone(),point};
-    }
-    return null;
+
+    // Wall bracing is reserved for a genuinely narrow passage. A single wall
+    // beside the spider is not enough: feet must not reach through that wall
+    // when roaming in otherwise open rooms.
+    const maxSideReach=Math.min(leg.solver.maxReach*.88,3.25);
+    const findFacingWall=(direction)=>{
+      this.wallRayOrigin.copy(root).addScaledVector(direction,.04);
+      this.wallRaycaster.set(this.wallRayOrigin,direction);
+      this.wallRaycaster.near=0;
+      this.wallRaycaster.far=maxSideReach;
+      const hits=this.wallRaycaster.intersectObjects(meshes,false);
+      for(const hit of hits){
+        if(!hit.face||!hit.object)continue;
+        hit.object.updateWorldMatrix?.(true,false);
+        this.normalMatrix.getNormalMatrix(hit.object.matrixWorld);
+        this.wallNormal.copy(hit.face.normal)
+          .applyMatrix3(this.normalMatrix).normalize();
+        if(Math.abs(this.wallNormal.y)>.28)continue;
+
+        // A real corridor-side face points back toward the ray origin. If the
+        // first surface normal points along the ray, its origin is inside the
+        // wall or the ray has reached the far side: never flip it into a valid
+        // contact, because that would solve the leg through solid geometry.
+        if(this.wallNormal.dot(direction)>-.45)return null;
+
+        const point=hit.point.clone().addScaledVector(this.wallNormal,.035);
+        if(root.distanceTo(point)>leg.solver.maxReach*.90)return null;
+        return {normal:this.wallNormal.clone(),point,distance:hit.distance};
+      }
+      return null;
+    };
+
+    const support=findFacingWall(this.wallRayDirection);
+    if(!support)return null;
+
+    this.oppositeWallDirection.copy(this.wallRayDirection).negate();
+    const opposite=findFacingWall(this.oppositeWallDirection);
+    if(!opposite)return null;
+
+    // Two nearby faces define the narrow gap. This also prevents wall support
+    // from activating beside a lone wall in an open room.
+    if(support.distance+opposite.distance>5.35)return null;
+    return {normal:support.normal,point:support.point};
   }
 
   update(dt,{speed=0,forward=null,lunge=false}={}){
