@@ -3,7 +3,7 @@ import { normalizeSpiderSurfaceState } from "./spiderSnapshot.js";
 import { buildSurfaceFrame } from "./spiderSurfaceMath.js";
 
 export class SpiderSurfaceController {
-  constructor({entity,getWallMeshes,isBlocked,moveOnPlane,getPlayerPosition,canPlayerSee,setAnimation,groundY=0.08,bodyRadius=1.85,wallClimbSpeed=0.85}){
+  constructor({entity,getWallMeshes,isBlocked,moveOnPlane,getPlayerPosition,canPlayerSee,setAnimation,groundY=0.08,bodyRadius=1.85,wallClimbSpeed=0.85,wallPursuitSpeed=1.6}){
     this.entity=entity;this.getWallMeshes=getWallMeshes||(()=>[]);
     this.isBlocked=isBlocked||(()=>false);this.moveOnPlane=moveOnPlane||(()=>{});
     this.getPlayerPosition=getPlayerPosition||(()=>new THREE.Vector3());
@@ -21,6 +21,10 @@ export class SpiderSurfaceController {
     this.pounceStart=new THREE.Vector3();this.pounceTarget=new THREE.Vector3();
     this.retreatTarget=new THREE.Vector3();this.retreatDirection=new THREE.Vector3();
     this.wallContactStart=new THREE.Vector3();this.wallContactElapsed=0;this.wallContactDuration=.32;
+    // Horizontal pursuit speed used while climbing/cornering so wall and
+    // ceiling traversal stays integrated with the chase instead of freezing.
+    this.wallPursuitSpeed=Number.isFinite(wallPursuitSpeed)&&wallPursuitSpeed>0?wallPursuitSpeed:1.6;
+    this.wallPursuitDir=new THREE.Vector3();
     this.phase="idle";this.kind=null;this.elapsed=0;this.cornerDuration=1.15;
     this.pounceDuration=1.30;this.fadeDuration=1.35;this.ceilingY=9;
     this.route=null;this.pounceStartedPending=false;this.pounceLandedPending=false;
@@ -370,7 +374,23 @@ export class SpiderSurfaceController {
         this.phase="wall";this.elapsed=0;
       }
     }else if(this.phase==="wall"){
-      this.entity.position.x=this.wallApproach.x;this.entity.position.z=this.wallApproach.z;
+      // Pursuit-integrated climb: the body keeps sliding horizontally toward
+      // the player along the wall surface while it ascends, instead of being
+      // pinned to a fixed point. The wall gait carries the feet onto the
+      // moving contact plane, so the climb reads as continuous movement.
+      const wallTarget=this.getPlayerPosition();
+      this.wallPursuitDir.set(
+        wallTarget.x-this.entity.position.x,0,wallTarget.z-this.entity.position.z
+      );
+      this.wallPursuitDir.addScaledVector(
+        this.wallNormal,-this.wallPursuitDir.dot(this.wallNormal)
+      );
+      if(this.wallPursuitDir.lengthSq()>1e-6){
+        this.wallPursuitDir.normalize();
+        this.entity.position.addScaledVector(
+          this.wallPursuitDir,step*this.wallPursuitSpeed
+        );
+      }
       // A deliberate climb gives the eight feet time to replant between steps.
       this.entity.position.y=Math.min(this.ceilingY-.08,this.entity.position.y+step*this.wallClimbSpeed);
       this._applyOrientation(this.wallNormal,this.up,step);
@@ -378,6 +398,18 @@ export class SpiderSurfaceController {
     }else if(this.phase==="corner"){
       const t=THREE.MathUtils.clamp(this.elapsed/this.cornerDuration,0,1),eased=t*t*(3-2*t);
       this.entity.position.y=this.ceilingY-.08;
+      // The wall-to-ceiling rotation stays part of the pursuit: keep closing
+      // on the player horizontally while the body turns onto the ceiling.
+      const cornerTarget=this.getPlayerPosition();
+      this.wallPursuitDir.set(
+        cornerTarget.x-this.entity.position.x,0,cornerTarget.z-this.entity.position.z
+      );
+      if(this.wallPursuitDir.lengthSq()>1e-6){
+        this.wallPursuitDir.normalize();
+        this.entity.position.addScaledVector(
+          this.wallPursuitDir,step*this.wallPursuitSpeed
+        );
+      }
       this.entity.quaternion.copy(this.wallQuaternion).slerp(this.ceilingQuaternion,eased);
       if(t>=1)this._beginCeilingMovement();
     }else if(this.phase==="ceiling-approach"){
