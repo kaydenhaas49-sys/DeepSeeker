@@ -649,3 +649,33 @@ test("groundGaitCanResetItsLegStateWithoutSnappingAClimbingBodyToTheFloor",()=>{
   assert.ok(Math.abs(entity.position.y-.02)<1e-10,
     "ordinary ground gait reset should still restore its normal resting height");
 });
+
+test("groundGaitUsesNearbyWallsForNaturalSideFootBracing",()=>{
+  const {entity,model}=makeEightLegGroundRig();
+  const material=new THREE.MeshBasicMaterial({side:THREE.DoubleSide});
+  const leftWall=new THREE.Mesh(new THREE.BoxGeometry(.12,4,6),material);
+  const rightWall=new THREE.Mesh(new THREE.BoxGeometry(.12,4,6),material);
+  leftWall.position.set(-1.95,1,0);
+  rightWall.position.set(1.95,1,0);
+  leftWall.updateMatrixWorld(true);
+  rightWall.updateMatrixWorld(true);
+  const gait=new SpiderGroundGait(entity,model,{
+    iterations:10,
+    walkStride:1.5,
+    getWallMeshes:()=>[leftWall,rightWall]
+  });
+  for(let frame=0;frame<8;frame++){
+    gait.update(.05,{speed:3,forward:new THREE.Vector3(0,0,1)});
+  }
+  const left=gait.legs.find(leg=>leg.id==="L1");
+  const right=gait.legs.find(leg=>leg.id==="R1");
+  assert.equal(left.wallSupportActive,true,"left legs should find the nearby left wall");
+  assert.equal(right.wallSupportActive,true,"right legs should find the nearby right wall");
+  assert.ok(left.to.x<-1.7&&left.to.x>-1.95,"the left foot should plant on the inside face");
+  assert.ok(right.to.x>1.7&&right.to.x<1.95,"the right foot should plant on the inside face");
+  assert.ok(Number.isFinite(left.result.distance));
+  assert.ok(Number.isFinite(right.result.distance));
+  leftWall.geometry.dispose();
+  rightWall.geometry.dispose();
+  material.dispose();
+});
