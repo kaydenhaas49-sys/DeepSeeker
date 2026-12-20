@@ -1652,9 +1652,9 @@ function addRadioViewPart(geometry,material,name,x=0,y=0,z=0,rotation=[0,0,0]){
 addRadioViewPart(new RoundedBoxGeometry(0.25,0.335,0.084,7,0.016),radioCaseMaterial,"HandheldRadioCasing");
 addRadioViewPart(new RoundedBoxGeometry(0.229,0.309,0.012,6,0.009),radioEdgeMaterial,"HandheldRadioBezel",-0.003,0,0.039);
 addRadioViewPart(new RoundedBoxGeometry(0.207,0.288,0.012,6,0.008),radioPanelMaterial,"HandheldRadioFront",-0.003,0,0.047);
-addRadioViewPart(new RoundedBoxGeometry(0.17,0.135,0.012,5,0.006),radioEdgeMaterial,"HandheldRadioScreenFrame",-0.027,0.079,0.054);
-addRadioViewPart(new RoundedBoxGeometry(0.151,0.117,0.008,4,0.003),radioPanelMaterial,"HandheldRadioScreenGasket",-0.027,0.079,0.062);
-addRadioViewPart(new THREE.PlaneGeometry(0.142,0.107),radioRadarMaterial,"HandheldRadioRadarScreen",-0.027,0.079,0.068);
+addRadioViewPart(new RoundedBoxGeometry(0.184,0.145,0.012,5,0.006),radioEdgeMaterial,"HandheldRadioScreenFrame",-0.027,0.079,0.054);
+addRadioViewPart(new RoundedBoxGeometry(0.168,0.128,0.008,4,0.003),radioPanelMaterial,"HandheldRadioScreenGasket",-0.027,0.079,0.062);
+addRadioViewPart(new THREE.PlaneGeometry(0.159,0.117),radioRadarMaterial,"HandheldRadioRadarScreen",-0.027,0.079,0.068);
 addRadioViewPart(new RoundedBoxGeometry(0.102,0.062,0.010,4,0.004),radioEdgeMaterial,"HandheldRadioSpeaker",-0.039,-0.091,0.058);
 for(let row=0;row<4;row++){
   for(let col=0;col<6;col++){
@@ -1865,6 +1865,7 @@ function drawHandheldRadioRadar(force=false){
   const distanceLabel=distance>=1000
     ?(distance/1000).toFixed(1)+" KM"
     :Math.round(distance)+" M";
+  const bearingDegrees=(Math.round((Math.atan2(dx,-dz)*180/Math.PI+360)%360)+360)%360;
 
   ctx.textAlign="center";
   ctx.textBaseline="alphabetic";
@@ -1873,7 +1874,7 @@ function drawHandheldRadioRadar(force=false){
   ctx.fillText("TARGET · "+targetLabel,cx,211);
   ctx.fillStyle="#c3cda9";
   ctx.font="bold 12px monospace";
-  ctx.fillText("DISTANCE · "+distanceLabel,cx,228);
+  ctx.fillText("DIST · "+distanceLabel+"  BRG · "+String(bearingDegrees).padStart(3,"0")+"°",cx,228);
 
   radioRadarTexture.needsUpdate=true;
 }
@@ -9580,9 +9581,9 @@ function beginVictoryEnding({broadcast=true,demo=false,earlyCredits=false}={}){
     victoryOverlay.innerHTML=[
       '<section class="victorySplash" aria-live="polite">',
       '<h1>GATE SYSTEM<br><em>ONLINE</em></h1>',
-      '<p class="victoryLead">Three signal relays synchronized. Eight breakers reset. The maintenance gate is receiving power.</p>',
+      '<p class="victoryLead">The field radio is recovered. Two backup generators are running. Eight breakers are reset and the maintenance gate is receiving power.</p>',
       '<div class="victoryReadout">',
-      '<div class="readoutCell"><span class="readoutLabel">SIGNAL RELAYS</span><span class="readoutValue">03 / 03  &nbsp; ONLINE</span></div>',
+      '<div class="readoutCell"><span class="readoutLabel">BACKUP GENERATORS</span><span class="readoutValue">02 / 02  &nbsp; ONLINE</span></div>',
       '<div class="readoutCell"><span class="readoutLabel">BREAKER CIRCUIT</span><span class="readoutValue">08 / 08  &nbsp; RESTORED</span></div>',
       '</div>',
       '</section>',
@@ -9615,7 +9616,7 @@ function beginVictoryEnding({broadcast=true,demo=false,earlyCredits=false}={}){
   const lead=victoryOverlay.querySelector(".victoryLead");
   const readout=victoryOverlay.querySelector(".victoryReadout");
   if(title)title.innerHTML=earlyCredits?"BUILD COMPLETE<br><em>FOR NOW</em>":demo?"GATE SYSTEM<br><em>ONLINE</em>":"EXIT ROUTE<br><em>CONFIRMED</em>";
-  if(lead)lead.textContent=earlyCredits?"The outer maintenance route is sealed for this build. Thanks for playing DeepSeeker.":demo?"Three signal relays synchronized. Eight breakers reset. The maintenance gate is receiving power.":"You reached the end of the signal. The route out is clear.";
+  if(lead)lead.textContent=earlyCredits?"The outer maintenance route is sealed for this build. Thanks for playing DeepSeeker.":demo?"The field radio is recovered. Two backup generators are running. Eight breakers are reset and the maintenance gate is receiving power.":"You reached the end of the signal. The route out is clear.";
   if(readout)readout.hidden=!demo;
   victoryOverlay.setAttribute("aria-label",earlyCredits?"Current build complete. Credits follow.":demo?"Demo complete. Signal relays and breaker circuit restored.":"Game complete. Exit route confirmed.");
 
@@ -9854,8 +9855,8 @@ function updateEquipmentStatus(){
   equipmentStatus.hidden=!available;
   if(!available)return;
   equipmentStatus.textContent=equippedTool==="radio"
-    ?"SIGNAL RADIO · R TO TUNE · Q TO SWITCH TO FLASHLIGHT"
-    :"FLASHLIGHT · Q TO SWITCH TO RADIO";
+    ?"FIELD COMPASS · AUTO BEARING · Q TO SWITCH TO FLASHLIGHT"
+    :"FLASHLIGHT · Q TO SWITCH TO COMPASS";
 }
 
 function setEquippedTool(tool,{turnOnFlashlight=true}={}){
@@ -11720,6 +11721,7 @@ function animate(){
       : Infinity
   });
 
+  updateGeneratorRepairMinigame(dt);
   drawHandheldRadioRadar();
   if(flashlightOn && battery>0){
     battery=Math.max(0,battery-dt*.30);
