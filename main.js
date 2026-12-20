@@ -1659,22 +1659,6 @@ function drawPocketCompassFace(){
     ctx.fillText(marker.label,marker.x,marker.y);
   }
 
-  ctx.beginPath();
-  ctx.moveTo(256,146);
-  ctx.lineTo(274,238);
-  ctx.lineTo(256,218);
-  ctx.lineTo(238,238);
-  ctx.closePath();
-  ctx.fillStyle="#9f3e32";
-  ctx.fill();
-  ctx.beginPath();
-  ctx.moveTo(256,366);
-  ctx.lineTo(274,274);
-  ctx.lineTo(256,294);
-  ctx.lineTo(238,274);
-  ctx.closePath();
-  ctx.fillStyle="#4f6470";
-  ctx.fill();
 }
 drawPocketCompassFace();
 
@@ -1963,7 +1947,7 @@ function updateMissionObjective(){
   if(!gameStarted||gameEnded||houseMode||poolroomsActive||tutorialOpenRoomActive)return;
   if(houseTutorialStage>0&&houseTutorialStage<9)return;
   // Keep the objective text diegetic; the pocket compass supplies the live
-  // bearing and distance to the next radio/generator or maintenance objective.
+  // bearing and distance to the next compass/generator or maintenance objective.
   const target=getMissionTarget();
   const label=target?.hint||"SEARCH THE BACKROOMS FOR A SIGNAL.";
   if(objective&&objective.textContent!==label)objective.textContent=label;
@@ -1991,7 +1975,7 @@ function activateFinalHallwayRelease({broadcast=true}={}){
 
 function activateMissionRelay(index,{broadcast=true}={}){
   if(!multiplayer.isWorldAuthority())return false;
-  // Index zero is the one-time field-radio pickup. Generators use the skill-check
+  // Index zero is the one-time pocket-compass pickup. Generators use the skill-check
   // path below and cannot be completed by a single interaction.
   if(index!==0||missionState.relays[0])return false;
   missionState.relays[0]=true;
@@ -10550,7 +10534,7 @@ function teleportAdminToExit(){
 
 
 
-function teleportAdminToRadio(){
+function teleportAdminToCompass(){
   if(!adminUnlocked)return;
   if(!gameStarted||gameEnded){
     setAdminStatus("START A GAME BEFORE TELEPORTING");
@@ -10784,7 +10768,7 @@ adminFlyButton.addEventListener("click",()=>{
   player.lock();
 });
 adminTeleportExitButton.addEventListener("click",teleportAdminToExit);
-adminTeleportRadioButton.addEventListener("click",teleportAdminToRadio);
+adminTeleportRadioButton.addEventListener("click",teleportAdminToCompass);
 adminSpiderChaseButton.addEventListener("click",()=>{
   if(!adminUnlocked)return;
   if(!gameStarted){adminPanelStatus.textContent="START A GAME FIRST";return;}
