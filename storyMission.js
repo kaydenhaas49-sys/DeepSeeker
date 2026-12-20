@@ -268,7 +268,7 @@ function buildRelayDevice(station, relay, baseMaterial) {
       rubber,-0.14,0.94,0.448);
     addDeviceMesh(root,"GeneratorControlScreen",new THREE.PlaneGeometry(0.416,0.148),
       screenMat,-0.14,0.94,0.456);
-    addDeviceMesh(root,"GeneratorStatusLED",new THREE.SphereGeometry(0.035,12,10),
+    statusLed=addDeviceMesh(root,"GeneratorStatusLED",new THREE.SphereGeometry(0.035,12,10),
       redLed,0.36,0.96,0.444);
     addDeviceMesh(root,"GeneratorStartButton",new THREE.CylinderGeometry(0.052,0.055,0.045,16),
       amberLed,0.36,0.78,0.45,[Math.PI/2,0,0]);
