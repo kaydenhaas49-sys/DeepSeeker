@@ -2028,8 +2028,8 @@ function getMissionTarget(){
 function updateMissionObjective(){
   if(!gameStarted||gameEnded||houseMode||poolroomsActive||tutorialOpenRoomActive)return;
   if(houseTutorialStage>0&&houseTutorialStage<9)return;
-  // Keep objectives broad and diegetic. Players must explore and recognize
-  // the environment instead of being handed a distance or compass direction.
+  // Keep the objective text diegetic; the handheld compass supplies the live
+  // bearing and distance to the next radio/generator or maintenance objective.
   const target=getMissionTarget();
   const label=target?.hint||"SEARCH THE BACKROOMS FOR A SIGNAL.";
   if(objective&&objective.textContent!==label)objective.textContent=label;
@@ -9620,7 +9620,7 @@ function beginVictoryEnding({broadcast=true,demo=false,earlyCredits=false}={}){
   if(title)title.innerHTML=earlyCredits?"BUILD COMPLETE<br><em>FOR NOW</em>":demo?"GATE SYSTEM<br><em>ONLINE</em>":"EXIT ROUTE<br><em>CONFIRMED</em>";
   if(lead)lead.textContent=earlyCredits?"The outer maintenance route is sealed for this build. Thanks for playing DeepSeeker.":demo?"The field radio is recovered. Two backup generators are running. Eight breakers are reset and the maintenance gate is receiving power.":"You reached the end of the signal. The route out is clear.";
   if(readout)readout.hidden=!demo;
-  victoryOverlay.setAttribute("aria-label",earlyCredits?"Current build complete. Credits follow.":demo?"Demo complete. Signal relays and breaker circuit restored.":"Game complete. Exit route confirmed.");
+  victoryOverlay.setAttribute("aria-label",earlyCredits?"Current build complete. Credits follow.":demo?"Demo complete. Backup generators and breaker circuit restored.":"Game complete. Exit route confirmed.");
 
   const activeOverlay=victoryOverlay;
   requestAnimationFrame(()=>{
