@@ -18,7 +18,7 @@ assert.match(index, /id="adminOverlay"/, "developer tools must remain available 
 assert.match(index, /id="signalGlitchDetail"/, "the signal transmission overlay must include a message body");
 assert.match(main, /signalGlitchDetail\.textContent/, "signal transmissions must display their detail text");
 assert.doesNotMatch(main, /showHouseIntroTransmission|UNKNOWN TRANSMISSION/, "automatic unknown-transmission popups must be removed");
-const relayActivation = main.match(/function activateMissionRelay\(index,\{broadcast=true\}=\{\}\)\{([\s\S]*?)\n\}\n\nasync function enterPoolroomsLevel/);
+const relayActivation = main.match(/function activateMissionRelay\(index,\{broadcast=true\}=\{\}\)\{([\s\S]*?)\n\}\n\nfunction completeMissionGeneratorSkillCheck/);
 assert.ok(relayActivation, "relay activation must remain defined");
 assert.doesNotMatch(relayActivation[1], /showSignalGlitch|recordMissionLog|FIELD RADIO RESTORED|RELAY TWO ONLINE|RELAY THREE ONLINE/, "relay completion must not show restored notices or add notification log entries");
 assert.doesNotMatch(main, /RADIO_CHANNELS|cycleRadioChannel|radioChannelIndex|KeyR/, "the field radio must not require manual channel tuning");
@@ -30,7 +30,7 @@ assert.match(main, /Math\.exp\(-8\*elapsed\)/, "the destination needle must smoo
 assert.match(main, /for\(let i=0;i<100;i\+\+\)/, "each transmission must create one hundred background fragments");
 assert.match(index, /@keyframes signalFragmentPhase/, "background fragments must phase in and out while moving");
 assert.doesNotMatch(index, /signalGlitchMessage::before|signalGlitchMessage::after/, "decorative duplicate headline text must be removed");
-assert.match(index, /Field radio points to the next objective/, "the controls panel must explain automatic radio guidance");
+assert.match(index, /Handheld compass points to the next objective/, "the controls panel must explain automatic compass guidance");
 assert.match(main, /e\.code==="Backquote"&&!e\.shiftKey&&!e\.repeat&&!typingTarget/, "developer tools must use the unshifted backtick key outside text inputs");
 assert.match(index, /BACKTICK \(`\) · DEVELOPER TOOLS/, "the admin hint must show the backtick shortcut");
 assert.doesNotMatch(main, /phone/i, "the active game code must contain no phone system references");
@@ -63,7 +63,7 @@ assert.doesNotMatch(main, /COMPARE THE BREAKER METERS|eight breakers|type==="roo
 assert.match(main, /type==="finalHallwayRelease"/, "the player can activate the hallway emergency release");
 assert.match(main, /final_hallway_release_attempt/, "the emergency release must synchronize through multiplayer");
 assert.match(main, /world\.updateFinalHallway\(dt,player\.pos\.x,player\.pos\.z/, "the hallway state must update during the game loop");
-assert.match(main, /ALL RELAYS ONLINE · ENTER THE MAINTENANCE WING AND CROSS THE RUINED BRIDGE/, "the campaign objective must direct players across the ruined bridge");
+assert.match(main, /BOTH GENERATORS POWERED · ENTER THE MAINTENANCE WING AND CROSS THE RUINED BRIDGE/, "the campaign objective must direct players across the ruined bridge after generator repairs");
 assert.doesNotMatch(main, /PlayCentre|playCentre|play centre|showtime|play_centre/, "the old playroom mission and interaction must be removed");
 assert.match(world, /this\.breakerRoomAlarmMaterial\.emissiveIntensity/, "the showtime light must pulse during the encounter");
 assert.match(world, /roomDoor\.openProgress=roomDoor\.targetOpen\?1:0/, "loading must restore the play-centre entrance door transform immediately");
@@ -78,8 +78,8 @@ assert.match(main, /function showBetaCompletionScreen/, "the exit must route to 
 assert.match(main, /if\(demo\)\{\s*showBetaCompletionScreen\(\{broadcast\}\);/, "demo completion must not use the stylized victory ending");
 assert.match(main, /function triggerMissionEnding\(\{broadcast=true\}=\{\}\)[\s\S]*?showBetaCompletionScreen\(\{broadcast\}\)/, "the actual Poolrooms exit must display the beta completion screen");
 assert.match(main, /world\.js\?v=20261220-relay-map-spread/, "the world module must use the scattered-relay cache key");
-assert.match(main, /storyMission\.js\?v=20261220-scattered-relays/, "the story mission module must use the scattered-relay cache key");
-assert.match(index, /main\.js\?v=20261220-field-radio-compass/, "the changed game entrypoint must use the field compass cache key");
+assert.match(main, /storyMission\.js\?v=20261220-generator-objects/, "the story mission module must use the generator-object cache key");
+assert.match(index, /main\.js\?v=20261220-generator-repair-compass/, "the changed game entrypoint must use the generator and compass cache key");
 assert.match(main, /adminCaveTestMap\.js\?v=20261209-bvh-groups-fix/, "the cave test-map helper must use a fresh cache key after the bridge-width fix");
 assert.match(main, /new AdminCaveTestMapCollision\(cave/, "the entire cave mesh must supply test-map collision");
 assert.match(main, /await collision\.buildAcceleration\(/, "cave BVH construction must yield asynchronously before movement is enabled");
@@ -111,4 +111,4 @@ console.log("Interface migration and ruined-bridge checks passed.");
 
 assert.match(main, /loadAdminBackroomsTestMapCave/, "the developer test map must load the final cave asset");
 assert.match(main, /prepareAdminCaveTestMapScene/, "the cave must be normalized before it is attached to the test map");
-assert.ok(index.includes("main.js?v=20261220-field-radio-compass"), "the cave test-map entrypoint must use a fresh cache key");
+assert.ok(index.includes("main.js?v=20261220-generator-repair-compass"), "the cave test-map entrypoint must use a fresh cache key");
