@@ -30,7 +30,8 @@ import {
 import { normalizeSpiderSnapshot } from "./spiderSnapshot.js";
 import { isTextEntryTarget, shouldCancelPendingCaveLoad } from "./keyboardInput.js?v=20261203-admin-keyboard-routing";
 import { ADMIN_CAVE_TEST_MAP_FBX_URL, AdminCaveTestMapCollision, applyAdminCaveTextures, findAdminCaveBridgePlacement, prepareAdminCaveTestMapScene } from "./adminCaveTestMap.js?v=20261209-bvh-groups-fix";
-import { StoryMissionWorld } from "./storyMission.js?v=20261220-scattered-relays";
+import { StoryMissionWorld } from "./storyMission.js?v=20261220-generator-objects";
+import { evaluateGeneratorSkillCheck, createGeneratorSkillZone, GENERATOR_SKILL_CHECK_CONFIG } from "./generatorSkillCheck.js?v=20261220-generator-check";
 
 let arachnophobiaMode=getArachnophobiaMode();
 
@@ -1897,6 +1898,7 @@ let radioCollected=false;
 let equippedTool="flashlight";
 let missionState={
   relays:[false,false,false],
+  generatorProgress:[0,0],
   breakerSolved:false,
   poolroomsUnlocked:false,
   poolroomsExitReached:false,
@@ -1909,6 +1911,7 @@ let poolroomsPreviousEnvironment=null;
 function missionStateSnapshot(){
   return {
     relays:missionState.relays.slice(0,3).map(Boolean),
+    generatorProgress:[0,1].map(i=>Math.max(0,Math.min(3,Number(missionState.generatorProgress?.[i])||0))),
     breakerSolved:Boolean(missionState.breakerSolved||world.maintenanceDoor?.unlocked),
     poolroomsUnlocked:Boolean(missionState.relays.every(Boolean)&&
       (missionState.breakerSolved||world.maintenanceDoor?.unlocked)),
@@ -1921,6 +1924,11 @@ function missionStateSnapshot(){
 }
 
 function refreshMissionState({broadcast=false}={}){
+  missionState.generatorProgress=[0,1].map(i=>
+    Math.max(0,Math.min(3,Number(missionState.generatorProgress?.[i])||0))
+  );
+  missionState.relays[1]=missionState.generatorProgress[0]>=GENERATOR_SKILL_CHECK_CONFIG.requiredHits;
+  missionState.relays[2]=missionState.generatorProgress[1]>=GENERATOR_SKILL_CHECK_CONFIG.requiredHits;
   missionState.breakerSolved=Boolean(missionState.breakerSolved||world.maintenanceDoor?.unlocked);
   missionState.poolroomsUnlocked=Boolean(
     missionState.relays.every(Boolean)&&missionState.breakerSolved
@@ -1938,8 +1946,12 @@ function refreshMissionState({broadcast=false}={}){
 }
 
 function restoreMissionState(data={}){
+  const savedRelays=Array.isArray(data?.relays)?[0,1,2].map(i=>Boolean(data.relays[i])):[false,false,false];
   missionState={
-    relays:Array.isArray(data?.relays)?[0,1,2].map(i=>Boolean(data.relays[i])):[false,false,false],
+    relays:savedRelays,
+    generatorProgress:Array.isArray(data?.generatorProgress)
+      ?[0,1].map(i=>Math.max(0,Math.min(3,Number(data.generatorProgress[i])||0)))
+      :[savedRelays[1]?3:0,savedRelays[2]?3:0],
     breakerSolved:Boolean(data?.breakerSolved||world.maintenanceDoor?.unlocked),
     poolroomsUnlocked:Boolean(data?.poolroomsUnlocked),
     poolroomsExitReached:Boolean(data?.poolroomsExitReached),
@@ -1954,6 +1966,7 @@ function restoreMissionState(data={}){
 function resetMissionState(){
   missionState={
     relays:[false,false,false],
+    generatorProgress:[0,0],
     breakerSolved:false,
     poolroomsUnlocked:false,
     poolroomsExitReached:false,
@@ -1984,19 +1997,27 @@ function recordMissionLog(title,text){
 function getMissionTarget(){
   const missingRelay=missionState.relays.findIndex(value=>!value);
   if(missingRelay>=0){
-    const relay=storyMissionWorld?.getRelayLocations?.()[missingRelay];
+    const locations=storyMissionWorld?.getRelayLocations?.()||[];
     const fallbacks=[
       {x:-80,z:-92,title:"FIELD RADIO"},
-      {x:480,z:-480,title:"SIGNAL RELAY 02"},
-      {x:-480,z:480,title:"SIGNAL RELAY 03"}
+      {x:480,z:-480,title:"GENERATOR 01"},
+      {x:-480,z:480,title:"GENERATOR 02"}
     ];
-    const point=relay||fallbacks[missingRelay];
-    return {...point,hint:"SIGNAL "+missionState.relays.filter(Boolean).length+"/3 · FIND "+point.title};
+    const point=locations[missingRelay]||fallbacks[missingRelay];
+    if(missingRelay===0){
+      return {...point,hint:"FIELD RADIO · FIND THE HANDHELD COMPASS"};
+    }
+    const repaired=missionState.generatorProgress.filter(value=>value>=GENERATOR_SKILL_CHECK_CONFIG.requiredHits).length;
+    const progress=missionState.generatorProgress[missingRelay-1]||0;
+    return {
+      ...point,
+      hint:"GENERATORS "+repaired+"/2 · REPAIR "+point.title+" · "+progress+"/3"
+    };
   }
   if(!missionState.breakerSolved&&!world.maintenanceDoor?.unlocked){
     return {
       x:-80,z:MAP_MIN_CHUNK*CHUNK_SIZE+3,
-      hint:"ALL RELAYS ONLINE · ENTER THE MAINTENANCE WING AND CROSS THE RUINED BRIDGE"
+      hint:"BOTH GENERATORS POWERED · ENTER THE MAINTENANCE WING AND CROSS THE RUINED BRIDGE"
     };
   }
   return {x:-80,z:-472,title:"POOLROOMS DOOR",hint:"THE RUINED BRIDGE IS CLEAR · RETURN TO THE POOLROOMS DOOR"};
@@ -2034,9 +2055,22 @@ function activateFinalHallwayRelease({broadcast=true}={}){
 
 function activateMissionRelay(index,{broadcast=true}={}){
   if(!multiplayer.isWorldAuthority())return false;
-  if(!Number.isInteger(index)||index<0||index>=3||missionState.relays[index])return false;
-  missionState.relays[index]=true;
-  // Relay completion updates quietly; no restored/online notification is shown.
+  // Index zero is the one-time field-radio pickup. Generators use the skill-check
+  // path below and cannot be completed by a single interaction.
+  if(index!==0||missionState.relays[0])return false;
+  missionState.relays[0]=true;
+  refreshMissionState({broadcast});
+  if(gameStarted)void saveGame(undefined,{confirmOverwrite:false});
+  return true;
+}
+
+function completeMissionGeneratorSkillCheck(index,{broadcast=true}={}){
+  if(!multiplayer.isWorldAuthority()||!Number.isInteger(index)||index<1||index>2)return false;
+  if(missionState.relays[index])return false;
+  const slot=index-1;
+  const current=Math.max(0,Math.min(3,Number(missionState.generatorProgress?.[slot])||0));
+  if(current>=GENERATOR_SKILL_CHECK_CONFIG.requiredHits)return false;
+  missionState.generatorProgress[slot]=current+1;
   refreshMissionState({broadcast});
   if(gameStarted)void saveGame(undefined,{confirmOverwrite:false});
   return true;
