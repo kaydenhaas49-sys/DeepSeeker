@@ -292,6 +292,7 @@ export class SpiderGroundGait {
     lungeLift=.28,
     bodyDrop=.16,
     bodyBob=.025,
+    getWallMeshes=()=>[],
   }={}){
     if(!entity?.isObject3D||!model?.isObject3D){
       throw new TypeError("SpiderGroundGait requires an entity and model Object3D");
@@ -304,6 +305,13 @@ export class SpiderGroundGait {
     this.entity=entity;
     this.model=model;
     this.groundY=groundY;
+    this.getWallMeshes=typeof getWallMeshes==="function"?getWallMeshes:()=>[];
+    this.wallRaycaster=new THREE.Raycaster();
+    this.wallRayOrigin=new THREE.Vector3();
+    this.wallRayDirection=new THREE.Vector3();
+    this.wallRight=new THREE.Vector3();
+    this.wallNormal=new THREE.Vector3();
+    this.normalMatrix=new THREE.Matrix3();
     this.reachRatio=reachRatio;
     this.stanceRatio=stanceRatio;
     this.walkStride=walkStride;
@@ -345,6 +353,9 @@ export class SpiderGroundGait {
         to:new THREE.Vector3(),
         target:new THREE.Vector3(),
         stepping:false,
+        wallSupportActive:false,
+        supportNormal:new THREE.Vector3(0,1,0),
+        supportPoint:new THREE.Vector3(),
         phaseOffset:phaseGroup*.5,
         result:null
       });
@@ -367,6 +378,9 @@ export class SpiderGroundGait {
       leg.to.copy(contact);
       leg.target.copy(contact);
       leg.stepping=false;
+      leg.wallSupportActive=false;
+      leg.supportNormal.set(0,1,0);
+      leg.supportPoint.copy(contact);
     }
     this.phase=0;
     this.initialized=true;
@@ -385,6 +399,37 @@ export class SpiderGroundGait {
     this.initialized=false;
     this.phase=0;
     for(const leg of this.legs)leg.stepping=false;
+  }
+
+  _findWallSupport(leg,root,travel){
+    const meshes=this.getWallMeshes()||[];
+    if(!meshes.length)return null;
+    this.wallRight.set(travel.z,0,-travel.x);
+    if(this.wallRight.lengthSq()<1e-8)return null;
+    this.wallRight.normalize();
+    this.wallRayDirection.copy(this.wallRight).multiplyScalar(
+      leg.side==="left"?-1:1
+    );
+    this.wallRayOrigin.copy(root).addScaledVector(this.wallRayDirection,.04);
+    this.wallRaycaster.set(this.wallRayOrigin,this.wallRayDirection);
+    this.wallRaycaster.near=.04;
+    this.wallRaycaster.far=Math.min(leg.solver.maxReach*.88,2.65);
+    const hits=this.wallRaycaster.intersectObjects(meshes,false);
+    for(const hit of hits){
+      if(!hit.face||!hit.object)continue;
+      hit.object.updateWorldMatrix?.(true,false);
+      this.normalMatrix.getNormalMatrix(hit.object.matrixWorld);
+      this.wallNormal.copy(hit.face.normal)
+        .applyMatrix3(this.normalMatrix).normalize();
+      if(Math.abs(this.wallNormal.y)>.28)continue;
+      // The contact normal must point back into the corridor, toward the leg.
+      if(this.wallNormal.dot(this.wallRayDirection)>0)this.wallNormal.negate();
+      if(this.wallNormal.dot(this.wallRayDirection)>-.45)continue;
+      const point=hit.point.clone().addScaledVector(this.wallNormal,.035);
+      if(root.distanceTo(point)>leg.solver.maxReach*.90)continue;
+      return {normal:this.wallNormal.clone(),point};
+    }
+    return null;
   }
 
   update(dt,{speed=0,forward=null,lunge=false}={}){
@@ -419,10 +464,23 @@ export class SpiderGroundGait {
         const root=leg.solver.root.getWorldPosition(new THREE.Vector3());
         const home=this.entity.localToWorld(leg.homeLocal.clone());
         const desired=home.addScaledVector(travel,stride*.42);
-        projectGroundFootTargetToReach(
-          leg.to,desired,root,this.groundY,
-          leg.solver.maxReach,this.reachRatio
-        );
+        const wallSupport=this._findWallSupport(leg,root,travel);
+        if(wallSupport){
+          leg.wallSupportActive=true;
+          leg.supportNormal.copy(wallSupport.normal);
+          leg.supportPoint.copy(wallSupport.point);
+          projectSurfaceFootTargetToReach(
+            leg.to,desired,root,leg.supportNormal,leg.supportPoint,
+            leg.solver.maxReach,this.reachRatio
+          );
+        }else{
+          leg.wallSupportActive=false;
+          leg.supportNormal.set(0,1,0);
+          projectGroundFootTargetToReach(
+            leg.to,desired,root,this.groundY,
+            leg.solver.maxReach,this.reachRatio
+          );
+        }
         leg.stepping=true;
       }else if(!inSwing&&leg.stepping){
         leg.plant.copy(leg.to);
@@ -434,9 +492,15 @@ export class SpiderGroundGait {
         const progress=THREE.MathUtils.clamp(
           (phase-this.stanceRatio)/(1-this.stanceRatio),0,1
         );
-        applyProceduralFootSwingTarget(
-          leg.target,leg.from,leg.to,progress,{liftY:lift,liftZ:0}
-        );
+        if(leg.wallSupportActive){
+          leg.target.lerpVectors(leg.from,leg.to,referenceFootfallSmooth(progress));
+          const liftAmount=Math.sin(Math.PI*Math.pow(progress,.82))*Math.max(.05,lift*.55);
+          leg.target.addScaledVector(leg.supportNormal,liftAmount);
+        }else{
+          applyProceduralFootSwingTarget(
+            leg.target,leg.from,leg.to,progress,{liftY:lift,liftZ:0}
+          );
+        }
       }else{
         leg.target.copy(leg.plant);
       }
