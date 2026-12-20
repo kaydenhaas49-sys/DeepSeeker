@@ -1,5 +1,5 @@
 import test from "node:test";
-import { SpiderHunter, shouldStartSpiderLunge, shouldStartSpiderSurfaceAmbush } from "../spiderHunter.js";
+import { SpiderHunter, shouldStartSpiderLunge } from "../spiderHunter.js";
 import { SpiderSurfaceController } from "../spiderSurface.js";
 import assert from "node:assert/strict";
 import * as THREE from "three";
@@ -475,13 +475,17 @@ test("surfaceWallClimbUsesTheSynchronizedTestMapPace",()=>{
     "the controller should move at the shared 0.85m/s test-map crawl pace");
 });
 
-test("backroomsGroundChaseRunsBeforeTheSurfaceAmbushCanStart",()=>{
-  const ready={mode:"hunt",elapsed:4.25,delay:4.25,alreadyAttempted:false};
-  assert.equal(shouldStartSpiderSurfaceAmbush(ready),true);
-  assert.equal(shouldStartSpiderSurfaceAmbush({...ready,elapsed:4.24}),false);
-  assert.equal(shouldStartSpiderSurfaceAmbush({...ready,mode:"roam"}),false);
-  assert.equal(shouldStartSpiderSurfaceAmbush({...ready,alreadyAttempted:true}),false);
-  assert.equal(shouldStartSpiderSurfaceAmbush({...ready,delay:-1}),false);
+test("ordinaryGroundGaitRemainsTheOnlyProductionWallContactPath",()=>{
+  const {entity,model}=makeEightLegGroundRig();
+  const gait=new SpiderGroundGait(entity,model,{iterations:8});
+  const result=gait.update(.05,{
+    speed:3,
+    forward:new THREE.Vector3(0,0,1)
+  });
+  assert.equal(result.active,true);
+  assert.equal(gait.legs.length,8);
+  assert.ok(gait.legs.every(leg=>leg.wallSupportActive===false),
+    "without a nearby wall the spider should keep all feet on the floor");
 });
 
 
