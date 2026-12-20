@@ -51,9 +51,10 @@ function isProtectedRouteCell(gx,gz){
   return (
     (gz >= 7 && gz <= 9 && gx >= -23 && gx <= 23) ||
     (gx >= -21 && gx <= -19 && gz >= MAP_MIN_CHUNK * CHUNK_CELLS && gz <= 8) ||
-    // Keep the scattered signal relays on separate clear 20 m approach pads.
-    (gx >= 58 && gx <= 62 && gz >= -72 && gz <= -68) ||
-    (gx >= -72 && gx <= -68 && gz >= 103 && gz <= 107)
+    // Clear 20 m approach pads for the radio and the two far-flung relays.
+    (gx >= -22 && gx <= -18 && gz >= -25 && gz <= -21) ||
+    (gx >= 118 && gx <= 122 && gz >= -122 && gz <= -118) ||
+    (gx >= -122 && gx <= -118 && gz >= 118 && gz <= 122)
   );
 }
 
