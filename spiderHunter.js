@@ -4,8 +4,14 @@ import { normalizeSpiderHunterState } from "./spiderSnapshot.js";
 
 const HUNTER_MODES_FOR_SNAPSHOT = new Set(["hidden", "roam", "investigate", "hunt", "enrage"]);
 
-export function shouldStartSpiderSurfaceAmbush({mode,elapsed,delay,alreadyAttempted}={}){
+export function shouldStartSpiderSurfaceAmbush({mode,elapsed,delay,alreadyAttempted,targetVisible}={}){
+  // The surface ambush is a pursuit tool, not a scripted interruption. It may
+  // only begin while the spider is actively hunting AND actually sees the
+  // player, so a climb never cuts into an in-progress chase of a visible
+  // target. targetVisible defaults to false: without an explicit true the
+  // ambush stays gated off.
   return (mode==="hunt"||mode==="enrage")&&
+    targetVisible===true&&
     alreadyAttempted!==true&&
     Number.isFinite(elapsed)&&Number.isFinite(delay)&&
     delay>=0&&elapsed>=delay;
