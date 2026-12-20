@@ -10847,7 +10847,7 @@ function restoreSpiderAuthoritySnapshot(snapshot){
   spiderAnimationSequence=snapshot.animationSequence;
   spiderBehaviorTime=snapshot.behaviorTime;
   spiderEncounterWasTriggered=snapshot.encounterWasTriggered;
-  spiderAmbushAttempted=snapshot.ambushAttempted;
+  spiderAmbushAttempted=false;
   spiderChaseStartedAt=null;
   spiderAfterDodge=legacySurfacePose?false:snapshot.afterDodge;
   spiderChaseDuration=Math.max(SPIDER_CHASE_MIN_TIME,snapshot.chaseDuration||SPIDER_CHASE_MIN_TIME);
@@ -10877,7 +10877,7 @@ function restoreSpiderAuthoritySnapshot(snapshot){
     spiderCaughtElapsed=0;
     spiderCaughtFreezeTimer=0;
   }
-  spiderPounceTargetId=snapshot.pounceTargetId;
+  spiderPounceTargetId=legacySurfacePose?null:snapshot.pounceTargetId;
   spiderTargetRefreshElapsed=0;
   spiderSyncNeedsInitial=true;
   setSpiderAnimation(legacySurfacePose?"chase":snapshot.animation,true);
