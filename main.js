@@ -30,7 +30,7 @@ import {
 import { normalizeSpiderSnapshot } from "./spiderSnapshot.js";
 import { isTextEntryTarget, shouldCancelPendingCaveLoad } from "./keyboardInput.js?v=20261203-admin-keyboard-routing";
 import { ADMIN_CAVE_TEST_MAP_FBX_URL, AdminCaveTestMapCollision, applyAdminCaveTextures, findAdminCaveBridgePlacement, prepareAdminCaveTestMapScene } from "./adminCaveTestMap.js?v=20261209-bvh-groups-fix";
-import { StoryMissionWorld } from "./storyMission.js?v=20261220-generator-objects";
+import { StoryMissionWorld } from "./storyMission.js?v=20261220-pocket-compass";
 import { evaluateGeneratorSkillCheck, createGeneratorSkillZone, GENERATOR_SKILL_CHECK_CONFIG } from "./generatorSkillCheck.js?v=20261220-generator-check";
 
 let arachnophobiaMode=getArachnophobiaMode();
@@ -1596,118 +1596,180 @@ function setFirstPersonArmsVisible(visible){
   }
 }
 
-// A held radio viewmodel and a small, live radar screen are created locally.
-// The handheld prop never depends on a downloaded model or texture.
-const radioViewmodel = new THREE.Group();
-radioViewmodel.name = "HandheldSignalRadio";
-radioViewmodel.position.set(0.22,-0.31,-0.70);
-radioViewmodel.rotation.set(-0.07,-0.11,-0.045);
-radioViewmodel.visible = false;
-player.hands.add(radioViewmodel);
+// A compact pocket compass is carried after its world pickup is collected.
+const compassViewmodel = new THREE.Group();
+compassViewmodel.name = "PocketCompassViewmodel";
+compassViewmodel.position.set(0.22,-0.31,-0.70);
+compassViewmodel.rotation.set(0.13,-0.12,0.09);
+compassViewmodel.visible = false;
+player.hands.add(compassViewmodel);
 
-const radioCaseMaterial = new THREE.MeshBasicMaterial({
-  color:0x30382f, toneMapped:false, depthTest:false, depthWrite:false
+const compassBodyMaterial = new THREE.MeshBasicMaterial({
+  color:0x34382f, toneMapped:false, depthTest:false, depthWrite:false
 });
-const radioEdgeMaterial = new THREE.MeshBasicMaterial({
-  color:0x858b76, toneMapped:false, depthTest:false, depthWrite:false
+const compassBrassMaterial = new THREE.MeshBasicMaterial({
+  color:0xb49a63, toneMapped:false, depthTest:false, depthWrite:false
 });
-const radioPanelMaterial = new THREE.MeshBasicMaterial({
-  color:0x151b16, toneMapped:false, depthTest:false, depthWrite:false
-});
-const radioAccentMaterial = new THREE.MeshBasicMaterial({
-  color:0x6b8b70, toneMapped:false, depthTest:false, depthWrite:false
-});
-const radioRadarCanvas=document.createElement("canvas");
-radioRadarCanvas.width=320;
-radioRadarCanvas.height=240;
-const radioRadarContext=radioRadarCanvas.getContext("2d");
-radioRadarContext.fillStyle="#06100b";
-radioRadarContext.fillRect(0,0,256,256);
-radioRadarContext.strokeStyle="#294d36";
-radioRadarContext.lineWidth=2;
-radioRadarContext.strokeRect(5,5,246,246);
-radioRadarContext.fillStyle="#8ac59b";
-radioRadarContext.font="bold 18px monospace";
-radioRadarContext.textAlign="center";
-radioRadarContext.fillText("FIELD COMPASS",160,120);
-const radioRadarTexture=new THREE.CanvasTexture(radioRadarCanvas);
-radioRadarTexture.colorSpace=THREE.SRGBColorSpace;
-radioRadarTexture.anisotropy=4;
-const radioRadarMaterial=new THREE.MeshBasicMaterial({
-  map:radioRadarTexture, toneMapped:false, depthTest:false, depthWrite:false
-});
+const compassFaceCanvas=document.createElement("canvas");
+compassFaceCanvas.width=512;
+compassFaceCanvas.height=512;
+const compassFaceContext=compassFaceCanvas.getContext("2d");
 
-function addRadioViewPart(geometry,material,name,x=0,y=0,z=0,rotation=[0,0,0]){
-  const mesh=new THREE.Mesh(geometry,material);
-  mesh.name=name;
-  mesh.position.set(x,y,z);
-  mesh.rotation.set(rotation[0],rotation[1],rotation[2]);
-  mesh.renderOrder=3001;
-  mesh.frustumCulled=false;
-  mesh.castShadow=false;
-  mesh.receiveShadow=false;
-  radioViewmodel.add(mesh);
-  return mesh;
-}
-addRadioViewPart(new RoundedBoxGeometry(0.25,0.335,0.084,7,0.016),radioCaseMaterial,"HandheldRadioCasing");
-addRadioViewPart(new RoundedBoxGeometry(0.229,0.309,0.012,6,0.009),radioEdgeMaterial,"HandheldRadioBezel",-0.003,0,0.039);
-addRadioViewPart(new RoundedBoxGeometry(0.207,0.288,0.012,6,0.008),radioPanelMaterial,"HandheldRadioFront",-0.003,0,0.047);
-addRadioViewPart(new RoundedBoxGeometry(0.184,0.145,0.012,5,0.006),radioEdgeMaterial,"HandheldRadioScreenFrame",-0.027,0.079,0.054);
-addRadioViewPart(new RoundedBoxGeometry(0.168,0.128,0.008,4,0.003),radioPanelMaterial,"HandheldRadioScreenGasket",-0.027,0.079,0.062);
-addRadioViewPart(new THREE.PlaneGeometry(0.159,0.117),radioRadarMaterial,"HandheldRadioRadarScreen",-0.027,0.079,0.068);
-addRadioViewPart(new RoundedBoxGeometry(0.102,0.062,0.010,4,0.004),radioEdgeMaterial,"HandheldRadioSpeaker",-0.039,-0.091,0.058);
-for(let row=0;row<4;row++){
-  for(let col=0;col<6;col++){
-    addRadioViewPart(new THREE.SphereGeometry(0.0028,6,4),radioPanelMaterial,
-      "HandheldRadioSpeakerPort"+row+"x"+col,-0.077+col*0.014,-0.111+row*0.013,0.065);
+function drawPocketCompassFace(){
+  const ctx=compassFaceContext;
+  const center=256;
+  ctx.clearRect(0,0,512,512);
+  ctx.fillStyle="#e7dec5";
+  ctx.fillRect(0,0,512,512);
+  ctx.beginPath();
+  ctx.arc(center,center,246,0,Math.PI*2);
+  ctx.strokeStyle="#6e684f";
+  ctx.lineWidth=7;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(center,center,229,0,Math.PI*2);
+  ctx.strokeStyle="#b6a986";
+  ctx.lineWidth=2;
+  ctx.stroke();
+
+  for(let tick=0;tick<64;tick++){
+    const angle=-Math.PI/2+tick*Math.PI/32;
+    const major=tick%8===0;
+    const medium=tick%4===0;
+    const inner=major?174:medium?190:207;
+    const outer=224;
+    ctx.beginPath();
+    ctx.moveTo(center+Math.cos(angle)*inner,center+Math.sin(angle)*inner);
+    ctx.lineTo(center+Math.cos(angle)*outer,center+Math.sin(angle)*outer);
+    ctx.strokeStyle=major?"#494537":"#8c8267";
+    ctx.lineWidth=major?5:medium?3:2;
+    ctx.stroke();
   }
-}
-for(const [index,y] of [0.108,0.052].entries()){
-  addRadioViewPart(new THREE.TorusGeometry(0.020,0.0035,6,14),radioEdgeMaterial,
-    "HandheldRadioKnobRing"+index,0.079,y,0.055,[Math.PI/2,0,0]);
-  addRadioViewPart(new THREE.CylinderGeometry(0.014,0.018,0.026,16),radioEdgeMaterial,
-    "HandheldRadioKnob"+index,0.079,y,0.064,[Math.PI/2,0,0]);
-  addRadioViewPart(new THREE.BoxGeometry(0.003,0.010,0.003),radioPanelMaterial,
-    "HandheldRadioKnobMark"+index,0.079,y+0.010,0.078);
-}
-for(const [sx,sy] of [[-.091,.139],[.088,.139],[-.091,-.137],[.088,-.137]]){
-  addRadioViewPart(new THREE.CylinderGeometry(0.0035,0.0035,0.004,8),radioEdgeMaterial,
-    "HandheldRadioCaseScrew",sx,sy,0.055,[Math.PI/2,0,0]);
-  addRadioViewPart(new THREE.BoxGeometry(0.006,0.0015,0.0015),radioPanelMaterial,
-    "HandheldRadioScrewSlot",sx,sy,0.058);
-}
-addRadioViewPart(new RoundedBoxGeometry(0.024,0.025,0.012,3,0.003),radioAccentMaterial,
-  "HandheldRadioStatusLight",0.079,-0.037,0.063);
-addRadioViewPart(new THREE.BoxGeometry(0.025,0.014,0.012),radioEdgeMaterial,
-  "HandheldRadioFunctionKey",0.040,-0.037,0.063);
-addRadioViewPart(new THREE.CylinderGeometry(0.006,0.008,0.245,10),radioEdgeMaterial,
-  "HandheldRadioAntenna",0.086,0.258,-0.007,[0,0,-0.055]);
-addRadioViewPart(new THREE.CylinderGeometry(0.018,0.021,0.031,12),radioCaseMaterial,
-  "HandheldRadioAntennaBase",0.086,0.151,-0.007);
-for(let i=0;i<4;i++){
-  addRadioViewPart(new THREE.TorusGeometry(0.013,0.003,6,12),radioEdgeMaterial,
-    "HandheldRadioAntennaCoil",0.086,0.178+i*0.013,-0.007,[Math.PI/2,0,0]);
-}
-addRadioViewPart(new THREE.TorusGeometry(0.055,0.006,7,18),radioEdgeMaterial,
-  "HandheldRadioShoulderStrapLoop",-0.045,0.185,-0.020,[Math.PI/2,0,0]);
 
-let radioRadarLastDraw=0;
-let radioCompassLastUpdate=0;
-let radioCompassHeading=0;
-let radioCompassAngle=0;
-let radioCompassHeadingInitialized=false;
-let radioCompassBearingInitialized=false;
+  ctx.textAlign="center";
+  ctx.textBaseline="middle";
+  for(const marker of [
+    {label:"N",x:256,y:68,color:"#a13c31",size:35},
+    {label:"E",x:444,y:256,color:"#3d4038",size:30},
+    {label:"S",x:256,y:444,color:"#3d4038",size:30},
+    {label:"W",x:68,y:256,color:"#3d4038",size:30}
+  ]){
+    ctx.fillStyle=marker.color;
+    ctx.font="bold "+marker.size+"px Georgia,serif";
+    ctx.fillText(marker.label,marker.x,marker.y);
+  }
 
-function drawHandheldRadioRadar(force=false){
-  if(!radioCollected || equippedTool!=="radio" || !radioRadarContext)return;
+  ctx.beginPath();
+  ctx.moveTo(256,146);
+  ctx.lineTo(274,238);
+  ctx.lineTo(256,218);
+  ctx.lineTo(238,238);
+  ctx.closePath();
+  ctx.fillStyle="#9f3e32";
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(256,366);
+  ctx.lineTo(274,274);
+  ctx.lineTo(256,294);
+  ctx.lineTo(238,274);
+  ctx.closePath();
+  ctx.fillStyle="#4f6470";
+  ctx.fill();
+}
+drawPocketCompassFace();
+
+const compassFaceTexture=new THREE.CanvasTexture(compassFaceCanvas);
+compassFaceTexture.colorSpace=THREE.SRGBColorSpace;
+compassFaceTexture.anisotropy=4;
+const compassFaceMaterial=new THREE.MeshBasicMaterial({
+  map:compassFaceTexture, toneMapped:false, depthTest:false, depthWrite:false
+});
+
+const compassViewBody=new THREE.Mesh(
+  new THREE.CylinderGeometry(0.132,0.137,0.038,48),
+  compassBodyMaterial
+);
+compassViewBody.rotation.x=Math.PI/2;
+compassViewmodel.add(compassViewBody);
+
+const compassViewRim=new THREE.Mesh(
+  new THREE.TorusGeometry(0.128,0.009,8,48),
+  compassBrassMaterial
+);
+compassViewRim.position.z=0.022;
+compassViewmodel.add(compassViewRim);
+
+const compassRoseGroup=new THREE.Group();
+compassViewmodel.add(compassRoseGroup);
+const compassViewFace=new THREE.Mesh(
+  new THREE.CircleGeometry(0.119,64),
+  compassFaceMaterial
+);
+compassViewFace.position.z=0.022;
+compassRoseGroup.add(compassViewFace);
+
+const compassNeedleGroup=new THREE.Group();
+compassNeedleGroup.position.z=0.031;
+compassViewmodel.add(compassNeedleGroup);
+
+const compassNorthShape=new THREE.Shape();
+compassNorthShape.moveTo(0,0.086);
+compassNorthShape.lineTo(-0.014,0.004);
+compassNorthShape.lineTo(0,0.018);
+compassNorthShape.lineTo(0.014,0.004);
+compassNorthShape.closePath();
+const compassNorthNeedle=new THREE.Mesh(
+  new THREE.ShapeGeometry(compassNorthShape),
+  new THREE.MeshBasicMaterial({color:0xb43e32,side:THREE.DoubleSide,toneMapped:false,depthTest:false,depthWrite:false})
+);
+compassNeedleGroup.add(compassNorthNeedle);
+
+const compassSouthShape=new THREE.Shape();
+compassSouthShape.moveTo(0,-0.086);
+compassSouthShape.lineTo(0.012,-0.004);
+compassSouthShape.lineTo(0,-0.018);
+compassSouthShape.lineTo(-0.012,-0.004);
+compassSouthShape.closePath();
+const compassSouthNeedle=new THREE.Mesh(
+  new THREE.ShapeGeometry(compassSouthShape),
+  new THREE.MeshBasicMaterial({color:0x526c79,side:THREE.DoubleSide,toneMapped:false,depthTest:false,depthWrite:false})
+);
+compassNeedleGroup.add(compassSouthNeedle);
+
+const compassNeedlePin=new THREE.Mesh(
+  new THREE.CircleGeometry(0.010,20),
+  new THREE.MeshBasicMaterial({color:0xddd1ad,toneMapped:false,depthTest:false,depthWrite:false})
+);
+compassNeedlePin.position.z=0.002;
+compassNeedleGroup.add(compassNeedlePin);
+
+const compassGlass=new THREE.Mesh(
+  new THREE.CircleGeometry(0.122,64),
+  new THREE.MeshBasicMaterial({
+    color:0xf4f5e9,transparent:true,opacity:0.12,
+    depthTest:false,depthWrite:false,toneMapped:false,side:THREE.DoubleSide
+  })
+);
+compassGlass.position.z=0.043;
+compassViewmodel.add(compassGlass);
+
+let compassLastDraw=0;
+let compassLastUpdate=0;
+let compassHeading=0;
+let compassNeedleAngle=0;
+let compassHeadingInitialized=false;
+let compassNeedleInitialized=false;
+
+function updatePocketCompass(force=false){
+  if(!compassCollected || equippedTool!=="compass")return;
   const now=performance.now();
-  if(!force && now-radioRadarLastDraw<45)return;
+  if(!force && now-compassLastDraw<40)return;
 
-  const elapsed=radioCompassLastUpdate
-    ?THREE.MathUtils.clamp((now-radioCompassLastUpdate)/1000,0.001,.25)
+  const elapsed=compassLastUpdate
+    ?THREE.MathUtils.clamp((now-compassLastUpdate)/1000,0.001,.25)
     :.12;
-  radioRadarLastDraw=now;
-  radioCompassLastUpdate=now;
+  compassLastDraw=now;
+  compassLastUpdate=now;
 
   const target=typeof getMissionTarget==="function"?getMissionTarget():null;
   const playerPos=player?.pos;
@@ -1715,168 +1777,40 @@ function drawHandheldRadioRadar(force=false){
 
   const dx=Number(target.x)-Number(playerPos.x);
   const dz=Number(target.z)-Number(playerPos.z);
-  const distance=Math.hypot(dx,dz);
   const currentYaw=Number.isFinite(player?.yaw)?player.yaw:0;
 
-  // Smooth the compass card with the player's heading, then smooth the
-  // destination needle independently so both remain calm during fast turns.
-  if(!radioCompassHeadingInitialized){
-    radioCompassHeading=currentYaw;
-    radioCompassHeadingInitialized=true;
+  if(!compassHeadingInitialized){
+    compassHeading=currentYaw;
+    compassHeadingInitialized=true;
   }else{
     const headingDelta=Math.atan2(
-      Math.sin(currentYaw-radioCompassHeading),
-      Math.cos(currentYaw-radioCompassHeading)
+      Math.sin(currentYaw-compassHeading),
+      Math.cos(currentYaw-compassHeading)
     );
-    radioCompassHeading+=headingDelta*(1-Math.exp(-12*elapsed));
+    compassHeading+=headingDelta*(1-Math.exp(-12*elapsed));
   }
 
-  const forwardX=-Math.sin(radioCompassHeading);
-  const forwardZ=-Math.cos(radioCompassHeading);
-  const rightX=Math.cos(radioCompassHeading);
-  const rightZ=-Math.sin(radioCompassHeading);
+  const forwardX=-Math.sin(compassHeading);
+  const forwardZ=-Math.cos(compassHeading);
+  const rightX=Math.cos(compassHeading);
+  const rightZ=-Math.sin(compassHeading);
   const forwardDot=dx*forwardX+dz*forwardZ;
   const rightDot=dx*rightX+dz*rightZ;
   const desiredAngle=Math.atan2(rightDot,forwardDot);
 
-  if(!radioCompassBearingInitialized){
-    radioCompassAngle=desiredAngle;
-    radioCompassBearingInitialized=true;
+  if(!compassNeedleInitialized){
+    compassNeedleAngle=desiredAngle;
+    compassNeedleInitialized=true;
   }else{
     const bearingDelta=Math.atan2(
-      Math.sin(desiredAngle-radioCompassAngle),
-      Math.cos(desiredAngle-radioCompassAngle)
+      Math.sin(desiredAngle-compassNeedleAngle),
+      Math.cos(desiredAngle-compassNeedleAngle)
     );
-    radioCompassAngle+=bearingDelta*(1-Math.exp(-8*elapsed));
+    compassNeedleAngle+=bearingDelta*(1-Math.exp(-8*elapsed));
   }
 
-  const ctx=radioRadarContext;
-  const w=radioRadarCanvas.width;
-  const h=radioRadarCanvas.height;
-  const cx=w*.5;
-  const cy=116;
-  const dialRadius=76;
-
-  ctx.fillStyle="#06100b";
-  ctx.fillRect(0,0,w,h);
-  ctx.strokeStyle="#294d36";
-  ctx.lineWidth=2;
-  ctx.strokeRect(5,5,w-10,h-10);
-
-  ctx.textAlign="center";
-  ctx.fillStyle="#a7cda8";
-  ctx.font="bold 15px monospace";
-  ctx.fillText("FIELD COMPASS",cx,21);
-  ctx.fillStyle="#587b5d";
-  ctx.font="bold 9px monospace";
-  ctx.fillText("AUTO · NEXT OBJECTIVE",cx,35);
-
-  ctx.beginPath();
-  ctx.arc(cx,cy,dialRadius,0,Math.PI*2);
-  ctx.strokeStyle="#456b4b";
-  ctx.lineWidth=2;
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(cx,cy,dialRadius-5,0,Math.PI*2);
-  ctx.strokeStyle="#203d2b";
-  ctx.lineWidth=1;
-  ctx.stroke();
-
-  // The compass rose turns with the player's heading. Cardinal labels stay
-  // upright while their positions remain tied to world north/east/south/west.
-  ctx.save();
-  ctx.translate(cx,cy);
-  ctx.rotate(radioCompassHeading);
-  for(let tick=0;tick<36;tick++){
-    const angle=-Math.PI/2+tick*Math.PI/18;
-    const major=tick%9===0;
-    const medium=tick%3===0;
-    const inner=dialRadius-(major?15:medium?10:6);
-    const outer=dialRadius-3;
-    ctx.beginPath();
-    ctx.moveTo(Math.cos(angle)*inner,Math.sin(angle)*inner);
-    ctx.lineTo(Math.cos(angle)*outer,Math.sin(angle)*outer);
-    ctx.strokeStyle=major?"#9dbb91":"#42664a";
-    ctx.lineWidth=major?2:1;
-    ctx.stroke();
-  }
-
-  for(const marker of [
-    {label:"N",angle:-Math.PI/2,color:"#d5d9a7"},
-    {label:"E",angle:0,color:"#83a889"},
-    {label:"S",angle:Math.PI/2,color:"#83a889"},
-    {label:"W",angle:Math.PI,color:"#83a889"}
-  ]){
-    const x=Math.cos(marker.angle)*54;
-    const y=Math.sin(marker.angle)*54;
-    ctx.save();
-    ctx.translate(x,y);
-    ctx.rotate(-radioCompassHeading);
-    ctx.fillStyle=marker.color;
-    ctx.font=marker.label==="N"?"bold 12px monospace":"bold 10px monospace";
-    ctx.textAlign="center";
-    ctx.textBaseline="middle";
-    ctx.fillText(marker.label,0,0);
-    ctx.restore();
-  }
-  ctx.restore();
-
-  // Red tip points toward the next mission location; the green tail marks
-  // the opposite direction. The interpolation above makes objective changes
-  // glide rather than snap.
-  ctx.save();
-  ctx.translate(cx,cy);
-  ctx.rotate(radioCompassAngle);
-  ctx.shadowColor="rgba(0,0,0,.65)";
-  ctx.shadowBlur=4;
-  ctx.beginPath();
-  ctx.moveTo(0,-47);
-  ctx.lineTo(-9,-8);
-  ctx.lineTo(0,-16);
-  ctx.lineTo(9,-8);
-  ctx.closePath();
-  ctx.fillStyle="#d17a68";
-  ctx.fill();
-  ctx.beginPath();
-  ctx.moveTo(0,47);
-  ctx.lineTo(-8,9);
-  ctx.lineTo(0,17);
-  ctx.lineTo(8,9);
-  ctx.closePath();
-  ctx.fillStyle="#79ad83";
-  ctx.fill();
-  ctx.restore();
-
-  ctx.beginPath();
-  ctx.arc(cx,cy,4.5,0,Math.PI*2);
-  ctx.fillStyle="#d8dfbc";
-  ctx.fill();
-  ctx.strokeStyle="#223a29";
-  ctx.lineWidth=2;
-  ctx.stroke();
-
-  const missingRelay=missionState.relays.findIndex(value=>!value);
-  const targetLabel=String(
-    target.title||
-    (missingRelay>=0?"NEXT RELAY":
-      !missionState.breakerSolved&&!world.maintenanceDoor?.unlocked
-        ?"MAINTENANCE WING":"POOLROOMS DOOR")
-  ).toUpperCase().slice(0,25);
-  const distanceLabel=distance>=1000
-    ?(distance/1000).toFixed(1)+" KM"
-    :Math.round(distance)+" M";
-  const bearingDegrees=(Math.round((Math.atan2(dx,-dz)*180/Math.PI+360)%360)+360)%360;
-
-  ctx.textAlign="center";
-  ctx.textBaseline="alphabetic";
-  ctx.fillStyle="#91b99a";
-  ctx.font="bold 10px monospace";
-  ctx.fillText("TARGET · "+targetLabel,cx,211);
-  ctx.fillStyle="#c3cda9";
-  ctx.font="bold 12px monospace";
-  ctx.fillText("DIST · "+distanceLabel+"  BRG · "+String(bearingDegrees).padStart(3,"0")+"°",cx,228);
-
-  radioRadarTexture.needsUpdate=true;
+  compassRoseGroup.rotation.z=-compassHeading;
+  compassNeedleGroup.rotation.z=-compassNeedleAngle;
 }
 
 const audio=new HorrorAudio();
@@ -1895,7 +1829,7 @@ const HOUSE_TARGET_HEIGHT=3.0;
 let houseModel=null;
 let houseLoaded=false;
 let houseMode=false;
-let radioCollected=false;
+let compassCollected=false;
 let equippedTool="flashlight";
 const generatorSkillEventTimes=new Map();
 let missionState={
@@ -1940,7 +1874,7 @@ function refreshMissionState({broadcast=false}={}){
     poolroomsActive,
     missionVisible:true
   });
-  if(missionState.relays[0]) syncRadioPickupFromMission();
+  if(missionState.relays[0]) syncCompassPickupFromMission();
   updateMissionObjective();
   if(broadcast&&multiplayer.isWorldAuthority()){
     multiplayer.broadcastWorldEvent("mission_state","campaign",missionStateSnapshot());
@@ -1974,15 +1908,15 @@ function resetMissionState(){
     poolroomsExitReached:false,
     log:[]
   };
-  radioCollected=false;
-  radioRadarLastDraw=0;
-  radioCompassLastUpdate=0;
-  radioCompassHeading=0;
-  radioCompassAngle=0;
-  radioCompassHeadingInitialized=false;
-  radioCompassBearingInitialized=false;
+  compassCollected=false;
+  compassLastDraw=0;
+  compassLastUpdate=0;
+  compassHeading=0;
+  compassNeedleAngle=0;
+  compassHeadingInitialized=false;
+  compassNeedleInitialized=false;
   equippedTool="flashlight";
-  radioViewmodel.visible=false;
+  compassViewmodel.visible=false;
   player.proceduralArmFlashlight.visible=true;
   setFirstPersonArmsVisible(true);
   updateEquipmentStatus();
@@ -2001,13 +1935,13 @@ function getMissionTarget(){
   if(missingRelay>=0){
     const locations=storyMissionWorld?.getRelayLocations?.()||[];
     const fallbacks=[
-      {x:-80,z:-92,title:"FIELD RADIO"},
+      {x:-80,z:-92,title:"POCKET COMPASS"},
       {x:480,z:-480,title:"GENERATOR 01"},
       {x:-480,z:480,title:"GENERATOR 02"}
     ];
     const point=locations[missingRelay]||fallbacks[missingRelay];
     if(missingRelay===0){
-      return {...point,hint:"FIELD RADIO · FIND THE HANDHELD COMPASS"};
+      return {...point,hint:"POCKET COMPASS · FIND IT ON THE FLOOR"};
     }
     const repaired=missionState.generatorProgress.filter(value=>value>=GENERATOR_SKILL_CHECK_CONFIG.requiredHits).length;
     const progress=missionState.generatorProgress[missingRelay-1]||0;
@@ -2028,7 +1962,7 @@ function getMissionTarget(){
 function updateMissionObjective(){
   if(!gameStarted||gameEnded||houseMode||poolroomsActive||tutorialOpenRoomActive)return;
   if(houseTutorialStage>0&&houseTutorialStage<9)return;
-  // Keep the objective text diegetic; the handheld compass supplies the live
+  // Keep the objective text diegetic; the pocket compass supplies the live
   // bearing and distance to the next radio/generator or maintenance objective.
   const target=getMissionTarget();
   const label=target?.hint||"SEARCH THE BACKROOMS FOR A SIGNAL.";
@@ -8158,10 +8092,10 @@ function startSpiderCatchFreeze(){
   spiderCaughtPreviousTool=equippedTool;
   spiderCaughtFlashlightOverride=true;
   // Keep the torch in the foreground and its beam on the spider for the
-  // short drag sequence, even if the player had switched to the radio.
+  // short drag sequence, even if the player had switched to the compass.
   flashlightOn=true;
   equippedTool="flashlight";
-  radioViewmodel.visible=false;
+  compassViewmodel.visible=false;
   player.proceduralArmFlashlight.visible=true;
   setFirstPersonArmsVisible(true);
   player.setFlashlightVisual(true);
@@ -8246,7 +8180,7 @@ function beginRemoteGuestSpiderCatch(catchEvent){
   spiderCaughtFlashlightOverride=true;
   flashlightOn=true;
   equippedTool="flashlight";
-  radioViewmodel.visible=false;
+  compassViewmodel.visible=false;
   player.proceduralArmFlashlight.visible=true;
   setFirstPersonArmsVisible(true);
   player.setFlashlightVisual(true);
@@ -8416,11 +8350,11 @@ function resetPlayerAfterSpiderCatch({remote=false}={}){
   spiderCaughtFlashlightOverride=false;
   flashlightOn=spiderCaughtFlashlightWasOn;
   equippedTool=spiderCaughtPreviousTool;
-  radioViewmodel.visible=equippedTool==="radio";
-  player.proceduralArmFlashlight.visible=equippedTool!=="radio";
-  setFirstPersonArmsVisible(equippedTool!=="radio");
-  player.setFlashlightVisual(equippedTool!=="radio" && flashlightOn);
-  flashlight.visible=equippedTool!=="radio" && flashlightOn && battery>0;
+  compassViewmodel.visible=equippedTool==="compass";
+  player.proceduralArmFlashlight.visible=equippedTool!=="compass";
+  setFirstPersonArmsVisible(equippedTool!=="compass");
+  player.setFlashlightVisual(equippedTool!=="compass" && flashlightOn);
+  flashlight.visible=equippedTool!=="compass" && flashlightOn && battery>0;
   let teammate=null;
   try{
     teammate=multiplayer.getClosestBackroomsPlayerPosition(
@@ -9583,7 +9517,7 @@ function beginVictoryEnding({broadcast=true,demo=false,earlyCredits=false}={}){
     victoryOverlay.innerHTML=[
       '<section class="victorySplash" aria-live="polite">',
       '<h1>GATE SYSTEM<br><em>ONLINE</em></h1>',
-      '<p class="victoryLead">The field radio is recovered. Two backup generators are running. Eight breakers are reset and the maintenance gate is receiving power.</p>',
+      '<p class="victoryLead">The pocket compass is recovered. Two backup generators are running. Eight breakers are reset and the maintenance gate is receiving power.</p>',
       '<div class="victoryReadout">',
       '<div class="readoutCell"><span class="readoutLabel">BACKUP GENERATORS</span><span class="readoutValue">02 / 02  &nbsp; ONLINE</span></div>',
       '<div class="readoutCell"><span class="readoutLabel">BREAKER CIRCUIT</span><span class="readoutValue">08 / 08  &nbsp; RESTORED</span></div>',
@@ -9618,7 +9552,7 @@ function beginVictoryEnding({broadcast=true,demo=false,earlyCredits=false}={}){
   const lead=victoryOverlay.querySelector(".victoryLead");
   const readout=victoryOverlay.querySelector(".victoryReadout");
   if(title)title.innerHTML=earlyCredits?"BUILD COMPLETE<br><em>FOR NOW</em>":demo?"GATE SYSTEM<br><em>ONLINE</em>":"EXIT ROUTE<br><em>CONFIRMED</em>";
-  if(lead)lead.textContent=earlyCredits?"The outer maintenance route is sealed for this build. Thanks for playing DeepSeeker.":demo?"The field radio is recovered. Two backup generators are running. Eight breakers are reset and the maintenance gate is receiving power.":"You reached the end of the signal. The route out is clear.";
+  if(lead)lead.textContent=earlyCredits?"The outer maintenance route is sealed for this build. Thanks for playing DeepSeeker.":demo?"The pocket compass is recovered. Two backup generators are running. Eight breakers are reset and the maintenance gate is receiving power.":"You reached the end of the signal. The route out is clear.";
   if(readout)readout.hidden=!demo;
   victoryOverlay.setAttribute("aria-label",earlyCredits?"Current build complete. Credits follow.":demo?"Demo complete. Backup generators and breaker circuit restored.":"Game complete. Exit route confirmed.");
 
@@ -9853,29 +9787,29 @@ function updateStoryProgress(){
 
 function updateEquipmentStatus(){
   if(!equipmentStatus)return;
-  const available=Boolean(gameStarted&&radioCollected);
+  const available=Boolean(gameStarted&&compassCollected);
   equipmentStatus.hidden=!available;
   if(!available)return;
-  equipmentStatus.textContent=equippedTool==="radio"
-    ?"FIELD COMPASS · AUTO BEARING · Q TO SWITCH TO FLASHLIGHT"
-    :"FLASHLIGHT · Q TO SWITCH TO COMPASS";
+  equipmentStatus.textContent=equippedTool==="compass"
+    ?"POCKET COMPASS · Q TO SWITCH TO FLASHLIGHT"
+     :"FLASHLIGHT · Q TO SWITCH TO POCKET COMPASS";
 }
 
 function setEquippedTool(tool,{turnOnFlashlight=true}={}){
-  if(tool==="radio"&&!radioCollected)return false;
-  equippedTool=tool==="radio"?"radio":"flashlight";
-  if(equippedTool==="radio"){
+  if(tool==="compass"&&!compassCollected)return false;
+  equippedTool=tool==="compass"?"compass":"flashlight";
+  if(equippedTool==="compass"){
     const wasOn=flashlightOn;
     flashlightOn=false;
     player.setFlashlightVisual(false);
     player.proceduralArmFlashlight.visible=false;
-    setFirstPersonArmsVisible(false);
-    radioViewmodel.visible=true;
+    setFirstPersonArmsVisible(true);
+    compassViewmodel.visible=true;
     flashlight.intensity=0;
     flashlight.visible=false;
     if(wasOn)multiplayer.sendState(true);
   }else{
-    radioViewmodel.visible=false;
+    compassViewmodel.visible=false;
     player.proceduralArmFlashlight.visible=true;
     setFirstPersonArmsVisible(true);
     if(turnOnFlashlight&&battery>0)flashlightOn=true;
@@ -9883,16 +9817,16 @@ function setEquippedTool(tool,{turnOnFlashlight=true}={}){
     flashlight.visible=flashlightOn&&battery>0;
     if(turnOnFlashlight)multiplayer.sendState(true);
   }
-  drawHandheldRadioRadar(true);
+  updatePocketCompass(true);
   updateEquipmentStatus();
   return true;
 }
 
-function syncRadioPickupFromMission(){
+function syncCompassPickupFromMission(){
   if(!missionState.relays[0])return;
-  if(!radioCollected){
-    radioCollected=true;
-    if(gameStarted)setEquippedTool("radio",{turnOnFlashlight:false});
+  if(!compassCollected){
+    compassCollected=true;
+    if(gameStarted)setEquippedTool("compass",{turnOnFlashlight:false});
     else updateEquipmentStatus();
   }else updateEquipmentStatus();
 }
@@ -9901,7 +9835,7 @@ function toggleFlashlight(){
   flashlightOn=!flashlightOn;
   player.proceduralArmFlashlight.visible=true;
   setFirstPersonArmsVisible(true);
-  radioViewmodel.visible=false;
+  compassViewmodel.visible=false;
   equippedTool="flashlight";
   player.setFlashlightVisual(flashlightOn);
   updateEquipmentStatus();
@@ -10629,7 +10563,7 @@ function teleportAdminToRadio(){
   if(houseMode)setHouseMode(false,{announceFall:false});
   setAdminFlyEnabled(false);
   if(!storyMissionWorld){
-    setAdminStatus("RADIO RELAY IS NOT READY");
+    setAdminStatus("COMPASS PICKUP IS NOT READY");
     return;
   }
 
@@ -10637,7 +10571,7 @@ function teleportAdminToRadio(){
   void storyMissionWorld.build();
   const relay=storyMissionWorld.getRelayLocations().find(item=>item.id===0);
   if(!relay){
-    setAdminStatus("FIELD RADIO LOCATION NOT FOUND");
+    setAdminStatus("POCKET COMPASS LOCATION NOT FOUND");
     return;
   }
   const centerCX=Math.floor(relay.x/CHUNK_SIZE);
@@ -10654,7 +10588,7 @@ function teleportAdminToRadio(){
     tutorialActive:false,poolroomsActive:false,missionVisible:true
   });
 
-  // Find a clear spot facing the radio so the teleport never lands inside a wall.
+  // Find a clear spot facing the compass so the teleport never lands inside a wall.
   let spawn=null;
   for(let radius=3.25;radius<=14.0&&!spawn;radius+=1.25){
     for(let step=0;step<32;step++){
@@ -10665,7 +10599,7 @@ function teleportAdminToRadio(){
     }
   }
   if(!spawn){
-    setAdminStatus("NO CLEAR SPACE NEAR RADIO — TRY AGAIN");
+    setAdminStatus("NO CLEAR SPACE NEAR COMPASS — TRY AGAIN");
     return;
   }
 
@@ -10694,9 +10628,9 @@ function teleportAdminToRadio(){
   closeAdminAccess();
   crosshair.style.display="none";
   player.lock();
-  eventText.textContent="ADMIN TELEPORT · FIELD RADIO AHEAD";
+  eventText.textContent="ADMIN TELEPORT · POCKET COMPASS AHEAD";
   eventText.style.opacity="1";
-  setTimeout(()=>{if(eventText.textContent==="ADMIN TELEPORT · FIELD RADIO AHEAD")eventText.style.opacity="0";},2200);
+  setTimeout(()=>{if(eventText.textContent==="ADMIN TELEPORT · POCKET COMPASS AHEAD")eventText.style.opacity="0";},2200);
 }
 
 // NEW GAME uses the document-level capture handler above so the menu can safely rebuild its DOM.
@@ -11067,12 +11001,12 @@ document.addEventListener("keydown",e=>{
       return;
     }
   }else if(e.code==="KeyF" && gameStarted && !controlsOpen){
-    if(equippedTool==="radio")setEquippedTool("flashlight",{turnOnFlashlight:false});
+    if(equippedTool==="compass")setEquippedTool("flashlight",{turnOnFlashlight:false});
     toggleFlashlight();
   }else if(e.code==="KeyQ" && !e.repeat && gameStarted && !controlsOpen){
-    if(radioCollected){
+    if(compassCollected){
       e.preventDefault();
-      setEquippedTool(equippedTool==="radio"?"flashlight":"radio");
+      setEquippedTool(equippedTool==="compass"?"flashlight":"compass");
     }
   }else if(e.code==="KeyM" && !controlsOpen){
     muted=audio.toggleMute();
@@ -11724,7 +11658,7 @@ function animate(){
   });
 
   updateGeneratorRepairMinigame(dt);
-  drawHandheldRadioRadar();
+  updatePocketCompass();
   if(flashlightOn && battery>0){
     battery=Math.max(0,battery-dt*.30);
   }else{
@@ -11790,7 +11724,7 @@ function animate(){
   if(spiderCaughtFlashlightOverride){
     player.proceduralArmFlashlight.visible=true;
     setFirstPersonArmsVisible(true);
-    radioViewmodel.visible=false;
+    compassViewmodel.visible=false;
   }
   // The beam now follows the hand-held torch rather than a camera-center fill.
   // Keep beam range and aim stable. Wall-hit occlusion was changing the
