@@ -19,7 +19,7 @@ import { SecurityCameraSystem } from "./securityCameras.js?v=20261030-finish-pas
 import { createFunnyDuckEntity, getArachnophobiaMode, setArachnophobiaMode, preloadBiscuitTexture } from "./entityMode.js?v=20261030-finish-pass7";
 import { SpiderHunter } from "./spiderHunter.js?v=20261130-obstacle-steering";
 import { SpiderSurfaceController } from "./spiderSurface.js?v=20261130-audit-stage1";
-import { SpiderLegIK, SpiderGroundGait, SpiderSurfaceGait, SpiderWallCrawlGait, SPIDER_WALL_REACH_LEG_LAYOUT, SPIDER_WALL_CRAWL_TIMING, getWallCrawlPathPose, projectWallFootTargetToReach, sortWallReachLegsFrontToBack, applyProceduralFootSwingTarget } from "./spiderLegIK.js?v=20261130-corner-contact";
+import { SpiderLegIK, SpiderGroundGait, SpiderSurfaceGait, SpiderWallCrawlGait, SPIDER_WALL_REACH_LEG_LAYOUT, SPIDER_WALL_CRAWL_TIMING, getWallCrawlPathPose, projectWallFootTargetToReach, sortWallReachLegsFrontToBack, applyProceduralFootSwingTarget } from "./spiderLegIK.js?v=20261220-ground-wall-support";
 import { selectSpiderTarget } from "./multiplayerPolicy.js";
 import {
   SpiderCatchGate,
@@ -10832,15 +10832,18 @@ function restoreSpiderAuthoritySnapshot(snapshot){
   spiderSurfaceController.reset();
   spiderWallCrawlGait?.reset();
   spiderSurfaceGait?.reset();
-  spiderEntity.position.set(snapshot.x,snapshot.y,snapshot.z);
-  spiderEntity.rotation.set(snapshot.rotationX,snapshot.rotationY,snapshot.rotationZ);
-  spiderEntity.scale.setScalar(snapshot.scale);
+  const legacySurfacePose=["climbing","ceiling-stalk","retreat-climb","retreat-ceiling","pounce","retreating"].includes(snapshot.behavior);
+  spiderEntity.position.set(snapshot.x,SPIDER_GROUND_OFFSET,snapshot.z);
+  spiderEntity.rotation.set(0,snapshot.rotationY,0);
+  spiderEntity.scale.setScalar(1);
   spiderEntity.visible=true;
   spiderActive=true;
-  spiderBehaviorState=snapshot.caught&&!snapshot.remoteCatch
+  spiderBehaviorState=legacySurfacePose
     ? (snapshot.hunter.mode==="hidden"?"idle":"chase")
-    : snapshot.behavior;
-  spiderWantedState=snapshot.animation;
+    : snapshot.caught&&!snapshot.remoteCatch
+      ? (snapshot.hunter.mode==="hidden"?"idle":"chase")
+      : snapshot.behavior;
+  spiderWantedState=legacySurfacePose?"chase":snapshot.animation;
   spiderAnimationSequence=snapshot.animationSequence;
   spiderBehaviorTime=snapshot.behaviorTime;
   spiderEncounterWasTriggered=snapshot.encounterWasTriggered;
@@ -11027,36 +11030,34 @@ function applyRemoteSpiderSnapshot(dt){
   }
 
   spiderActive=true;
-  spiderBehaviorState=snapshot.behavior;
-  spiderJumpscareTimer=snapshot.jumpscareTimer;
+  const legacySurfacePose=["climbing","ceiling-stalk","retreat-climb","retreat-ceiling","pounce","retreating"].includes(snapshot.behavior);
+  spiderBehaviorState=legacySurfacePose?"chase":snapshot.behavior;
+  spiderJumpscareTimer=legacySurfacePose?0:snapshot.jumpscareTimer;
   spiderCaughtFreezeTimer=0;
   if(!localSpiderCatchState)player.movementFrozen=false;
 
   if(!remoteSpiderPositionInitialized){
-    spiderEntity.position.set(snapshot.x,snapshot.y,snapshot.z);
-    spiderEntity.rotation.set(snapshot.rotationX,snapshot.rotationY,snapshot.rotationZ||0);
+    spiderEntity.position.set(snapshot.x,SPIDER_GROUND_OFFSET,snapshot.z);
+    spiderEntity.rotation.set(0,snapshot.rotationY,0);
     remoteSpiderPositionInitialized=true;
   }else{
     const alpha=1-Math.exp(-20*Math.max(0,dt));
-    spiderEntity.position.lerp(new THREE.Vector3(snapshot.x,snapshot.y,snapshot.z),alpha);
+    spiderEntity.position.lerp(new THREE.Vector3(snapshot.x,SPIDER_GROUND_OFFSET,snapshot.z),alpha);
     const deltaYaw=THREE.MathUtils.euclideanModulo(
       snapshot.rotationY-spiderEntity.rotation.y+Math.PI,
       Math.PI*2
     )-Math.PI;
     spiderEntity.rotation.y+=deltaYaw*alpha;
-    spiderEntity.rotation.x=THREE.MathUtils.lerp(spiderEntity.rotation.x,snapshot.rotationX,alpha);
-    spiderEntity.rotation.z=THREE.MathUtils.lerp(spiderEntity.rotation.z,snapshot.rotationZ||0,alpha);
+    spiderEntity.rotation.x=THREE.MathUtils.lerp(spiderEntity.rotation.x,0,alpha);
+    spiderEntity.rotation.z=THREE.MathUtils.lerp(spiderEntity.rotation.z,0,alpha);
   }
-  spiderEntity.scale.setScalar(snapshot.scale);
+  spiderEntity.scale.setScalar(1);
   spiderEntity.visible=true;
   const snapshotIsNew=remoteSpiderSnapshotReceivedAt!==remoteSpiderAnimationSyncAt;
   if(snapshotIsNew){
     remoteSpiderAnimationSyncAt=remoteSpiderSnapshotReceivedAt;
-    if(spiderWallCrawlGait&&snapshot.wallGait){
-      spiderWallCrawlGait.restoreState(snapshot.wallGait);
-    }else{
-      spiderWallCrawlGait?.reset();
-    }
+    spiderWallCrawlGait?.reset();
+    spiderSurfaceGait?.reset();
     const sequenceChanged=snapshot.animationSequence!==remoteSpiderAnimationSequence;
     if(snapshot.animation==="static"){
       if(spiderAnimationState || spiderWantedState!=="stalk"){
@@ -11996,7 +11997,9 @@ function animate(){
       // Clients only interpolate the authority's snapshot; AI stays host-owned.
       normalSpiderHunter.visualRig.root.visible=false;
       normalSpiderHunter.step(dt);
-      const remoteSurface=remoteSpiderSnapshot?.surface;
+      // The remote spider is ground-bound in this build; ignore legacy
+      // wall/ceiling snapshot phases from older clients.
+      const remoteSurface=null;
       const remotePhase=remoteSurface?.phase;
       if((remotePhase==="wall"||remotePhase==="corner")&&!arachnophobiaMode){
         spiderMixer?.stopAllAction();
