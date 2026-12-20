@@ -3722,6 +3722,18 @@ const multiplayer=new Multiplayer({
       if(changed&&gameStarted&&!houseMode)saveGame(undefined,{confirmOverwrite:false});
       return;
     }
+    if(event?.type==="outer_access_credits_attempt"){
+      if(multiplayer.isWorldAuthority()){
+        const remote=multiplayer.players.get(String(event.playerId||""));
+        const remoteState=remote?.current||remote?.target;
+        const nearSealedDoor=[world.maintenanceEntryDoor,world.maintenanceDoor].some(door=>
+          door&&remoteState&&
+          Math.hypot(Number(remoteState.x)-door.centerX,Number(remoteState.z)-door.frontZ)<6.5
+        );
+        if(nearSealedDoor)beginVictoryEnding({broadcast:true,earlyCredits:true});
+      }
+      return;
+    }
     if(event?.type==="final_hallway_release_attempt"){
       if(multiplayer.isWorldAuthority()){
         const remote=multiplayer.players.get(String(event.playerId||""));
@@ -3756,7 +3768,7 @@ const multiplayer=new Multiplayer({
       return;
     }
     if(event?.type==="game_victory"){
-      beginVictoryEnding({broadcast:false});
+      beginVictoryEnding({broadcast:false,earlyCredits:Boolean(event.payload?.earlyCredits)});
       return;
     }
     if(event?.type==="mission_state"){
@@ -3948,6 +3960,11 @@ const interaction=new InteractionSystem({
     if(target.type==="roomDoor"){
       const door=target.doorState;
       if(!door)return false;
+      if(door===world.maintenanceEntryDoor||door===world.maintenanceDoor){
+        if(multiplayer.isWorldAuthority())beginVictoryEnding({broadcast:true,earlyCredits:true});
+        else multiplayer.broadcastWorldEvent("outer_access_credits_attempt","ending",{});
+        return true;
+      }
       if(door.requiresPower&&!door.unlocked){
         const message="THE FAR DOOR IS LOCKED. FIND THE EMERGENCY RELEASE AT THE END OF THE HALLWAY."; 
         eventText.textContent=message;eventText.style.opacity="1";
@@ -9153,7 +9170,7 @@ function showBetaCompletionScreen({broadcast=true}={}){
   return true;
 }
 
-function beginVictoryEnding({broadcast=true,demo=false}={}){
+function beginVictoryEnding({broadcast=true,demo=false,earlyCredits=false}={}){
   if(demo){
     showBetaCompletionScreen({broadcast});
     return;
@@ -9186,7 +9203,7 @@ function beginVictoryEnding({broadcast=true,demo=false}={}){
   crosshair.style.display="none";
   overlay.classList.add("hidden");
 
-  if(broadcast) multiplayer.broadcastWorldEvent(demo?"demo_complete":"game_victory","ending",{});
+  if(broadcast) multiplayer.broadcastWorldEvent(demo?"demo_complete":"game_victory","ending",{earlyCredits:Boolean(earlyCredits)});
   audio.start();
 
   if(!victoryOverlay){
@@ -9265,10 +9282,10 @@ function beginVictoryEnding({broadcast=true,demo=false}={}){
   const title=victoryOverlay.querySelector(".victorySplash h1");
   const lead=victoryOverlay.querySelector(".victoryLead");
   const readout=victoryOverlay.querySelector(".victoryReadout");
-  if(title)title.innerHTML=demo?"GATE SYSTEM<br><em>ONLINE</em>":"EXIT ROUTE<br><em>CONFIRMED</em>";
-  if(lead)lead.textContent=demo?"Three signal relays synchronized. Eight breakers reset. The maintenance gate is receiving power.":"You reached the end of the signal. The route out is clear.";
+  if(title)title.innerHTML=earlyCredits?"BUILD COMPLETE<br><em>FOR NOW</em>":demo?"GATE SYSTEM<br><em>ONLINE</em>":"EXIT ROUTE<br><em>CONFIRMED</em>";
+  if(lead)lead.textContent=earlyCredits?"The outer maintenance route is sealed for this build. Thanks for playing DeepSeeker.":demo?"Three signal relays synchronized. Eight breakers reset. The maintenance gate is receiving power.":"You reached the end of the signal. The route out is clear.";
   if(readout)readout.hidden=!demo;
-  victoryOverlay.setAttribute("aria-label",demo?"Demo complete. Signal relays and breaker circuit restored.":"Game complete. Exit route confirmed.");
+  victoryOverlay.setAttribute("aria-label",earlyCredits?"Current build complete. Credits follow.":demo?"Demo complete. Signal relays and breaker circuit restored.":"Game complete. Exit route confirmed.");
 
   const activeOverlay=victoryOverlay;
   requestAnimationFrame(()=>{
