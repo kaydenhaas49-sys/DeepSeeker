@@ -415,8 +415,8 @@ export class SpiderGroundGait {
     // Wall bracing is reserved for a genuinely narrow passage. A single wall
     // beside the spider is not enough: feet must not reach through that wall
     // when roaming in otherwise open rooms.
-    const maxSideReach=Math.min(leg.solver.maxReach*.88,3.25);
-    const findFacingWall=(direction)=>{
+    const maxSideReach=3.25;
+    const findFacingWall=(direction,requireLegReach=false)=>{
       this.wallRayOrigin.copy(root).addScaledVector(direction,.04);
       this.wallRaycaster.set(this.wallRayOrigin,direction);
       this.wallRaycaster.near=0;
@@ -437,13 +437,13 @@ export class SpiderGroundGait {
         if(this.wallNormal.dot(direction)>-.45)return null;
 
         const point=hit.point.clone().addScaledVector(this.wallNormal,.035);
-        if(root.distanceTo(point)>leg.solver.maxReach*.90)return null;
+        if(requireLegReach&&root.distanceTo(point)>leg.solver.maxReach*.90)return null;
         return {normal:this.wallNormal.clone(),point,distance:hit.distance};
       }
       return null;
     };
 
-    const support=findFacingWall(this.wallRayDirection);
+    const support=findFacingWall(this.wallRayDirection,true);
     if(!support)return null;
 
     this.oppositeWallDirection.copy(this.wallRayDirection).negate();
