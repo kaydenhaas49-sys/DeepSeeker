@@ -18,7 +18,7 @@ assert.match(index, /id="adminOverlay"/, "developer tools must remain available 
 assert.match(index, /id="signalGlitchDetail"/, "the signal transmission overlay must include a message body");
 assert.match(main, /signalGlitchDetail\.textContent/, "signal transmissions must display their detail text");
 assert.doesNotMatch(main, /showHouseIntroTransmission|UNKNOWN TRANSMISSION/, "automatic unknown-transmission popups must be removed");
-const relayActivation = main.match(/function activateMissionRelay\\(index,\\{broadcast=true\\}=\\{\\}\\)\\{([\\s\\S]*?)\\n\\}\\n\\nasync function enterPoolroomsLevel/);
+const relayActivation = main.match(/function activateMissionRelay\(index,\{broadcast=true\}=\{\}\)\{([\s\S]*?)\n\}\n\nasync function enterPoolroomsLevel/);
 assert.ok(relayActivation, "relay activation must remain defined");
 assert.doesNotMatch(relayActivation[1], /showSignalGlitch|recordMissionLog|FIELD RADIO RESTORED|RELAY TWO ONLINE|RELAY THREE ONLINE/, "relay completion must not show restored notices or add notification log entries");
 assert.match(main, /RADIO_CHANNELS/, "the handheld receiver must expose tunable channels");
