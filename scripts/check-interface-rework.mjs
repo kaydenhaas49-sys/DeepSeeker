@@ -27,6 +27,13 @@ assert.match(main, /function drawHandheldRadioRadar/, "the handheld radio must r
 assert.match(main, /const target=typeof getMissionTarget==="function"\?getMissionTarget\(\):null/, "the compass must follow the next mission objective");
 assert.match(main, /Math\.atan2\(rightDot,forwardDot\)/, "the compass must calculate the objective bearing relative to player heading");
 assert.match(main, /Math\.exp\(-8\*elapsed\)/, "the destination needle must smoothly interpolate between bearings");
+assert.match(main, /function openGeneratorRepair\(index\)/, "generator stations must open the repair minigame");
+assert.match(main, /function updateGeneratorRepairMinigame\(dt\)/, "generator skill-check timing must update during gameplay");
+assert.match(main, /mission_generator_skill/, "generator skill-check progress must synchronize through multiplayer");
+assert.match(main, /generatorProgress:\[0,0\]/, "generator repair progress must be stored in mission state");
+assert.match(storyMission, /title: "GENERATOR 01"/, "the first signal receiver must be replaced with a generator");
+assert.match(storyMission, /title: "GENERATOR 02"/, "the second signal receiver must be replaced with a generator");
+assert.match(storyMission, /ProceduralBackupGenerator/, "generator stations must use a dedicated 3D generator model");
 assert.match(main, /for\(let i=0;i<100;i\+\+\)/, "each transmission must create one hundred background fragments");
 assert.match(index, /@keyframes signalFragmentPhase/, "background fragments must phase in and out while moving");
 assert.doesNotMatch(index, /signalGlitchMessage::before|signalGlitchMessage::after/, "decorative duplicate headline text must be removed");
