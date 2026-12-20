@@ -263,7 +263,7 @@ const adminAdminCloseButton=document.getElementById("adminAdminCloseButton");
 const adminLockButton=document.getElementById("adminLockButton");
 const adminFlyButton=document.getElementById("adminFlyButton");
 const adminTeleportExitButton=document.getElementById("adminTeleportExitButton");
-const adminTeleportRadioButton=document.getElementById("adminTeleportRadioButton");
+const adminTeleportCompassButton=document.getElementById("adminTeleportCompassButton");
 const adminSpiderChaseButton=document.getElementById("adminSpiderChaseButton");
 const adminSpiderFrontButton=document.getElementById("adminSpiderFrontButton");
 const adminWaterGunButton=document.getElementById("adminWaterGunButton");
@@ -10768,7 +10768,7 @@ adminFlyButton.addEventListener("click",()=>{
   player.lock();
 });
 adminTeleportExitButton.addEventListener("click",teleportAdminToExit);
-adminTeleportRadioButton.addEventListener("click",teleportAdminToCompass);
+adminTeleportCompassButton.addEventListener("click",teleportAdminToCompass);
 adminSpiderChaseButton.addEventListener("click",()=>{
   if(!adminUnlocked)return;
   if(!gameStarted){adminPanelStatus.textContent="START A GAME FIRST";return;}
