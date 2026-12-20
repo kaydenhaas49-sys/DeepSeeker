@@ -43,7 +43,7 @@ assert.match(storyMission, /ProceduralBackupGenerator/, "generator stations must
 assert.match(main, /for\(let i=0;i<100;i\+\+\)/, "each transmission must create one hundred background fragments");
 assert.match(index, /@keyframes signalFragmentPhase/, "background fragments must phase in and out while moving");
 assert.doesNotMatch(index, /signalGlitchMessage::before|signalGlitchMessage::after/, "decorative duplicate headline text must be removed");
-assert.match(index, /Handheld compass points to the next objective/, "the controls panel must explain automatic compass guidance");
+assert.match(index, /Pocket compass points to the next objective/, "the controls panel must explain automatic compass guidance");
 assert.match(main, /e\.code==="Backquote"&&!e\.shiftKey&&!e\.repeat&&!typingTarget/, "developer tools must use the unshifted backtick key outside text inputs");
 assert.match(index, /BACKTICK \(`\) · DEVELOPER TOOLS/, "the admin hint must show the backtick shortcut");
 assert.doesNotMatch(main, /phone/i, "the active game code must contain no phone system references");
