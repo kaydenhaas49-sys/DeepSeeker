@@ -16,7 +16,7 @@ import {
   updateRemoteFlashlight,
   disposeRemoteFlashlight,
   flashlightFlicker
-} from "./character.js?v=20261102-hand-beam-qte-fix";
+} from "./character.js?v=20261220-player-scale-fix";
 
 const SEND_INTERVAL = 0.10;
 const REMOTE_LERP = 12;
