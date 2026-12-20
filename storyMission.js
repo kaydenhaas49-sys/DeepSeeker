@@ -8,9 +8,11 @@ const ASSETS = Object.freeze({
 });
 
 const RELAYS = Object.freeze([
+  // Keep the first radio discoverable from the starting region; put the two
+  // follow-up relays in opposite outer regions of the finite Backrooms map.
   { id: 0, title: "FIELD RADIO", x: -80, z: -92, device: "radio" },
-  { id: 1, title: "SIGNAL RELAY 02", x: 240, z: -280, device: "transmitter" },
-  { id: 2, title: "SIGNAL RELAY 03", x: -280, z: 420, device: "transmitter" },
+  { id: 1, title: "SIGNAL RELAY 02", x: 480, z: -480, device: "transmitter" },
+  { id: 2, title: "SIGNAL RELAY 03", x: -480, z: 480, device: "transmitter" },
 ]);
 
 function makeBox(parent, name, w, h, d, x, y, z, material) {
