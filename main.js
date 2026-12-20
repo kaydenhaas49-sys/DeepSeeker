@@ -2076,7 +2076,6 @@ let houseCollisionFocusX=NaN;
 let houseCollisionFocusZ=NaN;
 let gameStarted=false;
 let lastAutoSave=0;
-let houseIntroMessageShown=false;
 
 // First-room tutorial state. The apartment teaches movement, flashlight,
 // interaction, and finally gives the player one controlled spider encounter.
@@ -3282,7 +3281,7 @@ function applySavedGame(data){
   maxStoryDistance=Number.isFinite(data.maxStoryDistance)
     ? data.maxStoryDistance
     : 0;
-  applyStoryStage(stage,false);
+  applyStoryStage(stage);
   restoreMissionState(data.missionState||{
     relays:[false,false,false],
     breakerSolved:Boolean(data.maintenanceDoorUnlocked),
@@ -3572,7 +3571,6 @@ function resetForNewGame(slot=selectedSaveSlot,{skipConfirm=false}={}){
   pendingHouseStart=false;
   pendingSaveLoad=null;
   toggleMultiplayerMap(false);
-  houseIntroMessageShown=false;
   lastAutoSave=0;
 
   backroomsFallTimer=0;
@@ -3615,7 +3613,7 @@ function resetForNewGame(slot=selectedSaveSlot,{skipConfirm=false}={}){
   player.ignoreWorldCollision=false;
   player.extraCollisionBoxes=[];
 
-  applyStoryStage(0,false);
+  applyStoryStage(0);
   eventText.textContent=`STARTING NEW GAME · SLOT ${targetSlot}`;
   eventText.style.opacity="1";
 
@@ -5259,7 +5257,6 @@ function setHouseMode(enabled,options={}){
     objective.textContent="Find the magazine on the couch. Press E to interact with it.";
     eventText.textContent="APARTMENT LEVEL";
     eventText.style.opacity="1";
-    showHouseIntroTransmission();
     setTimeout(()=>{eventText.style.opacity="0";},1400);
   }else{
     renderer.setPixelRatio(currentPixelRatio);
@@ -9484,19 +9481,10 @@ const STORY = [
 
 
 
-function applyStoryStage(index, announce=true){
+function applyStoryStage(index){
   storyStage=index;
   const entry=STORY[storyStage];
   objective.textContent=entry.objective;
-
-  if(announce && storyStage>0){
-    showSignalGlitch(
-      entry.title==="DEEPSEEKER FILE 01" ? "FILE FOUND" : "UNKNOWN TRANSMISSION",
-      entry.text,
-      4200
-    );
-    eventText.style.opacity="0";
-  }
 }
 
 function updateStoryProgress(){
@@ -10510,7 +10498,7 @@ function runAdminCommand(){
     const [headlineInput,...messageParts]=supplied.split("|");
     const headline=headlineInput.trim()||"UNKNOWN TRANSMISSION";
     const detail=messageParts.join("|").trim()||
-      (supplied.trim()?"MANUAL FIELD TRANSMISSION // SIGNAL ACQUIRED":"MANUAL ADMIN TEST // TRANSMISSION CHANNEL OPEN");
+      (supplied.trim()?"MANUAL FIELD SIGNAL // SIGNAL ACQUIRED":"MANUAL ADMIN SIGNAL TEST");
     showSignalGlitch(headline,detail,6500);
     adminPanelStatus.textContent="TRANSMISSION DISPLAYED · LOCAL ONLY";
     return;
@@ -10583,7 +10571,7 @@ function hideControls(){
 player.attach();
 if(hudRight) hudRight.style.display="none";
 prompt.textContent="READY — START A GAME";
-applyStoryStage(0,false);
+applyStoryStage(0);
 
 overlay.addEventListener("click",(e)=>{
   if(e.target!==overlay) return;
