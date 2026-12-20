@@ -73,7 +73,7 @@ export function createFunnyDuckEntity(){
   sprite.position.y=2.25;
   root.add(sprite);
 
-  root.userData.entityReplacement="biscuit";
+  root.userData.entityReplacement="rubber-duck";
   root.userData.entityLabel="RUBBER DUCK";
   return root;
 }
