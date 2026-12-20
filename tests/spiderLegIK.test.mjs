@@ -673,6 +673,18 @@ test("groundGaitUsesNearbyWallsForNaturalSideFootBracing",()=>{
   }
   const left=gait.legs.find(leg=>leg.id==="L1");
   const right=gait.legs.find(leg=>leg.id==="R1");
+  const debugRoot=left.solver.root.getWorldPosition(new THREE.Vector3());
+  const debugRay=new THREE.Raycaster();
+  debugRay.far=3.25;
+  const debugHits=[];
+  for(const [name,dir] of [["left",new THREE.Vector3(-1,0,0)],["right",new THREE.Vector3(1,0,0)]]){
+    debugRay.set(debugRoot.clone().addScaledVector(dir,.04),dir);
+    debugHits.push({name,hits:debugRay.intersectObjects([leftWall,rightWall],false).map(hit=>{
+      const normal=hit.face.normal.clone().applyMatrix3(new THREE.Matrix3().getNormalMatrix(hit.object.matrixWorld));
+      return {distance:hit.distance,point:hit.point.toArray(),normal:normal.toArray(),dot:normal.dot(dir)};
+    })});
+  }
+  console.log("[SpiderGroundGait wall debug]",{root:debugRoot.toArray(),support:gait._findWallSupport(left,debugRoot,new THREE.Vector3(0,0,1)),debugHits});
   assert.equal(left.wallSupportActive,true,"left legs should find the nearby left wall");
   assert.equal(right.wallSupportActive,true,"right legs should find the nearby right wall");
   assert.ok(left.to.x<-1.7&&left.to.x>-1.95,"the left foot should plant on the inside face");
