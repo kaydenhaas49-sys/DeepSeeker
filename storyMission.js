@@ -411,6 +411,7 @@ export function createPocketCompassModel() {
     brightBrass, -0.218, 0.032, 0, [Math.PI / 2, 0, 0]);
   carryRing.castShadow = true;
 
+  root.scale.setScalar(0.36); // 13 cm-class casing, including the carry ring.
   root.userData.isPhysicalCompass = true;
   return { root, roseGroup, needleGroup };
 }
