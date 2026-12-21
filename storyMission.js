@@ -122,172 +122,313 @@ function makeDishGeometry(radius=0.23, depth=0.12, radialSegments=12, segments=2
   return geometry;
 }
 
+export function createPocketCompassModel() {
+  const root = new THREE.Group();
+  root.name = "PocketCompassPhysicalModel";
+
+  const caseMetal = new THREE.MeshStandardMaterial({
+    color: 0x30372f, roughness: 0.38, metalness: 0.82
+  });
+  const darkSteel = new THREE.MeshStandardMaterial({
+    color: 0x171d19, roughness: 0.52, metalness: 0.72
+  });
+  const agedBrass = new THREE.MeshStandardMaterial({
+    color: 0xa9854d, roughness: 0.34, metalness: 0.82
+  });
+  const brightBrass = new THREE.MeshStandardMaterial({
+    color: 0xc3a46a, roughness: 0.28, metalness: 0.86
+  });
+  const redNeedle = new THREE.MeshStandardMaterial({
+    color: 0xa92720, roughness: 0.3, metalness: 0.48,
+    side: THREE.DoubleSide
+  });
+  const paleNeedle = new THREE.MeshStandardMaterial({
+    color: 0xd8d1b8, roughness: 0.38, metalness: 0.38,
+    side: THREE.DoubleSide
+  });
+
+  function addPart(name, geometry, material, x=0, y=0, z=0, rotation=null) {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = name;
+    mesh.position.set(x, y, z);
+    if (rotation) mesh.rotation.set(rotation[0], rotation[1], rotation[2]);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    root.add(mesh);
+    return mesh;
+  }
+
+  function addHorizontalRing(name, radius, tube, y, material) {
+    const ring = addPart(name, new THREE.TorusGeometry(radius, tube, 10, 64),
+      material, 0, y, 0, [Math.PI / 2, 0, 0]);
+    return ring;
+  }
+
+  // A genuinely thick, stepped metal case rather than a flat coin.
+  addPart("CompassLowerHousing",
+    new THREE.CylinderGeometry(0.178, 0.185, 0.061, 64, 1),
+    caseMetal, 0, 0.035, 0);
+  addPart("CompassBaseCap",
+    new THREE.CylinderGeometry(0.174, 0.177, 0.009, 64),
+    darkSteel, 0, 0.008, 0);
+  addHorizontalRing("CompassLowerSeam", 0.178, 0.0035, 0.019, agedBrass);
+  addHorizontalRing("CompassUpperShoulder", 0.174, 0.0045, 0.064, darkSteel);
+
+  // Short grip flutes around the outer wall make the casing read as machined metal.
+  for (let i = 0; i < 36; i++) {
+    const angle = (i / 36) * Math.PI * 2;
+    const rib = addPart("CompassKnurl_" + i,
+      new THREE.BoxGeometry(0.006, 0.024, 0.008),
+      darkSteel,
+      Math.cos(angle) * 0.181, 0.035, Math.sin(angle) * 0.181,
+      [0, -angle, 0]);
+    rib.castShadow = true;
+  }
+
+  // Dial artwork: warm enamel, degree graduations, cardinal labels and a restrained rose.
+  const faceCanvas = document.createElement("canvas");
+  faceCanvas.width = 1024;
+  faceCanvas.height = 1024;
+  const ctx = faceCanvas.getContext("2d");
+  const center = 512;
+  const paper = ctx.createRadialGradient(center, center, 30, center, center, 500);
+  paper.addColorStop(0, "#f3edda");
+  paper.addColorStop(0.72, "#e7ddc1");
+  paper.addColorStop(1, "#c9b994");
+  ctx.fillStyle = paper;
+  ctx.fillRect(0, 0, 1024, 1024);
+
+  ctx.beginPath();
+  ctx.arc(center, center, 497, 0, Math.PI * 2);
+  ctx.strokeStyle = "#756b52";
+  ctx.lineWidth = 9;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(center, center, 473, 0, Math.PI * 2);
+  ctx.strokeStyle = "#b3a47e";
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  for (let tick = 0; tick < 72; tick++) {
+    const angle = -Math.PI / 2 + tick * Math.PI / 36;
+    const major = tick % 6 === 0;
+    const medium = tick % 3 === 0;
+    const inner = major ? 365 : medium ? 390 : 414;
+    const outer = 461;
+    ctx.beginPath();
+    ctx.moveTo(center + Math.cos(angle) * inner, center + Math.sin(angle) * inner);
+    ctx.lineTo(center + Math.cos(angle) * outer, center + Math.sin(angle) * outer);
+    ctx.strokeStyle = major ? "#39392f" : medium ? "#69634f" : "#8e856d";
+    ctx.lineWidth = major ? 6 : medium ? 3.5 : 2;
+    ctx.stroke();
+  }
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  for (let degree = 0; degree < 360; degree += 30) {
+    const angle = (-90 + degree) * Math.PI / 180;
+    const radius = 326;
+    ctx.fillStyle = "#726a56";
+    ctx.font = "22px Georgia, serif";
+    ctx.fillText(String(degree).padStart(3, "0"),
+      center + Math.cos(angle) * radius,
+      center + Math.sin(angle) * radius);
+  }
+
+  const directions = [
+    ["N", 0, "#a83229", 58], ["NE", 45, "#555446", 25],
+    ["E", 90, "#343a32", 48], ["SE", 135, "#555446", 25],
+    ["S", 180, "#343a32", 48], ["SW", 225, "#555446", 25],
+    ["W", 270, "#343a32", 48], ["NW", 315, "#555446", 25]
+  ];
+  for (const [label, degrees, color, size] of directions) {
+    const angle = (-90 + degrees) * Math.PI / 180;
+    const radius = label.length === 1 ? 270 : 235;
+    ctx.fillStyle = color;
+    ctx.font = "bold " + size + "px Georgia, serif";
+    ctx.fillText(label,
+      center + Math.cos(angle) * radius,
+      center + Math.sin(angle) * radius);
+  }
+
+  ctx.beginPath();
+  ctx.arc(center, center, 178, 0, Math.PI * 2);
+  ctx.strokeStyle = "#9c8b65";
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(center, center, 145, 0, Math.PI * 2);
+  ctx.strokeStyle = "#c3b48d";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Fine eight-point rose, deliberately behind the moving metal needle.
+  for (let point = 0; point < 8; point++) {
+    const angle = -Math.PI / 2 + point * Math.PI / 4;
+    const outer = point % 2 === 0 ? 132 : 77;
+    const innerAngle = angle + Math.PI / 8;
+    const nextAngle = angle + Math.PI / 4;
+    ctx.beginPath();
+    ctx.moveTo(center + Math.cos(angle) * outer, center + Math.sin(angle) * outer);
+    ctx.lineTo(center + Math.cos(innerAngle) * 26, center + Math.sin(innerAngle) * 26);
+    ctx.lineTo(center + Math.cos(nextAngle) * (point % 2 === 0 ? 77 : 132),
+      center + Math.sin(nextAngle) * (point % 2 === 0 ? 77 : 132));
+    ctx.strokeStyle = point % 2 === 0 ? "#8e3e32" : "#75705c";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
+  ctx.fillStyle = "#655a43";
+  ctx.font = "italic 22px Georgia, serif";
+  ctx.fillText("FIELD COMPASS  ·  07", center, 710);
+
+  const faceTexture = new THREE.CanvasTexture(faceCanvas);
+  faceTexture.colorSpace = THREE.SRGBColorSpace;
+  faceTexture.anisotropy = 8;
+
+  const roseGroup = new THREE.Group();
+  roseGroup.name = "CompassRotatingDial";
+  root.add(roseGroup);
+  const dialBacking = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.161, 0.161, 0.006, 64),
+    darkSteel
+  );
+  dialBacking.name = "CompassDialBacking";
+  dialBacking.position.y = 0.069;
+  dialBacking.castShadow = false;
+  roseGroup.add(dialBacking);
+
+  const dial = new THREE.Mesh(
+    new THREE.CircleGeometry(0.157, 96),
+    new THREE.MeshStandardMaterial({
+      map: faceTexture, roughness: 0.68, metalness: 0.06
+    })
+  );
+  dial.name = "CompassEnamelDial";
+  dial.rotation.x = -Math.PI / 2;
+  dial.position.y = 0.073;
+  dial.receiveShadow = true;
+  roseGroup.add(dial);
+
+  // Raised brass retaining bezel and individual fasteners.
+  addHorizontalRing("CompassBrassBezel", 0.164, 0.009, 0.076, agedBrass);
+  addHorizontalRing("CompassInnerBead", 0.153, 0.0018, 0.079, brightBrass);
+  for (let i = 0; i < 8; i++) {
+    const angle = (i / 8) * Math.PI * 2;
+    const screw = addPart("CompassBezelScrew_" + i,
+      new THREE.CylinderGeometry(0.0042, 0.0042, 0.003, 12),
+      brightBrass,
+      Math.cos(angle) * 0.163, 0.080, Math.sin(angle) * 0.163);
+    screw.castShadow = false;
+  }
+
+  // The needle is a separate, raised two-piece metal assembly on a visible pivot.
+  const needleGroup = new THREE.Group();
+  needleGroup.name = "CompassFloatingNeedle";
+  needleGroup.position.y = 0.081;
+  root.add(needleGroup);
+
+  function makeNeedle(name, points, material) {
+    const shape = new THREE.Shape();
+    shape.moveTo(points[0][0], points[0][1]);
+    for (let i = 1; i < points.length; i++) shape.lineTo(points[i][0], points[i][1]);
+    shape.closePath();
+    const geometry = new THREE.ExtrudeGeometry(shape, {
+      depth: 0.003, bevelEnabled: true, bevelSegments: 2,
+      steps: 1, bevelSize: 0.0012, bevelThickness: 0.001
+    });
+    geometry.rotateX(-Math.PI / 2);
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = name;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    needleGroup.add(mesh);
+    return mesh;
+  }
+
+  makeNeedle("CompassNorthNeedle", [
+    [0, 0.112], [-0.015, 0.006], [0, 0.021], [0.015, 0.006]
+  ], redNeedle);
+  makeNeedle("CompassSouthNeedle", [
+    [0, -0.103], [0.013, -0.006], [0, -0.021], [-0.013, -0.006]
+  ], paleNeedle);
+
+  const pivot = new THREE.Mesh(
+    new THREE.SphereGeometry(0.009, 20, 12),
+    brightBrass
+  );
+  pivot.name = "CompassNeedlePivot";
+  pivot.position.y = 0.004;
+  pivot.castShadow = true;
+  needleGroup.add(pivot);
+  const pivotCollar = new THREE.Mesh(
+    new THREE.TorusGeometry(0.012, 0.002, 8, 24),
+    agedBrass
+  );
+  pivotCollar.name = "CompassPivotCollar";
+  pivotCollar.rotation.x = Math.PI / 2;
+  pivotCollar.position.y = 0.001;
+  needleGroup.add(pivotCollar);
+
+  // Shallow clear dome: the needle visibly sits underneath a lens, not on a flat decal.
+  const domeGeometry = new THREE.SphereGeometry(
+    0.157, 48, 18, 0, Math.PI * 2, 0, Math.PI / 2
+  );
+  domeGeometry.scale(1, 0.105, 1);
+  const dome = new THREE.Mesh(
+    domeGeometry,
+    new THREE.MeshPhysicalMaterial({
+      color: 0xeaf1e9, transparent: true, opacity: 0.16,
+      roughness: 0.08, metalness: 0, clearcoat: 1,
+      clearcoatRoughness: 0.05, side: THREE.DoubleSide,
+      depthWrite: false
+    })
+  );
+  dome.name = "CompassRaisedGlassDome";
+  dome.position.y = 0.078;
+  dome.renderOrder = 3;
+  root.add(dome);
+
+  // Hinge barrel, spring latch and a real carry ring complete the instrument silhouette.
+  const hingeBarrel = addPart("CompassCarryHinge",
+    new THREE.CylinderGeometry(0.011, 0.011, 0.047, 20),
+    agedBrass, -0.178, 0.036, 0, [Math.PI / 2, 0, 0]);
+  hingeBarrel.castShadow = true;
+  addPart("CompassHingePin",
+    new THREE.CylinderGeometry(0.004, 0.004, 0.052, 12),
+    darkSteel, -0.178, 0.036, 0, [Math.PI / 2, 0, 0]);
+  addPart("CompassLatchBlock",
+    new RoundedBoxGeometry(0.034, 0.018, 0.026, 3, 0.004),
+    agedBrass, 0, 0.046, -0.181);
+  addPart("CompassLatchThumb",
+    new RoundedBoxGeometry(0.023, 0.008, 0.012, 3, 0.002),
+    brightBrass, 0, 0.058, -0.19);
+
+  addPart("CompassRingMount",
+    new RoundedBoxGeometry(0.032, 0.018, 0.024, 3, 0.004),
+    agedBrass, -0.185, 0.032, 0);
+  const carryRing = addPart("CompassCarryRing",
+    new THREE.TorusGeometry(0.032, 0.0055, 10, 36),
+    brightBrass, -0.218, 0.032, 0, [Math.PI / 2, 0, 0]);
+  carryRing.castShadow = true;
+
+  root.userData.isPhysicalCompass = true;
+  return { root, roseGroup, needleGroup };
+}
+
 function buildRelayDevice(station, relay, baseMaterial) {
   const root=new THREE.Group();
   root.name=relay.device==="compass" ? "PocketCompassPickup" : relay.device==="generator" ? "ProceduralBackupGenerator" : "DetailedSignalTransmitter";
   station.add(root);
 
   if(relay.device==="compass"){
-    // A single pocket compass rests directly on the floor: no stand, pedestal,
-    // antenna, display, or surrounding equipment.
-    const caseMaterial=new THREE.MeshStandardMaterial({
-      color:0x41463b,roughness:0.48,metalness:0.68
-    });
-    const brassMaterial=new THREE.MeshStandardMaterial({
-      color:0xa88d59,roughness:0.36,metalness:0.78
-    });
-    const edgeMaterial=new THREE.MeshStandardMaterial({
-      color:0x6f664e,roughness:0.42,metalness:0.62
-    });
-    const faceCanvas=document.createElement("canvas");
-    faceCanvas.width=512;
-    faceCanvas.height=512;
-    const ctx=faceCanvas.getContext("2d");
-    ctx.fillStyle="#e7dec5";
-    ctx.fillRect(0,0,512,512);
-    ctx.beginPath();
-    ctx.arc(256,256,246,0,Math.PI*2);
-    ctx.strokeStyle="#6d644e";
-    ctx.lineWidth=7;
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(256,256,229,0,Math.PI*2);
-    ctx.strokeStyle="#b5a987";
-    ctx.lineWidth=2;
-    ctx.stroke();
-    for(let tick=0;tick<64;tick++){
-      const angle=-Math.PI/2+tick*Math.PI/32;
-      const major=tick%8===0;
-      const medium=tick%4===0;
-      const inner=major?174:medium?190:207;
-      const outer=224;
-      ctx.beginPath();
-      ctx.moveTo(256+Math.cos(angle)*inner,256+Math.sin(angle)*inner);
-      ctx.lineTo(256+Math.cos(angle)*outer,256+Math.sin(angle)*outer);
-      ctx.strokeStyle=major?"#494537":"#8c8267";
-      ctx.lineWidth=major?5:medium?3:2;
-      ctx.stroke();
-    }
-    ctx.textAlign="center";
-    ctx.textBaseline="middle";
-    for(const marker of [
-      {label:"N",x:256,y:68,color:"#a13c31",size:35},
-      {label:"E",x:444,y:256,color:"#3d4038",size:30},
-      {label:"S",x:256,y:444,color:"#3d4038",size:30},
-      {label:"W",x:68,y:256,color:"#3d4038",size:30}
-    ]){
-      ctx.fillStyle=marker.color;
-      ctx.font="bold "+marker.size+"px Georgia,serif";
-      ctx.fillText(marker.label,marker.x,marker.y);
-    }
-    const faceTexture=new THREE.CanvasTexture(faceCanvas);
-    faceTexture.colorSpace=THREE.SRGBColorSpace;
-    faceTexture.anisotropy=4;
-
-    const body=new THREE.Mesh(
-      new THREE.CylinderGeometry(0.178,0.184,0.052,48),
-      caseMaterial
-    );
-    body.name="PocketCompassCase";
-    body.position.y=0.031;
-    body.castShadow=true;
-    body.receiveShadow=true;
-    root.add(body);
-
-    const lowerTrim=new THREE.Mesh(
-      new THREE.TorusGeometry(0.176,0.006,8,48),
-      edgeMaterial
-    );
-    lowerTrim.name="PocketCompassLowerSeam";
-    lowerTrim.rotation.x=-Math.PI/2;
-    lowerTrim.position.y=0.018;
-    root.add(lowerTrim);
-
-    const face=new THREE.Mesh(
-      new THREE.CircleGeometry(0.166,64),
-      new THREE.MeshBasicMaterial({map:faceTexture,toneMapped:false,side:THREE.DoubleSide})
-    );
-    face.name="PocketCompassDial";
-    face.rotation.x=-Math.PI/2;
-    face.position.y=0.058;
-    root.add(face);
-
-    const bezel=new THREE.Mesh(
-      new THREE.TorusGeometry(0.171,0.010,10,48),
-      brassMaterial
-    );
-    bezel.name="PocketCompassBrassBezel";
-    bezel.rotation.x=-Math.PI/2;
-    bezel.position.y=0.061;
-    root.add(bezel);
-
-    const needleGeometry=new THREE.BufferGeometry();
-    needleGeometry.setAttribute("position",new THREE.Float32BufferAttribute([
-      0,0.083,-0.108, -0.014,0.083,0.004, 0.014,0.083,0.004
-    ],3));
-    needleGeometry.setIndex([0,1,2]);
-    needleGeometry.computeVertexNormals();
-    const northNeedle=new THREE.Mesh(
-      needleGeometry,
-      new THREE.MeshBasicMaterial({color:0xb43e32,side:THREE.DoubleSide,toneMapped:false})
-    );
-    northNeedle.name="PocketCompassNorthNeedle";
-    root.add(northNeedle);
-
-    const southGeometry=new THREE.BufferGeometry();
-    southGeometry.setAttribute("position",new THREE.Float32BufferAttribute([
-      0,0.083,0.105, 0.012,0.083,0.004, -0.012,0.083,0.004
-    ],3));
-    southGeometry.setIndex([0,1,2]);
-    southGeometry.computeVertexNormals();
-    const southNeedle=new THREE.Mesh(
-      southGeometry,
-      new THREE.MeshBasicMaterial({color:0x526c79,side:THREE.DoubleSide,toneMapped:false})
-    );
-    southNeedle.name="PocketCompassSouthNeedle";
-    root.add(southNeedle);
-
-    const pivot=new THREE.Mesh(
-      new THREE.SphereGeometry(0.010,12,8),
-      brassMaterial
-    );
-    pivot.name="PocketCompassNeedlePivot";
-    pivot.position.set(0,0.091,0);
-    root.add(pivot);
-
-    const glass=new THREE.Mesh(
-      new THREE.CircleGeometry(0.168,64),
-      new THREE.MeshPhysicalMaterial({
-        color:0xffffff,transparent:true,opacity:0.13,roughness:0.05,
-        metalness:0,clearcoat:0.6,depthWrite:false,side:THREE.DoubleSide
-      })
-    );
-    glass.name="PocketCompassGlass";
-    glass.rotation.x=-Math.PI/2;
-    glass.position.y=0.096;
-    root.add(glass);
-
-    const hinge=new THREE.Mesh(
-      new THREE.TorusGeometry(0.035,0.006,8,24),
-      brassMaterial
-    );
-    hinge.name="PocketCompassCarryLoop";
-    hinge.rotation.x=-Math.PI/2;
-    hinge.position.set(0.19,0.035,-0.018);
-    root.add(hinge);
-
-    const latch=new THREE.Mesh(
-      new RoundedBoxGeometry(0.035,0.014,0.025,3,0.004),
-      brassMaterial
-    );
-    latch.name="PocketCompassLatch";
-    latch.position.set(0,0.055,0.185);
-    root.add(latch);
-
+    const compass = createPocketCompassModel();
+    root.add(compass.root);
     return {
       root,
+      roseGroup: compass.roseGroup,
+      needleGroup: compass.needleGroup,
       setActive(active){
-        root.userData.collected=Boolean(active);
+        root.userData.collected = Boolean(active);
       }
     };
   }
