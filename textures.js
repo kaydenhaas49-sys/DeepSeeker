@@ -154,6 +154,78 @@ function makeWallpaper() {
     g.fillRect(x, top, width, height);
   }
 
+  // Damp, failed wallpaper: broad mildew blooms and long water trails.
+  for (let i = 0; i < 18; i++) {
+    const x = 28 + rnd() * (S - 56);
+    const y = 40 + rnd() * (H - 80);
+    const r = 18 + rnd() * 78;
+    const grad = g.createRadialGradient(x, y, 0, x, y, r);
+    grad.addColorStop(0, "rgba(43,43,34," + (0.10 + rnd() * 0.12) + ")");
+    grad.addColorStop(0.62, "rgba(58,57,43," + (0.045 + rnd() * 0.055) + ")");
+    grad.addColorStop(1, "rgba(38,39,31,0)");
+    g.fillStyle = grad;
+    g.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+
+  for (let i = 0; i < 22; i++) {
+    const x = 22 + rnd() * (S - 44);
+    const top = rnd() * (H * 0.72);
+    const length = 70 + rnd() * 420;
+    const width = 1.5 + rnd() * 7.5;
+    const grad = g.createLinearGradient(x, top, x + (rnd() - 0.5) * 7, top + length);
+    grad.addColorStop(0, "rgba(36,39,31,0)");
+    grad.addColorStop(0.12, "rgba(43,44,34," + (0.12 + rnd() * 0.10) + ")");
+    grad.addColorStop(0.78, "rgba(45,43,33," + (0.07 + rnd() * 0.08) + ")");
+    grad.addColorStop(1, "rgba(38,38,31,0)");
+    g.fillStyle = grad;
+    g.fillRect(x - width * 0.5, top, width, length);
+    if (rnd() > 0.48) {
+      g.fillStyle = "rgba(39,40,31,0.18)";
+      g.fillRect(x - width * 0.18, top + length * 0.72, width * 0.38, 12 + rnd() * 22);
+    }
+  }
+
+  // Torn sections expose a darker adhesive layer and grey plaster underneath.
+  for (let i = 0; i < 9; i++) {
+    const cx = 40 + rnd() * (S - 80);
+    const cy = 150 + rnd() * (H - 300);
+    const w = 34 + rnd() * 105;
+    const h = 38 + rnd() * 170;
+    const count = 7 + Math.floor(rnd() * 5);
+    const points = [];
+    for (let p = 0; p < count; p++) {
+      const angle = -Math.PI / 2 + p / count * Math.PI * 2;
+      const radius = 0.72 + rnd() * 0.48;
+      points.push([Math.cos(angle) * w * 0.5 * radius, Math.sin(angle) * h * 0.5 * radius]);
+    }
+    const drawTear = (scale, fill) => {
+      g.beginPath();
+      points.forEach(([px, py], index) => {
+        const x = cx + px * scale, y = cy + py * scale;
+        if (index === 0) g.moveTo(x, y); else g.lineTo(x, y);
+      });
+      g.closePath();
+      g.fillStyle = fill;
+      g.fill();
+    };
+    drawTear(1.10, "rgba(38,37,31,0.42)");
+    drawTear(0.88, rnd() > 0.5 ? "rgba(133,132,119,0.91)" : "rgba(157,151,132,0.94)");
+    g.strokeStyle = "rgba(42,39,31,0.42)";
+    g.lineWidth = 2 + rnd() * 2;
+    g.stroke();
+    // A few pale fibres catch the light at the torn edge.
+    for (let fibre = 0; fibre < 5; fibre++) {
+      const px = cx + (rnd() - 0.5) * w * 0.72;
+      const py = cy + (rnd() - 0.5) * h * 0.72;
+      g.strokeStyle = "rgba(205,192,151,0.42)";
+      g.lineWidth = 0.7;
+      g.beginPath();
+      g.moveTo(px, py);
+      g.lineTo(px + (rnd() - 0.5) * 10, py + 5 + rnd() * 12);
+      g.stroke();
+    }
+  }
+
   // Scuffs and small flecks from age and handling, sparse enough to disappear
   // into the wall at a distance instead of turning into visual noise.
   for (let i = 0; i < 190; i++) {
@@ -257,6 +329,44 @@ function makeCarpet() {
     if (y + h > S) ys.push(-S);
     for (const ox of xs) for (const oy of ys) g.fillRect(x + ox, y + oy, w, h);
   }
+  // Dark water marks and torn carpet reveal the dirty backing underneath.
+  for (let i = 0; i < 9; i++) {
+    const x = 24 + rnd() * (S - 48);
+    const y = 24 + rnd() * (S - 48);
+    const rx = 12 + rnd() * 42;
+    const ry = 10 + rnd() * 34;
+    const grad = g.createRadialGradient(x, y, 2, x, y, Math.max(rx, ry));
+    grad.addColorStop(0, "rgba(54,49,37," + (0.13 + rnd() * 0.10) + ")");
+    grad.addColorStop(0.58, "rgba(76,67,48,0.11)");
+    grad.addColorStop(1, "rgba(70,61,44,0)");
+    g.fillStyle = grad;
+    g.save();
+    g.translate(x, y);
+    g.scale(rx / Math.max(rx, ry), ry / Math.max(rx, ry));
+    g.fillRect(-Math.max(rx, ry), -Math.max(rx, ry), Math.max(rx, ry) * 2, Math.max(rx, ry) * 2);
+    g.restore();
+  }
+
+  for (let i = 0; i < 4; i++) {
+    const x = 30 + rnd() * (S - 60);
+    const y = 30 + rnd() * (S - 60);
+    const w = 18 + rnd() * 38;
+    const h = 12 + rnd() * 30;
+    g.beginPath();
+    g.moveTo(x - w * 0.5, y - h * 0.22);
+    g.lineTo(x - w * 0.16, y - h * 0.5);
+    g.lineTo(x + w * 0.34, y - h * 0.34);
+    g.lineTo(x + w * 0.5, y + h * 0.12);
+    g.lineTo(x + w * 0.12, y + h * 0.5);
+    g.lineTo(x - w * 0.38, y + h * 0.28);
+    g.closePath();
+    g.fillStyle = "rgba(66,59,43,0.30)";
+    g.fill();
+    g.strokeStyle = "rgba(190,176,139,0.18)";
+    g.lineWidth = 1;
+    g.stroke();
+  }
+
   return c;
 }
 
@@ -307,6 +417,30 @@ function makeCeiling() {
     g.fillStyle = grad;
     g.fillRect(x - r, y - r, r * 2, r * 2);
   }
+  // Water damage spreads from tile seams; a few tiles are nearly black with damp.
+  for (let i = 0; i < 8; i++) {
+    const x = 18 + rnd() * (S - 36);
+    const y = 18 + rnd() * (S - 36);
+    const r = 9 + rnd() * 28;
+    const grad = g.createRadialGradient(x, y, 0, x, y, r);
+    grad.addColorStop(0, "rgba(63,58,43," + (0.14 + rnd() * 0.13) + ")");
+    grad.addColorStop(1, "rgba(63,58,43,0)");
+    g.fillStyle = grad;
+    g.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  for (let i = 0; i < 6; i++) {
+    const tx = Math.floor(rnd() * 4), ty = Math.floor(rnd() * 4);
+    const x = tx * TILE + 8 + rnd() * 25;
+    const y = ty * TILE + 8 + rnd() * 25;
+    g.strokeStyle = "rgba(61,57,45,0.40)";
+    g.lineWidth = 1.2;
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(x + (rnd() - 0.5) * 16, y + 7 + rnd() * 12);
+    g.lineTo(x + (rnd() - 0.5) * 22, y + 14 + rnd() * 18);
+    g.stroke();
+  }
+
   return c;
 }
 
