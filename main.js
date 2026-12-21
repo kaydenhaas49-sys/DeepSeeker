@@ -30,7 +30,7 @@ import {
 import { normalizeSpiderSnapshot } from "./spiderSnapshot.js";
 import { isTextEntryTarget, shouldCancelPendingCaveLoad } from "./keyboardInput.js?v=20261203-admin-keyboard-routing";
 import { ADMIN_CAVE_TEST_MAP_FBX_URL, AdminCaveTestMapCollision, applyAdminCaveTextures, findAdminCaveBridgePlacement, prepareAdminCaveTestMapScene } from "./adminCaveTestMap.js?v=20261209-bvh-groups-fix";
-import { StoryMissionWorld } from "./storyMission.js?v=20261220-pocket-compass";
+import { StoryMissionWorld, createPocketCompassModel } from "./storyMission.js?v=20261221-physical-pocket-compass";
 import { evaluateGeneratorSkillCheck, createGeneratorSkillZone, GENERATOR_SKILL_CHECK_CONFIG } from "./generatorSkillCheck.js?v=20261220-generator-check";
 
 let arachnophobiaMode=getArachnophobiaMode();
@@ -1613,7 +1613,7 @@ function setFirstPersonArmsVisible(visible){
   }
 }
 
-// A compact pocket compass is carried after its world pickup is collected.
+// The carried item is the same fully modelled physical compass used by the world pickup.
 const compassViewmodel = new THREE.Group();
 compassViewmodel.name = "PocketCompassViewmodel";
 compassViewmodel.position.set(0.22,-0.31,-0.70);
@@ -1621,138 +1621,14 @@ compassViewmodel.rotation.set(0.13,-0.12,0.09);
 compassViewmodel.visible = false;
 player.hands.add(compassViewmodel);
 
-const compassBodyMaterial = new THREE.MeshBasicMaterial({
-  color:0x34382f, toneMapped:false, depthTest:false, depthWrite:false
-});
-const compassBrassMaterial = new THREE.MeshBasicMaterial({
-  color:0xb49a63, toneMapped:false, depthTest:false, depthWrite:false
-});
-const compassFaceCanvas=document.createElement("canvas");
-compassFaceCanvas.width=512;
-compassFaceCanvas.height=512;
-const compassFaceContext=compassFaceCanvas.getContext("2d");
+const carriedCompassModel = createPocketCompassModel();
+carriedCompassModel.root.name = "PocketCompassViewmodelMesh";
+carriedCompassModel.root.rotation.x = Math.PI / 2;
+carriedCompassModel.root.scale.setScalar(0.76);
+compassViewmodel.add(carriedCompassModel.root);
+const compassRoseGroup = carriedCompassModel.roseGroup;
+const compassNeedleGroup = carriedCompassModel.needleGroup;
 
-function drawPocketCompassFace(){
-  const ctx=compassFaceContext;
-  const center=256;
-  ctx.clearRect(0,0,512,512);
-  ctx.fillStyle="#e7dec5";
-  ctx.fillRect(0,0,512,512);
-  ctx.beginPath();
-  ctx.arc(center,center,246,0,Math.PI*2);
-  ctx.strokeStyle="#6e684f";
-  ctx.lineWidth=7;
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(center,center,229,0,Math.PI*2);
-  ctx.strokeStyle="#b6a986";
-  ctx.lineWidth=2;
-  ctx.stroke();
-
-  for(let tick=0;tick<64;tick++){
-    const angle=-Math.PI/2+tick*Math.PI/32;
-    const major=tick%8===0;
-    const medium=tick%4===0;
-    const inner=major?174:medium?190:207;
-    const outer=224;
-    ctx.beginPath();
-    ctx.moveTo(center+Math.cos(angle)*inner,center+Math.sin(angle)*inner);
-    ctx.lineTo(center+Math.cos(angle)*outer,center+Math.sin(angle)*outer);
-    ctx.strokeStyle=major?"#494537":"#8c8267";
-    ctx.lineWidth=major?5:medium?3:2;
-    ctx.stroke();
-  }
-
-  ctx.textAlign="center";
-  ctx.textBaseline="middle";
-  for(const marker of [
-    {label:"N",x:256,y:68,color:"#a13c31",size:35},
-    {label:"E",x:444,y:256,color:"#3d4038",size:30},
-    {label:"S",x:256,y:444,color:"#3d4038",size:30},
-    {label:"W",x:68,y:256,color:"#3d4038",size:30}
-  ]){
-    ctx.fillStyle=marker.color;
-    ctx.font="bold "+marker.size+"px Georgia,serif";
-    ctx.fillText(marker.label,marker.x,marker.y);
-  }
-
-}
-drawPocketCompassFace();
-
-const compassFaceTexture=new THREE.CanvasTexture(compassFaceCanvas);
-compassFaceTexture.colorSpace=THREE.SRGBColorSpace;
-compassFaceTexture.anisotropy=4;
-const compassFaceMaterial=new THREE.MeshBasicMaterial({
-  map:compassFaceTexture, toneMapped:false, depthTest:false, depthWrite:false
-});
-
-const compassViewBody=new THREE.Mesh(
-  new THREE.CylinderGeometry(0.132,0.137,0.038,48),
-  compassBodyMaterial
-);
-compassViewBody.rotation.x=Math.PI/2;
-compassViewmodel.add(compassViewBody);
-
-const compassViewRim=new THREE.Mesh(
-  new THREE.TorusGeometry(0.128,0.009,8,48),
-  compassBrassMaterial
-);
-compassViewRim.position.z=0.022;
-compassViewmodel.add(compassViewRim);
-
-const compassRoseGroup=new THREE.Group();
-compassViewmodel.add(compassRoseGroup);
-const compassViewFace=new THREE.Mesh(
-  new THREE.CircleGeometry(0.119,64),
-  compassFaceMaterial
-);
-compassViewFace.position.z=0.022;
-compassRoseGroup.add(compassViewFace);
-
-const compassNeedleGroup=new THREE.Group();
-compassNeedleGroup.position.z=0.031;
-compassViewmodel.add(compassNeedleGroup);
-
-const compassNorthShape=new THREE.Shape();
-compassNorthShape.moveTo(0,0.086);
-compassNorthShape.lineTo(-0.014,0.004);
-compassNorthShape.lineTo(0,0.018);
-compassNorthShape.lineTo(0.014,0.004);
-compassNorthShape.closePath();
-const compassNorthNeedle=new THREE.Mesh(
-  new THREE.ShapeGeometry(compassNorthShape),
-  new THREE.MeshBasicMaterial({color:0xb43e32,side:THREE.DoubleSide,toneMapped:false,depthTest:false,depthWrite:false})
-);
-compassNeedleGroup.add(compassNorthNeedle);
-
-const compassSouthShape=new THREE.Shape();
-compassSouthShape.moveTo(0,-0.086);
-compassSouthShape.lineTo(0.012,-0.004);
-compassSouthShape.lineTo(0,-0.018);
-compassSouthShape.lineTo(-0.012,-0.004);
-compassSouthShape.closePath();
-const compassSouthNeedle=new THREE.Mesh(
-  new THREE.ShapeGeometry(compassSouthShape),
-  new THREE.MeshBasicMaterial({color:0x526c79,side:THREE.DoubleSide,toneMapped:false,depthTest:false,depthWrite:false})
-);
-compassNeedleGroup.add(compassSouthNeedle);
-
-const compassNeedlePin=new THREE.Mesh(
-  new THREE.CircleGeometry(0.010,20),
-  new THREE.MeshBasicMaterial({color:0xddd1ad,toneMapped:false,depthTest:false,depthWrite:false})
-);
-compassNeedlePin.position.z=0.002;
-compassNeedleGroup.add(compassNeedlePin);
-
-const compassGlass=new THREE.Mesh(
-  new THREE.CircleGeometry(0.122,64),
-  new THREE.MeshBasicMaterial({
-    color:0xf4f5e9,transparent:true,opacity:0.12,
-    depthTest:false,depthWrite:false,toneMapped:false,side:THREE.DoubleSide
-  })
-);
-compassGlass.position.z=0.043;
-compassViewmodel.add(compassGlass);
 
 let compassLastDraw=0;
 let compassLastUpdate=0;
@@ -1810,8 +1686,8 @@ function updatePocketCompass(force=false){
     compassNeedleAngle+=bearingDelta*(1-Math.exp(-8*elapsed));
   }
 
-  compassRoseGroup.rotation.z=-compassHeading;
-  compassNeedleGroup.rotation.z=-compassNeedleAngle;
+  compassRoseGroup.rotation.y=-compassHeading;
+  compassNeedleGroup.rotation.y=-compassNeedleAngle;
 }
 
 const audio=new HorrorAudio();
