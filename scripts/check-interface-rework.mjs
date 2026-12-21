@@ -117,7 +117,7 @@ assert.match(ruinedTextures, /Torn sections expose a darker adhesive layer/, "wa
 assert.match(ruinedTextures, /Dark water marks and torn carpet/, "the carpet must show water damage and wear");
 assert.match(ruinedTextures, /Water damage spreads from tile seams/, "the ceiling must show water damage");
 assert.match(main, /storyMission\.js\?v=20261220-pocket-compass/, "the story mission module must use the pocket-compass cache key");
-assert.match(index, /main\.js\?v=20261220-arachnophobia-duck/, "the changed game entrypoint must use the pocket-compass cache key");
+assert.match(index, /main\.js\?v=20261220-ruined-world-map/, "the changed game entrypoint must use the pocket-compass cache key");
 assert.match(main, /adminCaveTestMap\.js\?v=20261209-bvh-groups-fix/, "the cave test-map helper must use a fresh cache key after the bridge-width fix");
 assert.match(main, /new AdminCaveTestMapCollision\(cave/, "the entire cave mesh must supply test-map collision");
 assert.match(main, /await collision\.buildAcceleration\(/, "cave BVH construction must yield asynchronously before movement is enabled");
