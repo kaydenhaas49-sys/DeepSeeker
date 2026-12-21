@@ -122,7 +122,8 @@ function makeDishGeometry(radius=0.23, depth=0.12, radialSegments=12, segments=2
   return geometry;
 }
 
-export function createPocketCompassModel() {\n  // CAD-matched field instrument: graphite housing, warm ivory dial, satin brass trim, and a separate animated two-colour needle.
+export function createPocketCompassModel() {
+  // CAD-matched field instrument: graphite housing, warm ivory dial, satin brass trim, and a separate animated two-colour needle.
   const root = new THREE.Group();
   root.name = "PocketCompassPhysicalModel";
 
