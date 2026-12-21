@@ -42,7 +42,7 @@ for (const required of [
   "CompassLowerHousing",
   "CompassKnurl_0",
   "CompassEnamelDial",
-  "CompassBrassBezel",
+  "PocketCompassBrassBezel",
   "CompassRaisedGlassDome",
   "CompassNorthNeedle",
   "CompassSouthNeedle",
