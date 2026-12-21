@@ -413,7 +413,7 @@ function buildRelayDevice(station, relay, baseMaterial) {
   station.add(root);
 
   if(relay.device==="compass"){
-    const compass=createPocketCompassModel();
+    const compass = createPocketCompassModel();
     root.add(compass.root);
     return {
       root,
