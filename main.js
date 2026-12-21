@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { World, EYE, WALL_H, WALL_T, CHUNK_SIZE, MAP_MIN_CHUNK, MAP_MAX_CHUNK, mulberry32 } from "./world.js?v=20261220-relay-map-spread";
 import { createTextures } from "./textures.js?v=20261030-finish-pass7";
-import { Player } from "./player.js?v=20261102-hand-beam-qte-fix";
+import { Player } from "./player.js?v=20261220-aircad-field-torch";
 import { HorrorAudio } from "./audio.js?v=20261030-finish-pass7";
 import { Multiplayer } from "./multiplayer.js?v=20261102-hand-beam-qte-fix";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
@@ -30,7 +30,7 @@ import {
 import { normalizeSpiderSnapshot } from "./spiderSnapshot.js";
 import { isTextEntryTarget, shouldCancelPendingCaveLoad } from "./keyboardInput.js?v=20261203-admin-keyboard-routing";
 import { ADMIN_CAVE_TEST_MAP_FBX_URL, AdminCaveTestMapCollision, applyAdminCaveTextures, findAdminCaveBridgePlacement, prepareAdminCaveTestMapScene } from "./adminCaveTestMap.js?v=20261209-bvh-groups-fix";
-import { StoryMissionWorld, createPocketCompassModel } from "./storyMission.js?v=20261221-physical-pocket-compass";
+import { StoryMissionWorld, createPocketCompassModel } from "./storyMission.js?v=20261220-aircad-compass";
 import { evaluateGeneratorSkillCheck, createGeneratorSkillZone, GENERATOR_SKILL_CHECK_CONFIG } from "./generatorSkillCheck.js?v=20261220-generator-check";
 
 let arachnophobiaMode=getArachnophobiaMode();
@@ -1601,7 +1601,7 @@ function mountFlashlightOnHeldProp(mount){
   camera.remove(flashlight.target);
   mount.add(flashlight);
   mount.add(flashlight.target);
-  flashlight.position.set(0,0,-.255);
+  flashlight.position.set(0,0,-.208);
   flashlight.target.position.set(0,0,-FLASHLIGHT_BASE_DISTANCE);
 }
 mountFlashlightOnHeldProp(player.proceduralArmFlashlight);
