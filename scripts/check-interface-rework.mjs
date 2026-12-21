@@ -103,8 +103,8 @@ assert.match(main, /function showBetaCompletionScreen/, "the exit must route to 
 assert.match(main, /if\(demo\)\{\s*showBetaCompletionScreen\(\{broadcast\}\);/, "demo completion must not use the stylized victory ending");
 assert.match(main, /function triggerMissionEnding\(\{broadcast=true\}=\{\}\)[\s\S]*?showBetaCompletionScreen\(\{broadcast\}\)/, "the actual Poolrooms exit must display the beta completion screen");
 assert.match(main, /world\.js\?v=20261220-relay-map-spread/, "the world module must use the scattered-relay cache key");
-assert.match(main, /storyMission\.js\?v=20261220-pocket-compass/, "the story mission module must use the pocket-compass cache key");
-assert.match(index, /main\\.js\\?v=20261221-physical-pocket-compass/, "the changed game entrypoint must use the pocket-compass cache key");
+assert.match(main, /storyMission\.js\?v=20261221-physical-pocket-compass/, "the story mission module must use the physical-compass cache key");
+assert.ok(index.includes("main.js?v=20261221-physical-pocket-compass"), "the changed game entrypoint must use the physical-compass cache key");
 assert.match(main, /adminCaveTestMap\.js\?v=20261209-bvh-groups-fix/, "the cave test-map helper must use a fresh cache key after the bridge-width fix");
 assert.match(main, /new AdminCaveTestMapCollision\(cave/, "the entire cave mesh must supply test-map collision");
 assert.match(main, /await collision\.buildAcceleration\(/, "cave BVH construction must yield asynchronously before movement is enabled");
@@ -136,4 +136,4 @@ console.log("Interface migration and ruined-bridge checks passed.");
 
 assert.match(main, /loadAdminBackroomsTestMapCave/, "the developer test map must load the final cave asset");
 assert.match(main, /prepareAdminCaveTestMapScene/, "the cave must be normalized before it is attached to the test map");
-assert.ok(index.includes("main.js?v=20261220-arachnophobia-duck"), "the cave test-map entrypoint must use a fresh cache key");
+assert.ok(index.includes("main.js?v=20261221-physical-pocket-compass"), "the cave test-map entrypoint must use a fresh cache key");
