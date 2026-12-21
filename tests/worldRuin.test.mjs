@@ -8,16 +8,17 @@ import {
   RUIN_WALL_HEIGHT,
 } from "../worldRuin.js";
 
-function makeChunkData() {
+function makeChunkData(cx = 0, cz = 0) {
+  const ox = cx * 16, oz = cz * 16;
   const walls = [];
   const cells = new Set();
   for (let z = 2; z <= 12; z += 2) {
-    const wall = { x: 3, z, len: 8, horiz: true };
+    const wall = { x: ox + 3, z: oz + z, len: 8, horiz: true };
     walls.push(wall);
     for (let i = 0; i < wall.len; i++) cells.add(`${wall.x + i},${wall.z}`);
   }
   for (let x = 5; x <= 11; x += 2) {
-    const wall = { x, z: 3, len: 8, horiz: false };
+    const wall = { x: ox + x, z: oz + 3, len: 8, horiz: false };
     walls.push(wall);
     for (let i = 0; i < wall.len; i++) cells.add(`${wall.x},${wall.z + i}`);
   }
@@ -25,14 +26,14 @@ function makeChunkData() {
 }
 
 test("ruin dressing is deterministic for a chunk seed", () => {
-  const data = makeChunkData();
+  const data = makeChunkData(2, -3);
   const first = generateRuinLayout({ cx: 2, cz: -3, seed: 1337, ...data });
   const second = generateRuinLayout({ cx: 2, cz: -3, seed: 1337, ...data });
   assert.deepEqual(second, first);
 });
 
 test("different seeds produce different environmental damage", () => {
-  const data = makeChunkData();
+  const data = makeChunkData(2, -3);
   const first = generateRuinLayout({ cx: 2, cz: -3, seed: 1337, ...data });
   const second = generateRuinLayout({ cx: 2, cz: -3, seed: 1338, ...data });
   assert.notDeepEqual(second, first);
@@ -50,7 +51,7 @@ test("rubble clusters stay out of protected routes and the spawn pad", () => {
 });
 
 test("rubble remains low-profile decorative geometry", () => {
-  const data = makeChunkData();
+  const data = makeChunkData(2, -3);
   const layout = generateRuinLayout({ cx: 2, cz: -3, seed: 1337, ...data });
   assert.ok(layout.debris.length >= 1);
   for (const cluster of layout.debris) {
@@ -63,7 +64,7 @@ test("rubble remains low-profile decorative geometry", () => {
 });
 
 test("wall damage stays inside the wall height and has a valid face direction", () => {
-  const data = makeChunkData();
+  const data = makeChunkData(2, -3);
   const layout = generateRuinLayout({ cx: 2, cz: -3, seed: 1337, ...data });
   assert.ok(layout.wallDamage.length >= 1);
   for (const patch of layout.wallDamage) {
@@ -75,7 +76,7 @@ test("wall damage stays inside the wall height and has a valid face direction", 
 });
 
 test("ceiling damage remains overhead and cables stop well above the player", () => {
-  const data = makeChunkData();
+  const data = makeChunkData(2, -3);
   const layout = generateRuinLayout({ cx: 2, cz: -3, seed: 1337, ...data });
   for (const damage of layout.ceilingDamage) {
     assert.ok(damage.x >= 2 * 16 * 4 + 9);
