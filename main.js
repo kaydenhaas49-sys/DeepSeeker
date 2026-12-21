@@ -1624,7 +1624,7 @@ player.hands.add(compassViewmodel);
 const carriedCompassModel = createPocketCompassModel();
 carriedCompassModel.root.name = "PocketCompassViewmodelMesh";
 carriedCompassModel.root.rotation.x = Math.PI / 2;
-carriedCompassModel.root.scale.setScalar(0.76);
+// The shared model is already authored at real pocket-compass scale.
 compassViewmodel.add(carriedCompassModel.root);
 const compassRoseGroup = carriedCompassModel.roseGroup;
 const compassNeedleGroup = carriedCompassModel.needleGroup;
