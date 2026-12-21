@@ -164,6 +164,15 @@ export function createPocketCompassModel() {
     return ring;
   }
 
+  // A very soft warm point light sits just above the dial. Because the light
+  // belongs to the shared model root, it illuminates both the floor pickup and
+  // the carried compass without creating a separate player light source.
+  const selfLight = new THREE.PointLight(0xffd9a0, 0.55, 0.72, 2);
+  selfLight.name = "CompassSelfIllumination";
+  selfLight.position.set(0, 0.17, 0);
+  selfLight.castShadow = false;
+  root.add(selfLight);
+
   // A genuinely thick, stepped metal case rather than a flat coin.
   addPart("CompassLowerHousing",
     new THREE.CylinderGeometry(0.178, 0.185, 0.061, 64, 1),
@@ -290,7 +299,11 @@ export function createPocketCompassModel() {
   const dial = new THREE.Mesh(
     new THREE.CircleGeometry(0.157, 96),
     new THREE.MeshStandardMaterial({
-      map: faceTexture, roughness: 0.68, metalness: 0.06
+      map: faceTexture,
+      roughness: 0.68,
+      metalness: 0.06,
+      emissive: 0x241d10,
+      emissiveIntensity: 0.14
     })
   );
   dial.name = "CompassEnamelDial";
