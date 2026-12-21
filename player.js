@@ -2,7 +2,7 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { EYE, WALL_H } from "./world.js?v=20261101-darker-env";
-import { createHazmatCharacter, createFirstPersonArms } from "./character.js?v=20261102-hand-beam-qte-fix";
+import { createHazmatCharacter, createFirstPersonArms } from "./character.js?v=20261220-player-scale-fix";
 
 const WALK_SPEED = 4; // m/s
 const RUN_SPEED = 8; // m/s
@@ -14,8 +14,9 @@ const PITCH_LIMIT = Math.PI / 2 - 0.01;
 
 
 function makeLocalFirstPersonFlashlight(group){
-  // A standalone first-person torch. Keep the camera-local viewmodel free of
-  // sleeves, gloves, fingers, or arm meshes so the prop remains clean and stable.
+  // A standalone field torch with the proportions and finish of the Aircad
+  // DeepSeeker flashlight: anodized barrel, ribbed grip, brass collars,
+  // amber switch, recessed optic and a compact lanyard eye.
   const flashlight=new THREE.Group();
   flashlight.name="LocalFirstPersonFlashlight";
   flashlight.position.set(.245,-.345,-.68);
@@ -26,22 +27,33 @@ function makeLocalFirstPersonFlashlight(group){
   );
   group.add(flashlight);
 
+  const viewMaterial={
+    side:THREE.DoubleSide,
+    depthTest:false,
+    depthWrite:false
+  };
   const metal=new THREE.MeshStandardMaterial({
-    color:0x252923, roughness:.52, metalness:.34,
-    side:THREE.DoubleSide, depthTest:false, depthWrite:false
+    color:0x192126, roughness:.34, metalness:.84, ...viewMaterial
   });
-  const trim=new THREE.MeshStandardMaterial({
-    color:0x73766a, roughness:.38, metalness:.62,
-    side:THREE.DoubleSide, depthTest:false, depthWrite:false
+  const darkMetal=new THREE.MeshStandardMaterial({
+    color:0x101619, roughness:.48, metalness:.72, ...viewMaterial
   });
-  const gripMaterial=new THREE.MeshStandardMaterial({
-    color:0x131611, roughness:.84, metalness:.08,
-    side:THREE.DoubleSide, depthTest:false, depthWrite:false
+  const brass=new THREE.MeshStandardMaterial({
+    color:0xc18a40, roughness:.31, metalness:.76, ...viewMaterial
+  });
+  const rubber=new THREE.MeshStandardMaterial({
+    color:0x101416, roughness:.84, metalness:.04, ...viewMaterial
+  });
+  const amber=new THREE.MeshStandardMaterial({
+    color:0xd15a1d, roughness:.34, metalness:.45, ...viewMaterial
   });
   const lensMaterial=new THREE.MeshStandardMaterial({
-    color:0x37392f, emissive:0x000000, emissiveIntensity:0,
-    roughness:.22, metalness:.02,
-    side:THREE.DoubleSide, depthTest:false, depthWrite:false
+    color:0x777f77, emissive:0x000000, emissiveIntensity:0,
+    roughness:.2, metalness:.08, ...viewMaterial
+  });
+  const emitterMaterial=new THREE.MeshStandardMaterial({
+    color:0xe9dfbd, emissive:0x69552e, emissiveIntensity:.12,
+    roughness:.24, metalness:.24, ...viewMaterial
   });
 
   const addPart=(geometry,material,name,renderOrder=2010)=>{
@@ -54,71 +66,104 @@ function makeLocalFirstPersonFlashlight(group){
     flashlight.add(mesh);
     return mesh;
   };
-
-  // The body and lens all share the flashlight's local -Z axis.
-  const body=addPart(
-    new THREE.CylinderGeometry(.034,.038,.36,24),
-    metal,
-    "LocalFlashlightBody"
-  );
-  body.rotation.x=Math.PI/2;
-
-  const head=addPart(
-    new THREE.CylinderGeometry(.047,.056,.09,28),
-    metal,
-    "LocalFlashlightHead"
-  );
-  head.rotation.x=Math.PI/2;
-  head.position.z=-.185;
-
-  const bezel=addPart(
-    new THREE.TorusGeometry(.052,.0055,8,28),
-    trim,
-    "LocalFlashlightBezel"
-  );
-  bezel.position.z=-.235;
-
-  const lens=addPart(
-    new THREE.CylinderGeometry(.046,.046,.014,28),
-    lensMaterial,
-    "FlashlightLens",
-    2011
-  );
-  lens.rotation.x=Math.PI/2;
-  lens.position.z=-.239;
-
-  const rear=addPart(
-    new THREE.CylinderGeometry(.036,.036,.025,24),
-    trim,
-    "LocalFlashlightRearCap"
-  );
-  rear.rotation.x=Math.PI/2;
-  rear.position.z=.187;
-
-  // Grip grooves and a visible top switch give the torch a more readable shape.
-  for(const [index,z] of [.015,.055,.095,.135].entries()){
-    const rib=addPart(
-      new THREE.TorusGeometry(.035,.0026,7,24),
-      gripMaterial,
+  const addAxialCylinder=(radiusTop,radiusBottom,length,material,name,z)=>{
+    const mesh=addPart(
+      new THREE.CylinderGeometry(radiusTop,radiusBottom,length,32,1),
+      material,name
+    );
+    mesh.rotation.x=Math.PI/2;
+    mesh.position.z=z;
+    return mesh;
+  };
+  const addGripRing=(radius,tube,z,index)=>{
+    const ring=addPart(
+      new THREE.TorusGeometry(radius,tube,8,32),
+      rubber,
       "FlashlightGripRib"+index
     );
-    rib.position.z=z;
-  }
+    ring.position.z=z;
+    return ring;
+  };
+  const addBrassRing=(radius,tube,z,name)=>{
+    const ring=addPart(
+      new THREE.TorusGeometry(radius,tube,10,36),
+      brass,name
+    );
+    ring.position.z=z;
+    return ring;
+  };
 
+  // Main barrel runs along the camera-local -Z viewing axis.
+  addAxialCylinder(.026,.026,.255,metal,"LocalFlashlightBody",0);
+  addAxialCylinder(.028,.027,.027,darkMetal,"LocalFlashlightTailCap",.139);
+  addBrassRing(.027,.0018,.126,"FlashlightTailAccent");
+  addBrassRing(.026,.0016,.104,"FlashlightRearWitnessRing");
+
+  // Eight narrow rubber rings make the hand grip readable at a glance.
+  [-.085,-.060,-.035,-.010,.015,.040,.065,.090].forEach((z,index)=>{
+    addGripRing(.0265,.00125,z,index);
+  });
+
+  // Stepped, widened head with cooling fins and a bright brass optic bezel.
+  addAxialCylinder(.032,.026,.055,metal,"LocalFlashlightHead",-.151);
+  addAxialCylinder(.035,.032,.012,darkMetal,"FlashlightOpticSeat",-.184);
+  [-.135,-.151,-.167].forEach((z,index)=>{
+    const fin=addPart(
+      new THREE.TorusGeometry(.0345,.0013,8,36),
+      darkMetal,
+      "FlashlightCoolingFin"+index
+    );
+    fin.position.z=z;
+  });
+  addBrassRing(.0355,.0032,-.187,"LocalFlashlightBrassBezel");
+  const lens=addAxialCylinder(.0325,.0325,.006,lensMaterial,"FlashlightLens",-.190);
+  addAxialCylinder(.014,.014,.002,emitterMaterial,"FlashlightLEDCore",-.194);
+  addAxialCylinder(.006,.006,.001,brass,"FlashlightLEDCap",-.196);
+
+  // Amber power switch, recessed into the upper side of the barrel.
   const switchBase=addPart(
-    new RoundedBoxGeometry(.026,.012,.038,3,.003),
-    gripMaterial,
+    new RoundedBoxGeometry(.026,.010,.032,3,.003),
+    darkMetal,
     "FlashlightSwitchBase"
   );
-  switchBase.position.set(0,.035,.055);
-
+  switchBase.position.set(0,.028,.038);
   const powerSwitch=addPart(
-    new RoundedBoxGeometry(.016,.008,.023,3,.002),
-    trim,
+    new RoundedBoxGeometry(.017,.006,.021,3,.002),
+    amber,
     "FlashlightPowerSwitch"
   );
-  powerSwitch.position.set(0,.043,.055);
+  powerSwitch.position.set(0,.036,.038);
 
+  // A low-profile side clip and a small tail eye finish the silhouette.
+  const clip=addPart(
+    new RoundedBoxGeometry(.012,.0035,.092,3,.0015),
+    darkMetal,
+    "FlashlightPocketClip"
+  );
+  clip.position.set(.027,.006,.055);
+  const lanyardMount=addPart(
+    new RoundedBoxGeometry(.022,.014,.018,3,.003),
+    brass,
+    "FlashlightLanyardMount"
+  );
+  lanyardMount.position.set(0,0,.153);
+  const lanyard=addPart(
+    new THREE.TorusGeometry(.014,.002,8,28),
+    brass,
+    "FlashlightLanyardEye"
+  );
+  lanyard.position.set(0,0,.171);
+
+  // A thin identification stripe sits on the barrel without adding clutter.
+  const indexStripe=addPart(
+    new THREE.BoxGeometry(.002,.0018,.038),
+    brass,
+    "FlashlightIndexStripe"
+  );
+  indexStripe.position.set(-.0265,.004,.005);
+
+  flashlight.userData.isDeepSeekerFieldFlashlight=true;
+  flashlight.userData.emitter=flashlight.getObjectByName("FlashlightLEDCore");
   return {lens,flashlight};
 }
 
@@ -368,6 +413,12 @@ export class Player {
 
     updateLens(this.characterFlashlightLens);
     updateLens(this.proceduralArmFlashlightLens);
+
+    const emitter=this.proceduralArmFlashlight?.userData?.emitter;
+    if(emitter?.material){
+      emitter.material.emissive.set(on?0x9b7b42:0x000000);
+      emitter.material.emissiveIntensity=on ? 0.42 : 0;
+    }
 
     // The hidden world-space rig never supplies first-person rendering.
     if(this.characterFlashlight) this.characterFlashlight.visible=false;

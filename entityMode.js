@@ -2,25 +2,25 @@ import * as THREE from "three";
 
 const STORAGE_KEY="deepseeker-arachnophobia-mode";
 
-let biscuitTexture=null;
-let biscuitTexturePromise=null;
-const pendingBiscuitMaterials=new Set();
+let duckTexture=null;
+let duckTexturePromise=null;
+const pendingDuckMaterials=new Set();
 
-export function preloadBiscuitTexture(){
-  if(biscuitTexture) return Promise.resolve(biscuitTexture);
-  if(biscuitTexturePromise) return biscuitTexturePromise;
+export function preloadDuckTexture(){
+  if(duckTexture) return Promise.resolve(duckTexture);
+  if(duckTexturePromise) return duckTexturePromise;
 
-  biscuitTexturePromise=new Promise((resolve,reject)=>{
+  duckTexturePromise=new Promise((resolve,reject)=>{
     new THREE.TextureLoader().load(
-      "./assets/biscuit.svg",
+      "./assets/rubber-duck.svg",
       texture=>{
         texture.colorSpace=THREE.SRGBColorSpace;
-        biscuitTexture=texture;
-        for(const material of pendingBiscuitMaterials){
+        duckTexture=texture;
+        for(const material of pendingDuckMaterials){
           material.map=texture;
           material.needsUpdate=true;
         }
-        pendingBiscuitMaterials.clear();
+        pendingDuckMaterials.clear();
         resolve(texture);
       },
       undefined,
@@ -28,7 +28,7 @@ export function preloadBiscuitTexture(){
     );
   });
 
-  return biscuitTexturePromise;
+  return duckTexturePromise;
 }
 
 export function getArachnophobiaMode(){
@@ -48,32 +48,32 @@ export function setArachnophobiaMode(enabled){
 
 export function createFunnyDuckEntity(){
   const root=new THREE.Group();
-  root.name="ArachnophobiaBiscuit";
+  root.name="ArachnophobiaDuck";
   root.scale.setScalar(1.0);
 
-  // The small SVG is preloaded behind the startup screen. If a duck is created
-  // before it finishes, the shared promise attaches the texture when ready.
+  // The rubber-duck artwork is preloaded behind the startup screen. If a duck
+  // is created before it finishes, the shared promise attaches the texture.
   const material=new THREE.SpriteMaterial({
-    map:biscuitTexture,
+    map:duckTexture,
     transparent:true,
     depthTest:true,
     depthWrite:true,
     sizeAttenuation:true
   });
-  if(!biscuitTexture){
-    pendingBiscuitMaterials.add(material);
-    preloadBiscuitTexture().catch(error=>{
-      console.error("[DeepSeeker] Biscuit texture failed to load:",error);
+  if(!duckTexture){
+    pendingDuckMaterials.add(material);
+    preloadDuckTexture().catch(error=>{
+      console.error("[DeepSeeker] Rubber duck texture failed to load:",error);
     });
   }
 
   const sprite=new THREE.Sprite(material);
-  sprite.name="BiscuitImage";
-  sprite.scale.set(2.75,2.33,1);
-  sprite.position.y=1.05;
+  sprite.name="RubberDuckImage";
+  sprite.scale.set(5.4,4.5,1);
+  sprite.position.y=2.25;
   root.add(sprite);
 
-  root.userData.entityReplacement="biscuit";
-  root.userData.entityLabel="BISCUIT";
+  root.userData.entityReplacement="rubber-duck";
+  root.userData.entityLabel="RUBBER DUCK";
   return root;
 }

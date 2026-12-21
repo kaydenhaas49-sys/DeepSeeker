@@ -1,5 +1,5 @@
 import test from "node:test";
-import { SpiderHunter, shouldStartSpiderLunge, shouldStartSpiderSurfaceAmbush } from "../spiderHunter.js";
+import { SpiderHunter, shouldStartSpiderLunge } from "../spiderHunter.js";
 import { SpiderSurfaceController } from "../spiderSurface.js";
 import assert from "node:assert/strict";
 import * as THREE from "three";
@@ -475,13 +475,17 @@ test("surfaceWallClimbUsesTheSynchronizedTestMapPace",()=>{
     "the controller should move at the shared 0.85m/s test-map crawl pace");
 });
 
-test("backroomsGroundChaseRunsBeforeTheSurfaceAmbushCanStart",()=>{
-  const ready={mode:"hunt",elapsed:4.25,delay:4.25,alreadyAttempted:false};
-  assert.equal(shouldStartSpiderSurfaceAmbush(ready),true);
-  assert.equal(shouldStartSpiderSurfaceAmbush({...ready,elapsed:4.24}),false);
-  assert.equal(shouldStartSpiderSurfaceAmbush({...ready,mode:"roam"}),false);
-  assert.equal(shouldStartSpiderSurfaceAmbush({...ready,alreadyAttempted:true}),false);
-  assert.equal(shouldStartSpiderSurfaceAmbush({...ready,delay:-1}),false);
+test("ordinaryGroundGaitRemainsTheOnlyProductionWallContactPath",()=>{
+  const {entity,model}=makeEightLegGroundRig();
+  const gait=new SpiderGroundGait(entity,model,{iterations:8});
+  const result=gait.update(.05,{
+    speed:3,
+    forward:new THREE.Vector3(0,0,1)
+  });
+  assert.equal(result.active,true);
+  assert.equal(gait.legs.length,8);
+  assert.ok(gait.legs.every(leg=>leg.wallSupportActive===false),
+    "without a nearby wall the spider should keep all feet on the floor");
 });
 
 
@@ -648,4 +652,77 @@ test("groundGaitCanResetItsLegStateWithoutSnappingAClimbingBodyToTheFloor",()=>{
   gait.reset();
   assert.ok(Math.abs(entity.position.y-.02)<1e-10,
     "ordinary ground gait reset should still restore its normal resting height");
+});
+
+test("groundGaitUsesNearbyWallsForNaturalSideFootBracing",()=>{
+  const {entity,model}=makeEightLegGroundRig();
+  const material=new THREE.MeshBasicMaterial({side:THREE.DoubleSide});
+  const leftWall=new THREE.Mesh(new THREE.BoxGeometry(.12,4,6),material);
+  const rightWall=new THREE.Mesh(new THREE.BoxGeometry(.12,4,6),material);
+  leftWall.position.set(-1.95,1,0);
+  rightWall.position.set(1.95,1,0);
+  leftWall.updateMatrixWorld(true);
+  rightWall.updateMatrixWorld(true);
+  const gait=new SpiderGroundGait(entity,model,{
+    iterations:10,
+    walkStride:1.5,
+    getWallMeshes:()=>[leftWall,rightWall]
+  });
+  for(let frame=0;frame<8;frame++){
+    gait.update(.05,{speed:3,forward:new THREE.Vector3(0,0,1)});
+  }
+  const left=gait.legs.find(leg=>leg.id==="L1");
+  const right=gait.legs.find(leg=>leg.id==="R1");
+  assert.equal(left.wallSupportActive,true,"left legs should find the nearby left wall");
+  assert.equal(right.wallSupportActive,true,"right legs should find the nearby right wall");
+  assert.ok(left.to.x<-1.7&&left.to.x>-1.95,"the left foot should plant on the inside face");
+  assert.ok(right.to.x>1.7&&right.to.x<1.95,"the right foot should plant on the inside face");
+  assert.ok(Number.isFinite(left.result.distance));
+  assert.ok(Number.isFinite(right.result.distance));
+  leftWall.geometry.dispose();
+  rightWall.geometry.dispose();
+  material.dispose();
+});
+
+test("groundGaitDoesNotBraceAgainstASingleWallInAnOpenRoom",()=>{
+  const {entity,model}=makeEightLegGroundRig();
+  const material=new THREE.MeshBasicMaterial({side:THREE.DoubleSide});
+  const leftWall=new THREE.Mesh(new THREE.BoxGeometry(.12,4,6),material);
+  leftWall.position.set(-1.95,1,0);
+  leftWall.updateMatrixWorld(true);
+  const gait=new SpiderGroundGait(entity,model,{
+    iterations:8,
+    walkStride:1.5,
+    getWallMeshes:()=>[leftWall]
+  });
+  for(let frame=0;frame<10;frame++){
+    gait.update(.05,{speed:3,forward:new THREE.Vector3(0,0,1)});
+  }
+  assert.ok(
+    gait.legs.every(leg=>!leg.wallSupportActive),
+    "one wall beside the spider must not pull feet off the floor"
+  );
+  leftWall.geometry.dispose();
+  material.dispose();
+});
+
+test("groundGaitRejectsWallContactsWhenALegRootIsInsideTheWall",()=>{
+  const {entity,model}=makeEightLegGroundRig();
+  const material=new THREE.MeshBasicMaterial({side:THREE.DoubleSide});
+  const gait=new SpiderGroundGait(entity,model,{
+    iterations:8,
+    getWallMeshes:()=>[]
+  });
+  const leg=gait.legs.find(item=>item.id==="L1");
+  const root=leg.solver.root.getWorldPosition(new THREE.Vector3());
+  const embeddedWall=new THREE.Mesh(new THREE.BoxGeometry(.12,4,6),material);
+  embeddedWall.position.set(root.x,1,root.z);
+  embeddedWall.updateMatrixWorld(true);
+  gait.getWallMeshes=()=>[embeddedWall];
+  const support=gait._findWallSupport(
+    leg,root,new THREE.Vector3(0,0,1)
+  );
+  assert.equal(support,null,"a ray exiting a wall must not be flipped into a valid foot contact");
+  embeddedWall.geometry.dispose();
+  material.dispose();
 });

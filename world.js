@@ -51,9 +51,10 @@ function isProtectedRouteCell(gx,gz){
   return (
     (gz >= 7 && gz <= 9 && gx >= -23 && gx <= 23) ||
     (gx >= -21 && gx <= -19 && gz >= MAP_MIN_CHUNK * CHUNK_CELLS && gz <= 8) ||
-    // Keep the scattered signal relays on separate clear 20 m approach pads.
-    (gx >= 58 && gx <= 62 && gz >= -72 && gz <= -68) ||
-    (gx >= -72 && gx <= -68 && gz >= 103 && gz <= 107)
+    // Clear 20 m approach pads for the radio and the two far-flung relays.
+    (gx >= -22 && gx <= -18 && gz >= -25 && gz <= -21) ||
+    (gx >= 118 && gx <= 122 && gz >= -122 && gz <= -118) ||
+    (gx >= -122 && gx <= -118 && gz >= 118 && gz <= 122)
   );
 }
 
@@ -507,7 +508,7 @@ export class World {
     }
 
     this.maintenanceEntryDoor=this.buildRoomDoor(room,centerX,frontZ,{
-      doorHeight:ROOM_DOOR_HEIGHT,roomHeight,requiresPower:false,ownerChunk:null
+      doorHeight:ROOM_DOOR_HEIGHT,roomHeight,requiresPower:false,sealed:true,ownerChunk:null
     },this.boundaryWallBounds);
     const doorLeft=centerX-ROOM_DOOR_WIDTH*.5,doorRight=centerX+ROOM_DOOR_WIDTH*.5;
     addBox("MaintenanceRoomBackWallLeft",doorLeft-leftEdge,roomHeight,wallT,
@@ -521,7 +522,7 @@ export class World {
       {minX:doorRight,maxX:rightEdge,minZ:backZ-wallT*.5,maxZ:backZ+wallT*.5}
     );
     this.maintenanceDoor=this.buildRoomDoor(room,centerX,backZ,{
-      doorHeight:ROOM_DOOR_HEIGHT,roomHeight,requiresPower:true,ownerChunk:null
+      doorHeight:ROOM_DOOR_HEIGHT,roomHeight,requiresPower:true,sealed:true,ownerChunk:null
     },this.boundaryWallBounds);
 
     this.breakerRoomGroup=new THREE.Group();this.breakerRoomGroup.name="FinalHallwayBridge";
@@ -807,16 +808,17 @@ export class World {
     const bounds={minX:centerX-doorWidth*.5,maxX:centerX+doorWidth*.5,minZ:frontZ-.10,maxZ:frontZ+.10};
     const state={
       group:pivot,ownerChunk:options.ownerChunk||null,centerX,frontZ,doorZ:frontZ,face:1,doorWidth,doorHeight,
-      requiresPower:Boolean(options.requiresPower),unlocked:!options.requiresPower,targetOpen:false,openProgress:0,
+      requiresPower:Boolean(options.requiresPower),sealed:Boolean(options.sealed),unlocked:!options.requiresPower,targetOpen:false,openProgress:0,
       rotationSign:1,collisionBounds:bounds,closedCollisionBounds:{...bounds},
       toggle(){
+        if(this.sealed)return false;
         if(this.requiresPower&&!this.unlocked)return false;
         this.targetOpen=!this.targetOpen;return true;
       }
     };
     const interactable={
       type:"roomDoor",
-      prompt:state.requiresPower&&!state.unlocked?"Door has no power":"Open door",
+      prompt:state.sealed?"View end credits":state.requiresPower&&!state.unlocked?"Door has no power":"Open door",
       doorState:state,toggle:()=>state.toggle(),isOpen:()=>state.openProgress>.82
     };
     state.interactable=interactable;pivot.userData.interactable=interactable;
@@ -1154,6 +1156,7 @@ export class World {
     }
     for(const door of this.roomDoors){
       if(!door.group?.parent)continue;
+      if(door.sealed)door.targetOpen=false;
       const direction=door.targetOpen?1:-1;
       door.openProgress=THREE.MathUtils.clamp(door.openProgress+direction*dt*2.6,0,1);
       door.group.rotation.y=door.openProgress*Math.PI*.49*door.rotationSign;
@@ -1163,7 +1166,9 @@ export class World {
         Object.assign(door.collisionBounds,door.closedCollisionBounds);
       }
       if(door.interactable){
-        door.interactable.prompt=door.requiresPower&&!door.unlocked
+        door.interactable.prompt=door.sealed
+          ?"View end credits"
+          :door.requiresPower&&!door.unlocked
           ?"Find the emergency release in the final hallway"
           :door===this.breakerRoomDoor
             ?(door.targetOpen?"Close final hallway":"Enter final hallway")

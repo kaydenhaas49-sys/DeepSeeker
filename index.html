@@ -474,7 +474,7 @@ html.deepseeker-low #lobbyScreen{backdrop-filter:none}
         <div class="adminSub">TEST TOOLS · LOCAL ONLY</div>
         <div class="adminCommandRow"><input id="adminCommandInput" class="adminInput" type="text" maxlength="560" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="GLITCH HEADLINE | MESSAGE"><button id="adminCommandRunButton" class="adminButton adminPrimary" type="button">RUN</button></div>
         <div class="adminRow"><button id="adminFlyButton" class="adminButton" type="button">FLY: OFF</button><button id="adminTeleportExitButton" class="adminButton adminPrimary" type="button">TELEPORT TO EXIT</button></div>
-        <div class="adminRow"><button id="adminTeleportRadioButton" class="adminButton adminPrimary" type="button">TELEPORT TO RADIO</button></div>
+        <div class="adminRow"><button id="adminTeleportCompassButton" class="adminButton adminPrimary" type="button">TELEPORT TO COMPASS</button></div>
         <div class="adminRow"><button id="adminSpiderChaseButton" class="adminButton adminPrimary" type="button">SPAWN SPIDER / CHASE</button></div>
         <div class="adminRow"><button id="adminSpiderFrontButton" class="adminButton adminPrimary" type="button">SPAWN SPIDER IN FRONT</button></div>
         <div class="adminRow"><button id="adminWaterGunButton" class="adminButton" type="button">WATER GUN</button><button id="adminWaterRpgButton" class="adminButton" type="button">WATER RPG</button></div>
@@ -527,8 +527,8 @@ html.deepseeker-low #lobbyScreen{backdrop-filter:none}
       <div class="row"><span class="key">SHIFT</span><span class="action">Sprint</span></div>
       <div class="row"><span class="key">CTRL</span><span class="action">Crouch · slide while sprinting</span></div>
       <div class="row"><span class="key">F</span><span class="action">Toggle flashlight</span></div>
-      <div class="row"><span class="key">Q</span><span class="action">Switch flashlight / signal radio (after pickup)</span></div>
-      <div class="row"><span class="key">R</span><span class="action">Tune field receiver (when equipped)</span></div>
+      <div class="row"><span class="key">Q</span><span class="action">Switch flashlight / pocket compass (after pickup)</span></div>
+      <div class="row"><span class="key">AUTO</span><span class="action">Pocket compass points to the next objective</span></div>
       <div class="row"><span class="key">M</span><span class="action">Mute ambience</span></div>
       <div class="row"><span class="key">N</span><span class="action">Navigation map</span></div>
       <div class="row"><span class="key">TAB</span><span class="action">Controls</span></div>
@@ -663,6 +663,6 @@ html.deepseeker-low #lobbyScreen{backdrop-filter:none}
   }
 }
 </script>
-<script type="module" src="./main.js?v=20261208-cave-textures-v1&boot=20261204-nonblocking-startup"></script>
+<script type="module" src="./main.js?v=20261221-compass-soft-self-light&boot=20261204-nonblocking-startup"></script>
 </body>
 </html>

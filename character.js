@@ -76,19 +76,18 @@ function cloneCharacterMaterials(root){
 }
 
 function normalizeTemplate(scene){
-  scene.updateMatrixWorld(true);
-
-  const box = new THREE.Box3().setFromObject(scene);
-  const size = box.getSize(new THREE.Vector3());
-  const scale = CHARACTER_HEIGHT / Math.max(size.y, 0.001);
-
-  scene.scale.multiplyScalar(scale);
-
-  // Apply optional rotation before measuring bounds so the model stays
-  // centered and grounded even when an angle adjustment is used.
+  // Apply the final upright orientation before measuring the model. Measuring
+  // the source Y dimension first made Z-up/rotated assets use their depth as
+  // their height, which could shrink the finished player to a tiny size.
   scene.rotation.x += THREE.MathUtils.degToRad(CHARACTER_ROTATION_DEGREES.x);
   scene.rotation.y += THREE.MathUtils.degToRad(CHARACTER_ROTATION_DEGREES.y);
   scene.rotation.z += THREE.MathUtils.degToRad(CHARACTER_ROTATION_DEGREES.z);
+  scene.updateMatrixWorld(true);
+
+  const orientedBox = new THREE.Box3().setFromObject(scene);
+  const orientedSize = orientedBox.getSize(new THREE.Vector3());
+  const scale = CHARACTER_HEIGHT / Math.max(orientedSize.y, 0.001);
+  scene.scale.multiplyScalar(scale);
   scene.updateMatrixWorld(true);
 
   const scaledBox = new THREE.Box3().setFromObject(scene);

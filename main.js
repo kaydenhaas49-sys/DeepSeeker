@@ -1,8 +1,8 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
-import { World, EYE, WALL_H, WALL_T, CHUNK_SIZE, MAP_MIN_CHUNK, MAP_MAX_CHUNK, mulberry32 } from "./world.js?v=20261130-ruined-metal-bridge";
+import { World, EYE, WALL_H, WALL_T, CHUNK_SIZE, MAP_MIN_CHUNK, MAP_MAX_CHUNK, mulberry32 } from "./world.js?v=20261220-relay-map-spread";
 import { createTextures } from "./textures.js?v=20261030-finish-pass7";
-import { Player } from "./player.js?v=20261102-hand-beam-qte-fix";
+import { Player } from "./player.js?v=20261220-aircad-field-torch";
 import { HorrorAudio } from "./audio.js?v=20261030-finish-pass7";
 import { Multiplayer } from "./multiplayer.js?v=20261102-hand-beam-qte-fix";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
@@ -16,10 +16,10 @@ import { InteractionSystem } from "./interaction.js?v=20261030-finish-pass7";
 import { NavigationSystem } from "./navigation.js?v=20261030-finish-pass7";
 import { ComputerSystem } from "./computer.js?v=20261030-finish-pass7";
 import { SecurityCameraSystem } from "./securityCameras.js?v=20261030-finish-pass7";
-import { createFunnyDuckEntity, getArachnophobiaMode, setArachnophobiaMode, preloadBiscuitTexture } from "./entityMode.js?v=20261030-finish-pass7";
-import { SpiderHunter, shouldStartSpiderSurfaceAmbush } from "./spiderHunter.js?v=20261130-obstacle-steering";
+import { createFunnyDuckEntity, getArachnophobiaMode, setArachnophobiaMode, preloadDuckTexture } from "./entityMode.js?v=20261220-rubber-duck-mode";
+import { SpiderHunter } from "./spiderHunter.js?v=20261130-obstacle-steering";
 import { SpiderSurfaceController } from "./spiderSurface.js?v=20261130-audit-stage1";
-import { SpiderLegIK, SpiderGroundGait, SpiderSurfaceGait, SpiderWallCrawlGait, SPIDER_WALL_REACH_LEG_LAYOUT, SPIDER_WALL_CRAWL_TIMING, getWallCrawlPathPose, projectWallFootTargetToReach, sortWallReachLegsFrontToBack, applyProceduralFootSwingTarget } from "./spiderLegIK.js?v=20261130-corner-contact";
+import { SpiderLegIK, SpiderGroundGait, SpiderSurfaceGait, SpiderWallCrawlGait, SPIDER_WALL_REACH_LEG_LAYOUT, SPIDER_WALL_CRAWL_TIMING, getWallCrawlPathPose, projectWallFootTargetToReach, sortWallReachLegsFrontToBack, applyProceduralFootSwingTarget } from "./spiderLegIK.js?v=20261220-corridor-wall-bracing-guard";
 import { selectSpiderTarget } from "./multiplayerPolicy.js";
 import {
   SpiderCatchGate,
@@ -30,7 +30,8 @@ import {
 import { normalizeSpiderSnapshot } from "./spiderSnapshot.js";
 import { isTextEntryTarget, shouldCancelPendingCaveLoad } from "./keyboardInput.js?v=20261203-admin-keyboard-routing";
 import { ADMIN_CAVE_TEST_MAP_FBX_URL, AdminCaveTestMapCollision, applyAdminCaveTextures, findAdminCaveBridgePlacement, prepareAdminCaveTestMapScene } from "./adminCaveTestMap.js?v=20261209-bvh-groups-fix";
-import { StoryMissionWorld } from "./storyMission.js?v=20261125-beta-exit-wall-fix";
+import { StoryMissionWorld, createPocketCompassModel } from "./storyMission.js?v=20261221-compass-soft-self-light";
+import { evaluateGeneratorSkillCheck, createGeneratorSkillZone, GENERATOR_SKILL_CHECK_CONFIG } from "./generatorSkillCheck.js?v=20261220-generator-check";
 
 let arachnophobiaMode=getArachnophobiaMode();
 
@@ -262,7 +263,7 @@ const adminAdminCloseButton=document.getElementById("adminAdminCloseButton");
 const adminLockButton=document.getElementById("adminLockButton");
 const adminFlyButton=document.getElementById("adminFlyButton");
 const adminTeleportExitButton=document.getElementById("adminTeleportExitButton");
-const adminTeleportRadioButton=document.getElementById("adminTeleportRadioButton");
+const adminTeleportCompassButton=document.getElementById("adminTeleportCompassButton");
 const adminSpiderChaseButton=document.getElementById("adminSpiderChaseButton");
 const adminSpiderFrontButton=document.getElementById("adminSpiderFrontButton");
 const adminWaterGunButton=document.getElementById("adminWaterGunButton");
@@ -1207,10 +1208,13 @@ function rebuildSpiderOverlapAnimation(){
 }
 
 function applyArachnophobiaVisual(){
-  if(!spiderOriginalModel) return;
-
-  if(spiderModel && spiderModel.parent===spiderEntity){
-    spiderEntity.remove(spiderModel);
+  // The warning can be answered before the optional spider pack finishes.
+  // Remove every known visual first so a late model load cannot leave both
+  // the spider and the duck attached to the same gameplay entity.
+  for(const candidate of new Set([spiderModel,funnyDuckModel,spiderOriginalModel])){
+    if(candidate?.parent===spiderEntity){
+      spiderEntity.remove(candidate);
+    }
   }
 
   spiderActions.clear();
@@ -1219,24 +1223,29 @@ function applyArachnophobiaVisual(){
   stopSpiderOverlapAnimation();
   spiderAnimationState="";
 
+  if(menuSpiderActual?.parent===menuSpider){
+    menuSpider.remove(menuSpiderActual);
+  }
+  menuSpiderActual=null;
+  menuSpiderMixer=null;
+
   if(arachnophobiaMode){
     if(!funnyDuckModel){
       funnyDuckModel=createFunnyDuckEntity();
     }
     spiderModel=funnyDuckModel;
     spiderEntity.add(funnyDuckModel);
-  }else{
+  }else if(spiderOriginalModel){
     spiderModel=spiderOriginalModel;
     spiderEntity.add(spiderOriginalModel);
+  }else{
+    // Switching the option off while the spider pack is still loading leaves
+    // the visual empty until the loader applies the current preference.
+    spiderModel=null;
+    spiderEntity.visible=false;
   }
 
-  if(menuSpiderActual){
-    menuSpider.remove(menuSpiderActual);
-    menuSpiderActual=null;
-    menuSpiderMixer=null;
-  }
-
-  if(!arachnophobiaMode && spiderAnimationClips.size){
+  if(!arachnophobiaMode && spiderModel && spiderAnimationClips.size){
     // Rebuild normal spider animation actions when switching back.
     const animationRoot=
       spiderModel.getObjectByName("SpiderSource") ||
@@ -1263,6 +1272,8 @@ function applyArachnophobiaVisual(){
       tutorialOpenRoomActive &&
       houseTutorialSpiderPrepared
     );
+  }else{
+    spiderEntity.visible=false;
   }
 
   syncTutorialSpiderFromGameplayModel(true);
@@ -1449,8 +1460,15 @@ function updateMenuScene(t,dt){
   menuDust.position.z=Math.cos(t*.029)*.55;
   menuSet.rotation.y=Math.sin(t*.008)*.004;
 
+  // A saved duck setting should render immediately without waiting for the spider pack.
+  if(initialLandingShown && arachnophobiaMode && !menuSpiderActual && !spiderModel){
+    if(!funnyDuckModel) funnyDuckModel=createFunnyDuckEntity();
+    spiderModel=funnyDuckModel;
+    syncMenuSpiderFromGameplayModel();
+  }
+
   // Load the title-screen spider only after the boot gate has opened the menu.
-  if(initialLandingShown && !menuSpiderActual){
+  if(initialLandingShown && !arachnophobiaMode && !menuSpiderActual){
     if(!menuSpiderLoadRequested){
       menuSpiderLoadRequested=true;
       // Share the guarded loader with gameplay so the menu and game cannot
@@ -1583,7 +1601,7 @@ function mountFlashlightOnHeldProp(mount){
   camera.remove(flashlight.target);
   mount.add(flashlight);
   mount.add(flashlight.target);
-  flashlight.position.set(0,0,-.255);
+  flashlight.position.set(0,0,-.208);
   flashlight.target.position.set(0,0,-FLASHLIGHT_BASE_DISTANCE);
 }
 mountFlashlightOnHeldProp(player.proceduralArmFlashlight);
@@ -1595,220 +1613,81 @@ function setFirstPersonArmsVisible(visible){
   }
 }
 
-// A held radio viewmodel and a small, live radar screen are created locally.
-// The handheld prop never depends on a downloaded model or texture.
-const radioViewmodel = new THREE.Group();
-radioViewmodel.name = "HandheldSignalRadio";
-radioViewmodel.position.set(0.22,-0.31,-0.70);
-radioViewmodel.rotation.set(-0.07,-0.11,-0.045);
-radioViewmodel.visible = false;
-player.hands.add(radioViewmodel);
+// The carried item is the same fully modelled physical compass used by the world pickup.
+const compassViewmodel = new THREE.Group();
+compassViewmodel.name = "PocketCompassViewmodel";
+compassViewmodel.position.set(0.22,-0.31,-0.70);
+compassViewmodel.rotation.set(0.13,-0.12,0.09);
+compassViewmodel.visible = false;
+player.hands.add(compassViewmodel);
 
-const radioCaseMaterial = new THREE.MeshBasicMaterial({
-  color:0x30382f, toneMapped:false, depthTest:false, depthWrite:false
-});
-const radioEdgeMaterial = new THREE.MeshBasicMaterial({
-  color:0x858b76, toneMapped:false, depthTest:false, depthWrite:false
-});
-const radioPanelMaterial = new THREE.MeshBasicMaterial({
-  color:0x151b16, toneMapped:false, depthTest:false, depthWrite:false
-});
-const radioAccentMaterial = new THREE.MeshBasicMaterial({
-  color:0x6b8b70, toneMapped:false, depthTest:false, depthWrite:false
-});
-const radioRadarCanvas=document.createElement("canvas");
-radioRadarCanvas.width=256;
-radioRadarCanvas.height=256;
-const radioRadarContext=radioRadarCanvas.getContext("2d");
-radioRadarContext.fillStyle="#06100b";
-radioRadarContext.fillRect(0,0,256,256);
-radioRadarContext.strokeStyle="#294d36";
-radioRadarContext.lineWidth=2;
-radioRadarContext.strokeRect(5,5,246,246);
-radioRadarContext.fillStyle="#8ac59b";
-radioRadarContext.font="bold 18px monospace";
-radioRadarContext.textAlign="center";
-radioRadarContext.fillText("SIGNAL RADIO",128,126);
-const radioRadarTexture=new THREE.CanvasTexture(radioRadarCanvas);
-radioRadarTexture.colorSpace=THREE.SRGBColorSpace;
-radioRadarTexture.anisotropy=4;
-const radioRadarMaterial=new THREE.MeshBasicMaterial({
-  map:radioRadarTexture, toneMapped:false, depthTest:false, depthWrite:false
-});
+const carriedCompassModel = createPocketCompassModel();
+carriedCompassModel.root.name = "PocketCompassViewmodelMesh";
+carriedCompassModel.root.rotation.x = Math.PI / 2;
+// The shared model is already authored at real pocket-compass scale.
+compassViewmodel.add(carriedCompassModel.root);
+const compassRoseGroup = carriedCompassModel.roseGroup;
+const compassNeedleGroup = carriedCompassModel.needleGroup;
 
-function addRadioViewPart(geometry,material,name,x=0,y=0,z=0,rotation=[0,0,0]){
-  const mesh=new THREE.Mesh(geometry,material);
-  mesh.name=name;
-  mesh.position.set(x,y,z);
-  mesh.rotation.set(rotation[0],rotation[1],rotation[2]);
-  mesh.renderOrder=3001;
-  mesh.frustumCulled=false;
-  mesh.castShadow=false;
-  mesh.receiveShadow=false;
-  radioViewmodel.add(mesh);
-  return mesh;
-}
-addRadioViewPart(new RoundedBoxGeometry(0.25,0.335,0.084,7,0.016),radioCaseMaterial,"HandheldRadioCasing");
-addRadioViewPart(new RoundedBoxGeometry(0.229,0.309,0.012,6,0.009),radioEdgeMaterial,"HandheldRadioBezel",-0.003,0,0.039);
-addRadioViewPart(new RoundedBoxGeometry(0.207,0.288,0.012,6,0.008),radioPanelMaterial,"HandheldRadioFront",-0.003,0,0.047);
-addRadioViewPart(new RoundedBoxGeometry(0.17,0.135,0.012,5,0.006),radioEdgeMaterial,"HandheldRadioScreenFrame",-0.027,0.079,0.054);
-addRadioViewPart(new RoundedBoxGeometry(0.151,0.117,0.008,4,0.003),radioPanelMaterial,"HandheldRadioScreenGasket",-0.027,0.079,0.062);
-addRadioViewPart(new THREE.PlaneGeometry(0.142,0.107),radioRadarMaterial,"HandheldRadioRadarScreen",-0.027,0.079,0.068);
-addRadioViewPart(new RoundedBoxGeometry(0.102,0.062,0.010,4,0.004),radioEdgeMaterial,"HandheldRadioSpeaker",-0.039,-0.091,0.058);
-for(let row=0;row<4;row++){
-  for(let col=0;col<6;col++){
-    addRadioViewPart(new THREE.SphereGeometry(0.0028,6,4),radioPanelMaterial,
-      "HandheldRadioSpeakerPort"+row+"x"+col,-0.077+col*0.014,-0.111+row*0.013,0.065);
-  }
-}
-for(const [index,y] of [0.108,0.052].entries()){
-  addRadioViewPart(new THREE.TorusGeometry(0.020,0.0035,6,14),radioEdgeMaterial,
-    "HandheldRadioKnobRing"+index,0.079,y,0.055,[Math.PI/2,0,0]);
-  addRadioViewPart(new THREE.CylinderGeometry(0.014,0.018,0.026,16),radioEdgeMaterial,
-    "HandheldRadioKnob"+index,0.079,y,0.064,[Math.PI/2,0,0]);
-  addRadioViewPart(new THREE.BoxGeometry(0.003,0.010,0.003),radioPanelMaterial,
-    "HandheldRadioKnobMark"+index,0.079,y+0.010,0.078);
-}
-for(const [sx,sy] of [[-.091,.139],[.088,.139],[-.091,-.137],[.088,-.137]]){
-  addRadioViewPart(new THREE.CylinderGeometry(0.0035,0.0035,0.004,8),radioEdgeMaterial,
-    "HandheldRadioCaseScrew",sx,sy,0.055,[Math.PI/2,0,0]);
-  addRadioViewPart(new THREE.BoxGeometry(0.006,0.0015,0.0015),radioPanelMaterial,
-    "HandheldRadioScrewSlot",sx,sy,0.058);
-}
-addRadioViewPart(new RoundedBoxGeometry(0.024,0.025,0.012,3,0.003),radioAccentMaterial,
-  "HandheldRadioStatusLight",0.079,-0.037,0.063);
-addRadioViewPart(new THREE.BoxGeometry(0.025,0.014,0.012),radioEdgeMaterial,
-  "HandheldRadioFunctionKey",0.040,-0.037,0.063);
-addRadioViewPart(new THREE.CylinderGeometry(0.006,0.008,0.245,10),radioEdgeMaterial,
-  "HandheldRadioAntenna",0.086,0.258,-0.007,[0,0,-0.055]);
-addRadioViewPart(new THREE.CylinderGeometry(0.018,0.021,0.031,12),radioCaseMaterial,
-  "HandheldRadioAntennaBase",0.086,0.151,-0.007);
-for(let i=0;i<4;i++){
-  addRadioViewPart(new THREE.TorusGeometry(0.013,0.003,6,12),radioEdgeMaterial,
-    "HandheldRadioAntennaCoil",0.086,0.178+i*0.013,-0.007,[Math.PI/2,0,0]);
-}
-addRadioViewPart(new THREE.TorusGeometry(0.055,0.006,7,18),radioEdgeMaterial,
-  "HandheldRadioShoulderStrapLoop",-0.045,0.185,-0.020,[Math.PI/2,0,0]);
 
-const RADIO_CHANNELS=Object.freeze([
-  {id:"mission",label:"CH 01 · MISSION"},
-  {id:"unlisted",label:"CH 02 · UNLISTED"},
-  {id:"quiet",label:"CH 03 · QUIET"}
-]);
-let radioChannelIndex=0;
-let radioRadarLastDraw=0;
-function drawHandheldRadioRadar(force=false){
-  if(!radioCollected || equippedTool!=="radio" || !radioRadarContext)return;
+let compassLastDraw=0;
+let compassLastUpdate=0;
+let compassHeading=0;
+let compassNeedleAngle=0;
+let compassHeadingInitialized=false;
+let compassNeedleInitialized=false;
+
+function updatePocketCompass(force=false){
+  if(!compassCollected || equippedTool!=="compass")return;
   const now=performance.now();
-  if(!force && now-radioRadarLastDraw<110)return;
-  radioRadarLastDraw=now;
+  if(!force && now-compassLastDraw<40)return;
 
-  const ctx=radioRadarContext;
-  const w=radioRadarCanvas.width,h=radioRadarCanvas.height;
-  const channel=RADIO_CHANNELS[radioChannelIndex];
-  const target=channel.id==="mission"&&typeof getMissionTarget==="function"
-    ?getMissionTarget():null;
+  const elapsed=compassLastUpdate
+    ?THREE.MathUtils.clamp((now-compassLastUpdate)/1000,0.001,.25)
+    :.12;
+  compassLastDraw=now;
+  compassLastUpdate=now;
+
+  const target=typeof getMissionTarget==="function"?getMissionTarget():null;
   const playerPos=player?.pos;
-  const distance=target&&playerPos
-    ?Math.hypot((playerPos.x??0)-target.x,(playerPos.z??0)-target.z)
-    :Infinity;
-  const missionStrength=Number.isFinite(distance)
-    ?THREE.MathUtils.clamp(1-distance/115,0,1):0;
+  if(!target||!playerPos)return;
 
-  // CH 02 hears occasional unlisted carrier bursts. These are deliberately
-  // unlocated and never advance or change the campaign mission.
-  const seconds=now*.001;
-  const burstWave=.5+.5*Math.sin(seconds*.83+Math.sin(seconds*.19)*.8);
-  const unlistedBurst=burstWave>.90?THREE.MathUtils.clamp((burstWave-.90)/.10,0,1):0;
-  const rawStrength=channel.id==="mission"
-    ?missionStrength
-    :channel.id==="unlisted"?unlistedBurst*.82:0;
-  const interference=channel.id==="mission"
-    ?THREE.MathUtils.clamp(.18+(1-missionStrength)*.56,.18,.82)
-    :channel.id==="unlisted"?.92:.98;
-  const noise=(Math.sin(seconds*17.1)+Math.sin(seconds*37.7+1.2)*.55)*.025*interference;
-  const strength=THREE.MathUtils.clamp(rawStrength+noise,0,1);
-  const bars=Math.max(0,Math.min(5,Math.floor(strength*5+.15)));
-  const locked=channel.id==="mission"&&missionStrength>=.94&&bars===5;
-  const status=channel.id==="mission"
-    ?locked?"SIGNAL LOCKED":bars>=3?"CARRIER PRESENT":bars>=1?"WEAK CARRIER":"SCANNING"
-    :channel.id==="unlisted"
-      ?bars>=3?"UNLISTED CARRIER":bars>=1?"FRAGMENTARY BURST":"NO CARRIER"
-      :"NO CARRIER";
+  const dx=Number(target.x)-Number(playerPos.x);
+  const dz=Number(target.z)-Number(playerPos.z);
+  const currentYaw=Number.isFinite(player?.yaw)?player.yaw:0;
 
-  ctx.fillStyle="#06100b";
-  ctx.fillRect(0,0,w,h);
-  ctx.strokeStyle="#294d36";
-  ctx.lineWidth=2;
-  ctx.strokeRect(5,5,w-10,h-10);
-
-  ctx.textAlign="center";
-  ctx.fillStyle="#85b991";
-  ctx.font="bold 15px monospace";
-  ctx.fillText("FIELD RECEIVER",w/2,26);
-  ctx.fillStyle="#567b5d";
-  ctx.font="bold 11px monospace";
-  ctx.fillText(channel.label,w/2,45);
-
-  ctx.textAlign="left";
-  ctx.fillStyle="#45634b";
-  ctx.font="bold 11px monospace";
-  ctx.fillText("CARRIER",17,65);
-  const barX=17,barY=74,barGap=7,barW=37,maxH=26;
-  for(let i=0;i<5;i++){
-    const bh=7+i*4.5;
-    ctx.fillStyle=i<bars?(locked?"#c5e5a2":bars>=3?"#a9d18c":"#79bd87"):"#203528";
-    ctx.fillRect(barX+i*(barW+barGap),barY+maxH-bh,barW,bh);
-    ctx.strokeStyle="#345440";
-    ctx.lineWidth=1;
-    ctx.strokeRect(barX+i*(barW+barGap),barY+maxH-bh,barW,bh);
+  if(!compassHeadingInitialized){
+    compassHeading=currentYaw;
+    compassHeadingInitialized=true;
+  }else{
+    const headingDelta=Math.atan2(
+      Math.sin(currentYaw-compassHeading),
+      Math.cos(currentYaw-compassHeading)
+    );
+    compassHeading+=headingDelta*(1-Math.exp(-12*elapsed));
   }
 
-  ctx.textAlign="center";
-  ctx.fillStyle=locked?"#c5e5a2":bars>=2?"#8ac59b":"#bd9a72";
-  ctx.font="bold 12px monospace";
-  ctx.fillText(status,w/2,121);
+  const forwardX=-Math.sin(compassHeading);
+  const forwardZ=-Math.cos(compassHeading);
+  const rightX=Math.cos(compassHeading);
+  const rightZ=-Math.sin(compassHeading);
+  const forwardDot=dx*forwardX+dz*forwardZ;
+  const rightDot=dx*rightX+dz*rightZ;
+  const desiredAngle=Math.atan2(rightDot,forwardDot);
 
-  // Strong mission carriers produce a tighter trace; weak or unknown
-  // transmissions break up into static rather than a directional arrow.
-  ctx.strokeStyle=locked?"#b7d58b":"#4f986b";
-  ctx.lineWidth=2;
-  ctx.beginPath();
-  const amplitude=2+interference*18;
-  const phase=seconds*12;
-  for(let x=16;x<w-16;x+=2){
-    const staticWave=(Math.sin(x*.105+phase)*.55+
-      Math.sin(x*.037-phase*1.7)*.3+
-      Math.sin(x*.31+phase*.6)*.15)*amplitude;
-    const carrier=channel.id==="mission"
-      ?Math.sin(x*.09+phase)*missionStrength*3
-      :channel.id==="unlisted"?Math.sin(x*.16+phase*1.7)*unlistedBurst*8:0;
-    const dropout=channel.id==="unlisted"&&unlistedBurst<.08&&x%22<4
-      ?Math.sin(x*1.8+phase)*9:0;
-    const y=h*.68+staticWave+carrier+dropout;
-    if(x===16)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+  if(!compassNeedleInitialized){
+    compassNeedleAngle=desiredAngle;
+    compassNeedleInitialized=true;
+  }else{
+    const bearingDelta=Math.atan2(
+      Math.sin(desiredAngle-compassNeedleAngle),
+      Math.cos(desiredAngle-compassNeedleAngle)
+    );
+    compassNeedleAngle+=bearingDelta*(1-Math.exp(-8*elapsed));
   }
-  ctx.stroke();
 
-  ctx.textAlign="center";
-  ctx.fillStyle="#8ac59b";
-  ctx.font="bold 10px monospace";
-  ctx.fillText(channel.id==="mission"
-    ?locked?"CARRIER STABLE":"SEARCH FOR STRONGER CARRIER"
-    :channel.id==="unlisted"
-      ?"LISTENING BETWEEN STATIONS":"BAND CLEAR · NO TRANSMISSION",
-    w/2,h-31);
-  ctx.fillStyle="#567b5d";
-  ctx.font="bold 9px monospace";
-  ctx.fillText("R · TUNE BAND",w/2,h-14);
-  radioRadarTexture.needsUpdate=true;
-}
-
-function cycleRadioChannel(){
-  if(!radioCollected||equippedTool!=="radio")return false;
-  radioChannelIndex=(radioChannelIndex+1)%RADIO_CHANNELS.length;
-  drawHandheldRadioRadar(true);
-  return true;
+  compassRoseGroup.rotation.y=-compassHeading;
+  compassNeedleGroup.rotation.y=-compassNeedleAngle;
 }
 
 const audio=new HorrorAudio();
@@ -1827,10 +1706,12 @@ const HOUSE_TARGET_HEIGHT=3.0;
 let houseModel=null;
 let houseLoaded=false;
 let houseMode=false;
-let radioCollected=false;
+let compassCollected=false;
 let equippedTool="flashlight";
+const generatorSkillEventTimes=new Map();
 let missionState={
   relays:[false,false,false],
+  generatorProgress:[0,0],
   breakerSolved:false,
   poolroomsUnlocked:false,
   poolroomsExitReached:false,
@@ -1843,6 +1724,7 @@ let poolroomsPreviousEnvironment=null;
 function missionStateSnapshot(){
   return {
     relays:missionState.relays.slice(0,3).map(Boolean),
+    generatorProgress:[0,1].map(i=>Math.max(0,Math.min(3,Number(missionState.generatorProgress?.[i])||0))),
     breakerSolved:Boolean(missionState.breakerSolved||world.maintenanceDoor?.unlocked),
     poolroomsUnlocked:Boolean(missionState.relays.every(Boolean)&&
       (missionState.breakerSolved||world.maintenanceDoor?.unlocked)),
@@ -1855,6 +1737,11 @@ function missionStateSnapshot(){
 }
 
 function refreshMissionState({broadcast=false}={}){
+  missionState.generatorProgress=[0,1].map(i=>
+    Math.max(0,Math.min(3,Number(missionState.generatorProgress?.[i])||0))
+  );
+  missionState.relays[1]=missionState.generatorProgress[0]>=GENERATOR_SKILL_CHECK_CONFIG.requiredHits;
+  missionState.relays[2]=missionState.generatorProgress[1]>=GENERATOR_SKILL_CHECK_CONFIG.requiredHits;
   missionState.breakerSolved=Boolean(missionState.breakerSolved||world.maintenanceDoor?.unlocked);
   missionState.poolroomsUnlocked=Boolean(
     missionState.relays.every(Boolean)&&missionState.breakerSolved
@@ -1864,7 +1751,7 @@ function refreshMissionState({broadcast=false}={}){
     poolroomsActive,
     missionVisible:true
   });
-  if(missionState.relays[0]) syncRadioPickupFromMission();
+  if(missionState.relays[0]) syncCompassPickupFromMission();
   updateMissionObjective();
   if(broadcast&&multiplayer.isWorldAuthority()){
     multiplayer.broadcastWorldEvent("mission_state","campaign",missionStateSnapshot());
@@ -1872,8 +1759,12 @@ function refreshMissionState({broadcast=false}={}){
 }
 
 function restoreMissionState(data={}){
+  const savedRelays=Array.isArray(data?.relays)?[0,1,2].map(i=>Boolean(data.relays[i])):[false,false,false];
   missionState={
-    relays:Array.isArray(data?.relays)?[0,1,2].map(i=>Boolean(data.relays[i])):[false,false,false],
+    relays:savedRelays,
+    generatorProgress:Array.isArray(data?.generatorProgress)
+      ?[0,1].map(i=>Math.max(0,Math.min(3,Number(data.generatorProgress[i])||0)))
+      :[savedRelays[1]?3:0,savedRelays[2]?3:0],
     breakerSolved:Boolean(data?.breakerSolved||world.maintenanceDoor?.unlocked),
     poolroomsUnlocked:Boolean(data?.poolroomsUnlocked),
     poolroomsExitReached:Boolean(data?.poolroomsExitReached),
@@ -1888,15 +1779,21 @@ function restoreMissionState(data={}){
 function resetMissionState(){
   missionState={
     relays:[false,false,false],
+    generatorProgress:[0,0],
     breakerSolved:false,
     poolroomsUnlocked:false,
     poolroomsExitReached:false,
     log:[]
   };
-  radioCollected=false;
-  radioChannelIndex=0;
+  compassCollected=false;
+  compassLastDraw=0;
+  compassLastUpdate=0;
+  compassHeading=0;
+  compassNeedleAngle=0;
+  compassHeadingInitialized=false;
+  compassNeedleInitialized=false;
   equippedTool="flashlight";
-  radioViewmodel.visible=false;
+  compassViewmodel.visible=false;
   player.proceduralArmFlashlight.visible=true;
   setFirstPersonArmsVisible(true);
   updateEquipmentStatus();
@@ -1913,19 +1810,27 @@ function recordMissionLog(title,text){
 function getMissionTarget(){
   const missingRelay=missionState.relays.findIndex(value=>!value);
   if(missingRelay>=0){
-    const relay=storyMissionWorld?.getRelayLocations?.()[missingRelay];
+    const locations=storyMissionWorld?.getRelayLocations?.()||[];
     const fallbacks=[
-      {x:-80,z:-92,title:"FIELD RADIO"},
-      {x:240,z:-280,title:"SIGNAL RELAY 02"},
-      {x:-280,z:420,title:"SIGNAL RELAY 03"}
+      {x:-80,z:-92,title:"POCKET COMPASS"},
+      {x:480,z:-480,title:"GENERATOR 01"},
+      {x:-480,z:480,title:"GENERATOR 02"}
     ];
-    const point=relay||fallbacks[missingRelay];
-    return {...point,hint:"SIGNAL "+missionState.relays.filter(Boolean).length+"/3 · FIND "+point.title};
+    const point=locations[missingRelay]||fallbacks[missingRelay];
+    if(missingRelay===0){
+      return {...point,hint:"POCKET COMPASS · FIND IT ON THE FLOOR"};
+    }
+    const repaired=missionState.generatorProgress.filter(value=>value>=GENERATOR_SKILL_CHECK_CONFIG.requiredHits).length;
+    const progress=missionState.generatorProgress[missingRelay-1]||0;
+    return {
+      ...point,
+      hint:"GENERATORS "+repaired+"/2 · REPAIR "+point.title+" · "+progress+"/3"
+    };
   }
   if(!missionState.breakerSolved&&!world.maintenanceDoor?.unlocked){
     return {
       x:-80,z:MAP_MIN_CHUNK*CHUNK_SIZE+3,
-      hint:"ALL RELAYS ONLINE · ENTER THE MAINTENANCE WING AND CROSS THE RUINED BRIDGE"
+      hint:"BOTH GENERATORS POWERED · ENTER THE MAINTENANCE WING AND CROSS THE RUINED BRIDGE"
     };
   }
   return {x:-80,z:-472,title:"POOLROOMS DOOR",hint:"THE RUINED BRIDGE IS CLEAR · RETURN TO THE POOLROOMS DOOR"};
@@ -1934,8 +1839,8 @@ function getMissionTarget(){
 function updateMissionObjective(){
   if(!gameStarted||gameEnded||houseMode||poolroomsActive||tutorialOpenRoomActive)return;
   if(houseTutorialStage>0&&houseTutorialStage<9)return;
-  // Keep objectives broad and diegetic. Players must explore and recognize
-  // the environment instead of being handed a distance or compass direction.
+  // Keep the objective text diegetic; the pocket compass supplies the live
+  // bearing and distance to the next compass/generator or maintenance objective.
   const target=getMissionTarget();
   const label=target?.hint||"SEARCH THE BACKROOMS FOR A SIGNAL.";
   if(objective&&objective.textContent!==label)objective.textContent=label;
@@ -1963,20 +1868,227 @@ function activateFinalHallwayRelease({broadcast=true}={}){
 
 function activateMissionRelay(index,{broadcast=true}={}){
   if(!multiplayer.isWorldAuthority())return false;
-  if(!Number.isInteger(index)||index<0||index>=3||missionState.relays[index])return false;
-  missionState.relays[index]=true;
-  const details=[
-    ["FIELD RADIO RESTORED","The radio finally clears. A fragment of M's transmission breaks through the static."],
-    ["RELAY TWO ONLINE","The second relay repeats a message from the maintenance room."],
-    ["RELAY THREE ONLINE","The last relay locks onto a signal beyond the Poolrooms door."]
-  ][index];
-  recordMissionLog(details[0],details[1]);
-  showSignalGlitch(details[0],details[1],index===0?4600:3600);
-  eventText.style.opacity="0";
+  // Index zero is the one-time pocket-compass pickup. Generators use the skill-check
+  // path below and cannot be completed by a single interaction.
+  if(index!==0||missionState.relays[0])return false;
+  missionState.relays[0]=true;
   refreshMissionState({broadcast});
   if(gameStarted)void saveGame(undefined,{confirmOverwrite:false});
   return true;
 }
+
+function completeMissionGeneratorSkillCheck(index,{broadcast=true}={}){
+  if(!multiplayer.isWorldAuthority()||!Number.isInteger(index)||index<1||index>2)return false;
+  if(missionState.relays[index])return false;
+  const slot=index-1;
+  const current=Math.max(0,Math.min(3,Number(missionState.generatorProgress?.[slot])||0));
+  if(current>=GENERATOR_SKILL_CHECK_CONFIG.requiredHits)return false;
+  missionState.generatorProgress[slot]=current+1;
+  refreshMissionState({broadcast});
+  if(gameStarted)void saveGame(undefined,{confirmOverwrite:false});
+  return true;
+}
+
+let generatorRepairUi=null;
+let generatorRepairState=null;
+
+function ensureGeneratorRepairUi(){
+  if(generatorRepairUi)return generatorRepairUi;
+  const overlay=document.createElement("div");
+  overlay.id="generatorRepairMinigame";
+  overlay.setAttribute("aria-label","Generator timing check");
+  overlay.style.cssText=[
+    "position:fixed","inset:0","z-index:99970","display:none",
+    "align-items:center","justify-content:center",
+    "background:rgba(0,0,0,.58)","pointer-events:auto"
+  ].join(";");
+  const dial=document.createElement("div");
+  dial.setAttribute("role","button");
+  dial.setAttribute("tabindex","0");
+  dial.setAttribute("aria-label","Timing check. Press Space or tap when the needle crosses the highlighted arc.");
+  dial.style.cssText=[
+    "position:relative","width:min(224px,58vw)","height:min(224px,58vw)",
+    "border-radius:50%","border:3px solid #536052",
+    "background:radial-gradient(circle,#111913 0 61%,#090e0b 62% 100%)",
+    "box-shadow:0 10px 42px rgba(0,0,0,.72),inset 0 0 18px rgba(0,0,0,.9)",
+    "cursor:pointer","touch-action:manipulation","outline:none"
+  ].join(";");
+  const zone=document.createElement("div");
+  zone.style.cssText=[
+    "position:absolute","inset:0","border-radius:50%",
+    "pointer-events:none",
+    "mask:radial-gradient(circle,transparent 0 65%,#000 67% 79%,transparent 81%)",
+    "-webkit-mask:radial-gradient(circle,transparent 0 65%,#000 67% 79%,transparent 81%)"
+  ].join(";");
+  const greatZone=document.createElement("div");
+  greatZone.style.cssText=[
+    "position:absolute","inset:0","border-radius:50%",
+    "pointer-events:none",
+    "mask:radial-gradient(circle,transparent 0 65%,#000 67% 79%,transparent 81%)",
+    "-webkit-mask:radial-gradient(circle,transparent 0 65%,#000 67% 79%,transparent 81%)"
+  ].join(";");
+  const needle=document.createElement("div");
+  needle.style.cssText=[
+    "position:absolute","left:50%","top:50%","width:3px","height:88px",
+    "border-radius:3px","background:linear-gradient(180deg,#f4edcf,#c9cbbd)",
+    "box-shadow:0 0 8px rgba(230,235,214,.45)",
+    "transform-origin:50% 100%",
+    "transform:translate(-50%,-100%) rotate(0deg)"
+  ].join(";");
+  const hub=document.createElement("div");
+  hub.style.cssText=[
+    "position:absolute","left:50%","top:50%","width:11px","height:11px",
+    "transform:translate(-50%,-50%)","border:2px solid #d7dcc8",
+    "border-radius:50%","background:#303a32",
+    "box-shadow:0 0 8px rgba(0,0,0,.9)"
+  ].join(";");
+  dial.append(zone,greatZone,needle,hub);
+  dial.addEventListener("click",submitGeneratorSkillCheck);
+  overlay.append(dial);
+  document.body.appendChild(overlay);
+  generatorRepairUi={overlay,dial,zone,greatZone,needle,hub};
+  return generatorRepairUi;
+}
+function setNextGeneratorSkillZone(state){
+  state.zoneCenter=createGeneratorSkillZone();
+  state.pointerAngle=0;
+  state.retryAt=0;
+}
+
+function openGeneratorRepair(index){
+  if(!Number.isInteger(index)||index<1||index>2||missionState.relays[index])return false;
+  if(generatorRepairState)return true;
+  const progress=Math.max(0,Math.min(3,Number(missionState.generatorProgress?.[index-1])||0));
+  if(progress>=GENERATOR_SKILL_CHECK_CONFIG.requiredHits)return false;
+  const ui=ensureGeneratorRepairUi();
+  generatorRepairState={
+    index,
+    lastProgress:progress,
+    pointerAngle:0,
+    zoneCenter:createGeneratorSkillZone(),
+    awaitingSync:false,
+    awaitingSince:0,
+    retryAt:0,
+    finishAt:0,
+    missedUntil:0,
+    previousMovementFrozen:Boolean(player.movementFrozen)
+  };
+  player.movementFrozen=true;
+  player.keys?.clear?.();
+  interaction?.clear?.();
+  ui.dial.style.borderColor="#536052";
+  ui.dial.style.opacity="1";
+  ui.zone.style.filter="none";
+  ui.overlay.style.display="flex";
+  return true;
+}
+
+function closeGeneratorRepair(){
+  if(!generatorRepairState)return false;
+  const previousFrozen=generatorRepairState.previousMovementFrozen;
+  generatorRepairState=null;
+  if(generatorRepairUi)generatorRepairUi.overlay.style.display="none";
+  player.movementFrozen=previousFrozen;
+  return true;
+}
+
+function submitGeneratorSkillCheck(){
+  const state=generatorRepairState;
+  if(!state||state.awaitingSync||state.finishAt)return false;
+  const grade=evaluateGeneratorSkillCheck(state.pointerAngle,state.zoneCenter);
+  const ui=generatorRepairUi;
+  if(grade==="miss"){
+    state.retryAt=performance.now()+720;
+    state.missedUntil=performance.now()+260;
+    if(ui)ui.dial.style.borderColor="#a34b40";
+    return false;
+  }
+  state.awaitingSync=true;
+  state.awaitingSince=performance.now();
+  if(ui){
+    ui.dial.style.opacity=".58";
+    ui.dial.style.borderColor=grade==="great"?"#e0ce98":"#a8c697";
+  }
+  if(multiplayer.isWorldAuthority()){
+    completeMissionGeneratorSkillCheck(state.index,{broadcast:true});
+  }else{
+    multiplayer.broadcastWorldEvent("mission_generator_skill","campaign",{index:state.index});
+  }
+  return true;
+}
+
+function updateGeneratorRepairMinigame(dt){
+  const state=generatorRepairState;
+  const ui=generatorRepairUi;
+  if(!state||!ui)return;
+  const now=performance.now();
+  const progress=Math.max(0,Math.min(3,Number(missionState.generatorProgress?.[state.index-1])||0));
+
+  if(progress>state.lastProgress){
+    state.lastProgress=progress;
+    state.awaitingSync=false;
+    ui.dial.style.opacity="1";
+    if(progress>=GENERATOR_SKILL_CHECK_CONFIG.requiredHits){
+      ui.dial.style.borderColor="#a8c697";
+      ui.zone.style.filter="brightness(1.45)";
+      state.finishAt=now+450;
+    }else{
+      state.retryAt=now+360;
+      setNextGeneratorSkillZone(state);
+      state.retryAt=now+360;
+    }
+  }
+
+  if(progress>=GENERATOR_SKILL_CHECK_CONFIG.requiredHits){
+    if(state.finishAt&&now>=state.finishAt)closeGeneratorRepair();
+    return;
+  }
+
+  if(state.awaitingSync&&now-state.awaitingSince>2800){
+    state.awaitingSync=false;
+    state.retryAt=now+250;
+    ui.dial.style.opacity="1";
+    ui.dial.style.borderColor="#536052";
+  }
+
+  if(state.missedUntil&&now>=state.missedUntil){
+    state.missedUntil=0;
+    ui.dial.style.borderColor="#536052";
+  }
+
+  if(state.retryAt&&now>=state.retryAt&&!state.awaitingSync){
+    setNextGeneratorSkillZone(state);
+    state.retryAt=0;
+    ui.dial.style.borderColor="#536052";
+  }
+
+  state.pointerAngle=(
+    state.pointerAngle+Math.max(0,dt)*GENERATOR_SKILL_CHECK_CONFIG.rotationSpeedDegrees
+  )%360;
+  const start=state.zoneCenter-GENERATOR_SKILL_CHECK_CONFIG.successWindowDegrees;
+  const width=GENERATOR_SKILL_CHECK_CONFIG.successWindowDegrees*2;
+  ui.zone.style.background=
+    "conic-gradient(from "+start+"deg,transparent 0deg,rgba(91,158,99,.90) 0deg,"+
+    "rgba(91,158,99,.90) "+width+"deg,transparent "+width+"deg 360deg)";
+  const greatStart=state.zoneCenter-GENERATOR_SKILL_CHECK_CONFIG.greatWindowDegrees;
+  const greatWidth=GENERATOR_SKILL_CHECK_CONFIG.greatWindowDegrees*2;
+  ui.greatZone.style.background=
+    "conic-gradient(from "+greatStart+"deg,transparent 0deg,rgba(223,213,151,.98) 0deg,"+
+    "rgba(223,213,151,.98) "+greatWidth+"deg,transparent "+greatWidth+"deg 360deg)";
+  ui.needle.style.transform="translate(-50%,-100%) rotate("+state.pointerAngle+"deg)";
+}
+document.addEventListener("keydown",event=>{
+  if(!generatorRepairState)return;
+  if(event.code==="Space"||event.code==="Enter"){
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    submitGeneratorSkillCheck();
+  }else if(event.code==="Escape"){
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    closeGeneratorRepair();
+  }
+},true);
 
 async function enterPoolroomsLevel({broadcast=true}={}){
   if(!missionState.poolroomsUnlocked||poolroomsActive||!storyMissionWorld)return false;
@@ -2076,7 +2188,6 @@ let houseCollisionFocusX=NaN;
 let houseCollisionFocusZ=NaN;
 let gameStarted=false;
 let lastAutoSave=0;
-let houseIntroMessageShown=false;
 
 // First-room tutorial state. The apartment teaches movement, flashlight,
 // interaction, and finally gives the player one controlled spider encounter.
@@ -3282,7 +3393,7 @@ function applySavedGame(data){
   maxStoryDistance=Number.isFinite(data.maxStoryDistance)
     ? data.maxStoryDistance
     : 0;
-  applyStoryStage(stage,false);
+  applyStoryStage(stage);
   restoreMissionState(data.missionState||{
     relays:[false,false,false],
     breakerSolved:Boolean(data.maintenanceDoorUnlocked),
@@ -3572,7 +3683,6 @@ function resetForNewGame(slot=selectedSaveSlot,{skipConfirm=false}={}){
   pendingHouseStart=false;
   pendingSaveLoad=null;
   toggleMultiplayerMap(false);
-  houseIntroMessageShown=false;
   lastAutoSave=0;
 
   backroomsFallTimer=0;
@@ -3615,7 +3725,7 @@ function resetForNewGame(slot=selectedSaveSlot,{skipConfirm=false}={}){
   player.ignoreWorldCollision=false;
   player.extraCollisionBoxes=[];
 
-  applyStoryStage(0,false);
+  applyStoryStage(0);
   eventText.textContent=`STARTING NEW GAME · SLOT ${targetSlot}`;
   eventText.style.opacity="1";
 
@@ -3722,6 +3832,18 @@ const multiplayer=new Multiplayer({
       if(changed&&gameStarted&&!houseMode)saveGame(undefined,{confirmOverwrite:false});
       return;
     }
+    if(event?.type==="outer_access_credits_attempt"){
+      if(multiplayer.isWorldAuthority()){
+        const remote=multiplayer.players.get(String(event.playerId||""));
+        const remoteState=remote?.current||remote?.target;
+        const nearSealedDoor=[world.maintenanceEntryDoor,world.maintenanceDoor].some(door=>
+          door&&remoteState&&
+          Math.hypot(Number(remoteState.x)-door.centerX,Number(remoteState.z)-door.frontZ)<6.5
+        );
+        if(nearSealedDoor)beginVictoryEnding({broadcast:true,earlyCredits:true});
+      }
+      return;
+    }
     if(event?.type==="final_hallway_release_attempt"){
       if(multiplayer.isWorldAuthority()){
         const remote=multiplayer.players.get(String(event.playerId||""));
@@ -3756,7 +3878,7 @@ const multiplayer=new Multiplayer({
       return;
     }
     if(event?.type==="game_victory"){
-      beginVictoryEnding({broadcast:false});
+      beginVictoryEnding({broadcast:false,earlyCredits:Boolean(event.payload?.earlyCredits)});
       return;
     }
     if(event?.type==="mission_state"){
@@ -3771,6 +3893,28 @@ const multiplayer=new Multiplayer({
       const state=remote?.current||remote?.target;
       if(relay&&state&&Math.hypot(Number(state.x)-relay.x,Number(state.z)-relay.z)<5.0){
         activateMissionRelay(index,{broadcast:true});
+      }
+      return;
+    }
+    if(event?.type==="mission_generator_skill"){
+      if(!multiplayer.isWorldAuthority())return;
+      const index=Number(event.payload?.index);
+      const generator=storyMissionWorld?.getRelayLocations?.()[index];
+      const playerId=String(event.playerId||"");
+      const remote=multiplayer.players.get(playerId);
+      const state=remote?.current||remote?.target;
+      const now=Date.now();
+      const last=generatorSkillEventTimes.get(playerId)||0;
+      if(
+        generator&&index>=1&&index<=2&&state&&
+        state.validPosition===true&&state.level==="backrooms"&&state.spiderCaught!==true&&
+        Number.isFinite(Number(state.x))&&Number.isFinite(Number(state.z))&&
+        Number.isFinite(remote.lastStateReceivedAt)&&performance.now()-remote.lastStateReceivedAt<3500&&
+        Math.hypot(Number(state.x)-generator.x,Number(state.z)-generator.z)<5.0&&
+        now-last>=650
+      ){
+        generatorSkillEventTimes.set(playerId,now);
+        completeMissionGeneratorSkillCheck(index,{broadcast:true});
       }
       return;
     }
@@ -3948,6 +4092,11 @@ const interaction=new InteractionSystem({
     if(target.type==="roomDoor"){
       const door=target.doorState;
       if(!door)return false;
+      if(door===world.maintenanceEntryDoor||door===world.maintenanceDoor){
+        if(multiplayer.isWorldAuthority())beginVictoryEnding({broadcast:true,earlyCredits:true});
+        else multiplayer.broadcastWorldEvent("outer_access_credits_attempt","ending",{});
+        return true;
+      }
       if(door.requiresPower&&!door.unlocked){
         const message="THE FAR DOOR IS LOCKED. FIND THE EMERGENCY RELEASE AT THE END OF THE HALLWAY."; 
         eventText.textContent=message;eventText.style.opacity="1";
@@ -3986,14 +4135,15 @@ const interaction=new InteractionSystem({
         activateMissionRelay(index,{broadcast:true});
       }else{
         multiplayer.broadcastWorldEvent("mission_relay_attempt","campaign",{index});
-        eventText.textContent="SIGNAL RELAY REQUESTED.";
-        eventText.style.opacity="1";
       }
       return true;
     }
+    if(target.type==="storyGenerator"){
+      return openGeneratorRepair(Number(target.relayIndex));
+    }
     if(target.type==="poolroomsDoor"){
       if(!missionState.poolroomsUnlocked){
-        eventText.textContent="THE RELEASE LEVER HAS NO POWER · RESTORE ALL THREE RELAYS AND REACH THE BRIDGE.";
+        eventText.textContent="THE RELEASE LEVER HAS NO POWER · RESTORE BOTH GENERATORS AND REACH THE BRIDGE.";
         eventText.style.opacity="1";
         return true;
       }
@@ -5242,7 +5392,6 @@ function setHouseMode(enabled,options={}){
     objective.textContent="Find the magazine on the couch. Press E to interact with it.";
     eventText.textContent="APARTMENT LEVEL";
     eventText.style.opacity="1";
-    showHouseIntroTransmission();
     setTimeout(()=>{eventText.style.opacity="0";},1400);
   }else{
     renderer.setPixelRatio(currentPixelRatio);
@@ -5464,8 +5613,8 @@ function beginInitialLoading(){
   // Keep optional assets asynchronous. The title/menu must not wait for the
   // spider archive, player GLB, duck texture, or geometry decoder warm-up.
   prepareInitialStartupAssets();
-  preloadBiscuitTexture().catch(error=>{
-    console.warn("[DeepSeeker] Biscuit replacement texture unavailable:",error);
+  preloadDuckTexture().catch(error=>{
+    console.warn("[DeepSeeker] Rubber duck texture unavailable:",error);
   });
   world.update(32,32);
   void geometryDecoderPromise;
@@ -5790,6 +5939,9 @@ function setupSpiderGroundGait(model){
   try{
     spiderGroundGait=new SpiderGroundGait(spiderEntity,model,{
       groundY:.02,
+      getWallMeshes:()=>adminBackroomsTestMapActive
+        ?(adminBackroomsTestMapCollision?.meshes||[])
+        :(world.wallOccluders||[]),
       activeJointCount:3,
       iterations:12,
       maxStepAngle:.42,
@@ -5943,10 +6095,6 @@ const SPIDER_PATH_TARGET_SHIFT=LOW_END_PERFORMANCE?3.6:2.4;
 const SPIDER_STALK_MIN_SPAWN_DISTANCE=18;
 const SPIDER_STALK_MAX_SPAWN_DISTANCE=34;
 const SPIDER_NORMAL_ENCOUNTER_MAX_TIME=72;
-// Let the real Backrooms enemy demonstrate its ground chase before wall ambush.
-const SPIDER_SURFACE_AMBUSH_DELAY=4.25;
-const SPIDER_SURFACE_AMBUSH_RETRY_DELAY=2.4;
-
 const SPIDER_POST_DODGE_CHASE_MIN=24;
 const SPIDER_POST_DODGE_CHASE_MAX=32;
 const SPIDER_DODGE_QTE_WINDOW=1.45;
@@ -6144,11 +6292,11 @@ function updateSpiderTargetPerception(dt=0){
   return activeSpiderTarget;
 }
 
-function startSpiderSurfaceRetreat(target=activeSpiderTarget){
-  if(!spiderSurfaceController.startRetreat(target))return false;
-  hideSpiderDodgeQTE();spiderDodgeQTEResult=null;player.movementFrozen=false;
-  spiderBehaviorState="retreating";spiderRevealLight.visible=false;spiderRevealLight.intensity=0;
-  setSpiderAnimation("walk");return true;
+function startSpiderSurfaceRetreat(){
+  // Surface escapes used to send the spider up a wall and across the ceiling.
+  // End the encounter on the floor instead; no roof pounce or climb-out.
+  finishSpiderSurfaceRetreat();
+  return true;
 }
 
 function finishSpiderSurfaceRetreat(){
@@ -7806,10 +7954,10 @@ function startSpiderCatchFreeze(){
   spiderCaughtPreviousTool=equippedTool;
   spiderCaughtFlashlightOverride=true;
   // Keep the torch in the foreground and its beam on the spider for the
-  // short drag sequence, even if the player had switched to the radio.
+  // short drag sequence, even if the player had switched to the compass.
   flashlightOn=true;
   equippedTool="flashlight";
-  radioViewmodel.visible=false;
+  compassViewmodel.visible=false;
   player.proceduralArmFlashlight.visible=true;
   setFirstPersonArmsVisible(true);
   player.setFlashlightVisual(true);
@@ -7894,7 +8042,7 @@ function beginRemoteGuestSpiderCatch(catchEvent){
   spiderCaughtFlashlightOverride=true;
   flashlightOn=true;
   equippedTool="flashlight";
-  radioViewmodel.visible=false;
+  compassViewmodel.visible=false;
   player.proceduralArmFlashlight.visible=true;
   setFirstPersonArmsVisible(true);
   player.setFlashlightVisual(true);
@@ -8064,11 +8212,11 @@ function resetPlayerAfterSpiderCatch({remote=false}={}){
   spiderCaughtFlashlightOverride=false;
   flashlightOn=spiderCaughtFlashlightWasOn;
   equippedTool=spiderCaughtPreviousTool;
-  radioViewmodel.visible=equippedTool==="radio";
-  player.proceduralArmFlashlight.visible=equippedTool!=="radio";
-  setFirstPersonArmsVisible(equippedTool!=="radio");
-  player.setFlashlightVisual(equippedTool!=="radio" && flashlightOn);
-  flashlight.visible=equippedTool!=="radio" && flashlightOn && battery>0;
+  compassViewmodel.visible=equippedTool==="compass";
+  player.proceduralArmFlashlight.visible=equippedTool!=="compass";
+  setFirstPersonArmsVisible(equippedTool!=="compass");
+  player.setFlashlightVisual(equippedTool!=="compass" && flashlightOn);
+  flashlight.visible=equippedTool!=="compass" && flashlightOn && battery>0;
   let teammate=null;
   try{
     teammate=multiplayer.getClosestBackroomsPlayerPosition(
@@ -8732,8 +8880,9 @@ function finishSpiderModel(model,animations,sourceName){
     halfHeight:spiderModelHalfHeight
   });
 
-  syncTutorialSpiderFromGameplayModel(true);
-  syncMenuSpiderFromGameplayModel();
+  // Re-apply the current setting after the normal model has loaded. The
+  // warning-screen toggle may have been used while this asset was pending.
+  applyArachnophobiaVisual();
 
   spiderLoadStarted=false;
 
@@ -9153,7 +9302,7 @@ function showBetaCompletionScreen({broadcast=true}={}){
   return true;
 }
 
-function beginVictoryEnding({broadcast=true,demo=false}={}){
+function beginVictoryEnding({broadcast=true,demo=false,earlyCredits=false}={}){
   if(demo){
     showBetaCompletionScreen({broadcast});
     return;
@@ -9186,7 +9335,7 @@ function beginVictoryEnding({broadcast=true,demo=false}={}){
   crosshair.style.display="none";
   overlay.classList.add("hidden");
 
-  if(broadcast) multiplayer.broadcastWorldEvent(demo?"demo_complete":"game_victory","ending",{});
+  if(broadcast) multiplayer.broadcastWorldEvent(demo?"demo_complete":"game_victory","ending",{earlyCredits:Boolean(earlyCredits)});
   audio.start();
 
   if(!victoryOverlay){
@@ -9231,9 +9380,9 @@ function beginVictoryEnding({broadcast=true,demo=false}={}){
     victoryOverlay.innerHTML=[
       '<section class="victorySplash" aria-live="polite">',
       '<h1>GATE SYSTEM<br><em>ONLINE</em></h1>',
-      '<p class="victoryLead">Three signal relays synchronized. Eight breakers reset. The maintenance gate is receiving power.</p>',
+      '<p class="victoryLead">The pocket compass is recovered. Two backup generators are running. Eight breakers are reset and the maintenance gate is receiving power.</p>',
       '<div class="victoryReadout">',
-      '<div class="readoutCell"><span class="readoutLabel">SIGNAL RELAYS</span><span class="readoutValue">03 / 03  &nbsp; ONLINE</span></div>',
+      '<div class="readoutCell"><span class="readoutLabel">BACKUP GENERATORS</span><span class="readoutValue">02 / 02  &nbsp; ONLINE</span></div>',
       '<div class="readoutCell"><span class="readoutLabel">BREAKER CIRCUIT</span><span class="readoutValue">08 / 08  &nbsp; RESTORED</span></div>',
       '</div>',
       '</section>',
@@ -9265,10 +9414,10 @@ function beginVictoryEnding({broadcast=true,demo=false}={}){
   const title=victoryOverlay.querySelector(".victorySplash h1");
   const lead=victoryOverlay.querySelector(".victoryLead");
   const readout=victoryOverlay.querySelector(".victoryReadout");
-  if(title)title.innerHTML=demo?"GATE SYSTEM<br><em>ONLINE</em>":"EXIT ROUTE<br><em>CONFIRMED</em>";
-  if(lead)lead.textContent=demo?"Three signal relays synchronized. Eight breakers reset. The maintenance gate is receiving power.":"You reached the end of the signal. The route out is clear.";
+  if(title)title.innerHTML=earlyCredits?"BUILD COMPLETE<br><em>FOR NOW</em>":demo?"GATE SYSTEM<br><em>ONLINE</em>":"EXIT ROUTE<br><em>CONFIRMED</em>";
+  if(lead)lead.textContent=earlyCredits?"The outer maintenance route is sealed for this build. Thanks for playing DeepSeeker.":demo?"The pocket compass is recovered. Two backup generators are running. Eight breakers are reset and the maintenance gate is receiving power.":"You reached the end of the signal. The route out is clear.";
   if(readout)readout.hidden=!demo;
-  victoryOverlay.setAttribute("aria-label",demo?"Demo complete. Signal relays and breaker circuit restored.":"Game complete. Exit route confirmed.");
+  victoryOverlay.setAttribute("aria-label",earlyCredits?"Current build complete. Credits follow.":demo?"Demo complete. Backup generators and breaker circuit restored.":"Game complete. Exit route confirmed.");
 
   const activeOverlay=victoryOverlay;
   requestAnimationFrame(()=>{
@@ -9468,19 +9617,10 @@ const STORY = [
 
 
 
-function applyStoryStage(index, announce=true){
+function applyStoryStage(index){
   storyStage=index;
   const entry=STORY[storyStage];
   objective.textContent=entry.objective;
-
-  if(announce && storyStage>0){
-    showSignalGlitch(
-      entry.title==="DEEPSEEKER FILE 01" ? "FILE FOUND" : "UNKNOWN TRANSMISSION",
-      entry.text,
-      4200
-    );
-    eventText.style.opacity="0";
-  }
 }
 
 function updateStoryProgress(){
@@ -9494,7 +9634,7 @@ function updateStoryProgress(){
     nextStage++;
   }
   if(nextStage!==storyStage){
-    applyStoryStage(nextStage,true);
+    applyStoryStage(nextStage);
   }
   updateMissionObjective();
 
@@ -9510,29 +9650,29 @@ function updateStoryProgress(){
 
 function updateEquipmentStatus(){
   if(!equipmentStatus)return;
-  const available=Boolean(gameStarted&&radioCollected);
+  const available=Boolean(gameStarted&&compassCollected);
   equipmentStatus.hidden=!available;
   if(!available)return;
-  equipmentStatus.textContent=equippedTool==="radio"
-    ?"SIGNAL RADIO · R TO TUNE · Q TO SWITCH TO FLASHLIGHT"
-    :"FLASHLIGHT · Q TO SWITCH TO RADIO";
+  equipmentStatus.textContent=equippedTool==="compass"
+    ?"POCKET COMPASS · Q TO SWITCH TO FLASHLIGHT"
+     :"FLASHLIGHT · Q TO SWITCH TO POCKET COMPASS";
 }
 
 function setEquippedTool(tool,{turnOnFlashlight=true}={}){
-  if(tool==="radio"&&!radioCollected)return false;
-  equippedTool=tool==="radio"?"radio":"flashlight";
-  if(equippedTool==="radio"){
+  if(tool==="compass"&&!compassCollected)return false;
+  equippedTool=tool==="compass"?"compass":"flashlight";
+  if(equippedTool==="compass"){
     const wasOn=flashlightOn;
     flashlightOn=false;
     player.setFlashlightVisual(false);
     player.proceduralArmFlashlight.visible=false;
-    setFirstPersonArmsVisible(false);
-    radioViewmodel.visible=true;
+    setFirstPersonArmsVisible(true);
+    compassViewmodel.visible=true;
     flashlight.intensity=0;
     flashlight.visible=false;
     if(wasOn)multiplayer.sendState(true);
   }else{
-    radioViewmodel.visible=false;
+    compassViewmodel.visible=false;
     player.proceduralArmFlashlight.visible=true;
     setFirstPersonArmsVisible(true);
     if(turnOnFlashlight&&battery>0)flashlightOn=true;
@@ -9540,16 +9680,16 @@ function setEquippedTool(tool,{turnOnFlashlight=true}={}){
     flashlight.visible=flashlightOn&&battery>0;
     if(turnOnFlashlight)multiplayer.sendState(true);
   }
-  drawHandheldRadioRadar(true);
+  updatePocketCompass(true);
   updateEquipmentStatus();
   return true;
 }
 
-function syncRadioPickupFromMission(){
+function syncCompassPickupFromMission(){
   if(!missionState.relays[0])return;
-  if(!radioCollected){
-    radioCollected=true;
-    if(gameStarted)setEquippedTool("radio",{turnOnFlashlight:false});
+  if(!compassCollected){
+    compassCollected=true;
+    if(gameStarted)setEquippedTool("compass",{turnOnFlashlight:false});
     else updateEquipmentStatus();
   }else updateEquipmentStatus();
 }
@@ -9558,7 +9698,7 @@ function toggleFlashlight(){
   flashlightOn=!flashlightOn;
   player.proceduralArmFlashlight.visible=true;
   setFirstPersonArmsVisible(true);
-  radioViewmodel.visible=false;
+  compassViewmodel.visible=false;
   equippedTool="flashlight";
   player.setFlashlightVisual(flashlightOn);
   updateEquipmentStatus();
@@ -9568,16 +9708,6 @@ function toggleFlashlight(){
     setHouseTutorialStage(7);
   }
 }
-function showHouseIntroTransmission(){
-  if(houseIntroMessageShown)return;
-  houseIntroMessageShown=true;
-  showSignalGlitch(
-    "UNKNOWN TRANSMISSION",
-    "You are in the Backrooms. Have a look around. Press F to try your flashlight.",
-    4200
-  );
-}
-
 function setAdminStatus(message){
   if(adminAuthStatus) adminAuthStatus.textContent=message;
   if(adminPanelStatus) adminPanelStatus.textContent=message;
@@ -10283,7 +10413,7 @@ function teleportAdminToExit(){
 
 
 
-function teleportAdminToRadio(){
+function teleportAdminToCompass(){
   if(!adminUnlocked)return;
   if(!gameStarted||gameEnded){
     setAdminStatus("START A GAME BEFORE TELEPORTING");
@@ -10296,7 +10426,7 @@ function teleportAdminToRadio(){
   if(houseMode)setHouseMode(false,{announceFall:false});
   setAdminFlyEnabled(false);
   if(!storyMissionWorld){
-    setAdminStatus("RADIO RELAY IS NOT READY");
+    setAdminStatus("COMPASS PICKUP IS NOT READY");
     return;
   }
 
@@ -10304,7 +10434,7 @@ function teleportAdminToRadio(){
   void storyMissionWorld.build();
   const relay=storyMissionWorld.getRelayLocations().find(item=>item.id===0);
   if(!relay){
-    setAdminStatus("FIELD RADIO LOCATION NOT FOUND");
+    setAdminStatus("POCKET COMPASS LOCATION NOT FOUND");
     return;
   }
   const centerCX=Math.floor(relay.x/CHUNK_SIZE);
@@ -10321,7 +10451,7 @@ function teleportAdminToRadio(){
     tutorialActive:false,poolroomsActive:false,missionVisible:true
   });
 
-  // Find a clear spot facing the radio so the teleport never lands inside a wall.
+  // Find a clear spot facing the compass so the teleport never lands inside a wall.
   let spawn=null;
   for(let radius=3.25;radius<=14.0&&!spawn;radius+=1.25){
     for(let step=0;step<32;step++){
@@ -10332,7 +10462,7 @@ function teleportAdminToRadio(){
     }
   }
   if(!spawn){
-    setAdminStatus("NO CLEAR SPACE NEAR RADIO — TRY AGAIN");
+    setAdminStatus("NO CLEAR SPACE NEAR COMPASS — TRY AGAIN");
     return;
   }
 
@@ -10361,9 +10491,9 @@ function teleportAdminToRadio(){
   closeAdminAccess();
   crosshair.style.display="none";
   player.lock();
-  eventText.textContent="ADMIN TELEPORT · FIELD RADIO AHEAD";
+  eventText.textContent="ADMIN TELEPORT · POCKET COMPASS AHEAD";
   eventText.style.opacity="1";
-  setTimeout(()=>{if(eventText.textContent==="ADMIN TELEPORT · FIELD RADIO AHEAD")eventText.style.opacity="0";},2200);
+  setTimeout(()=>{if(eventText.textContent==="ADMIN TELEPORT · POCKET COMPASS AHEAD")eventText.style.opacity="0";},2200);
 }
 
 // NEW GAME uses the document-level capture handler above so the menu can safely rebuild its DOM.
@@ -10492,9 +10622,9 @@ function runAdminCommand(){
   if(glitchMatch){
     const supplied=String(glitchMatch[1]||"");
     const [headlineInput,...messageParts]=supplied.split("|");
-    const headline=headlineInput.trim()||"UNKNOWN TRANSMISSION";
+    const headline=headlineInput.trim()||"MANUAL SIGNAL TEST";
     const detail=messageParts.join("|").trim()||
-      (supplied.trim()?"MANUAL FIELD TRANSMISSION // SIGNAL ACQUIRED":"MANUAL ADMIN TEST // TRANSMISSION CHANNEL OPEN");
+      (supplied.trim()?"MANUAL FIELD SIGNAL // SIGNAL ACQUIRED":"MANUAL ADMIN SIGNAL TEST");
     showSignalGlitch(headline,detail,6500);
     adminPanelStatus.textContent="TRANSMISSION DISPLAYED · LOCAL ONLY";
     return;
@@ -10517,7 +10647,7 @@ adminFlyButton.addEventListener("click",()=>{
   player.lock();
 });
 adminTeleportExitButton.addEventListener("click",teleportAdminToExit);
-adminTeleportRadioButton.addEventListener("click",teleportAdminToRadio);
+adminTeleportCompassButton.addEventListener("click",teleportAdminToCompass);
 adminSpiderChaseButton.addEventListener("click",()=>{
   if(!adminUnlocked)return;
   if(!gameStarted){adminPanelStatus.textContent="START A GAME FIRST";return;}
@@ -10567,7 +10697,7 @@ function hideControls(){
 player.attach();
 if(hudRight) hudRight.style.display="none";
 prompt.textContent="READY — START A GAME";
-applyStoryStage(0,false);
+applyStoryStage(0);
 
 overlay.addEventListener("click",(e)=>{
   if(e.target!==overlay) return;
@@ -10734,16 +10864,13 @@ document.addEventListener("keydown",e=>{
       return;
     }
   }else if(e.code==="KeyF" && gameStarted && !controlsOpen){
-    if(equippedTool==="radio")setEquippedTool("flashlight",{turnOnFlashlight:false});
+    if(equippedTool==="compass")setEquippedTool("flashlight",{turnOnFlashlight:false});
     toggleFlashlight();
   }else if(e.code==="KeyQ" && !e.repeat && gameStarted && !controlsOpen){
-    if(radioCollected){
+    if(compassCollected){
       e.preventDefault();
-      setEquippedTool(equippedTool==="radio"?"flashlight":"radio");
+      setEquippedTool(equippedTool==="compass"?"flashlight":"compass");
     }
-  }else if(e.code==="KeyR" && !e.repeat && gameStarted && !controlsOpen && radioCollected && equippedTool==="radio"){
-    e.preventDefault();
-    cycleRadioChannel();
   }else if(e.code==="KeyM" && !controlsOpen){
     muted=audio.toggleMute();
   }else if(e.code==="KeyN" && !e.repeat){
@@ -10811,30 +10938,32 @@ function restoreSpiderAuthoritySnapshot(snapshot){
   if(!snapshot||snapshot.schemaVersion!==1||!snapshot.active||!snapshot.hunter||!snapshot.surface)return false;
   if(String(snapshot.authorityId||"")===String(multiplayer.playerId||""))return false;
   if(!normalSpiderHunter.restoreState(snapshot.hunter))return false;
-  if(!spiderSurfaceController.restoreState(snapshot.surface))return false;
-  if(spiderWallCrawlGait&&snapshot.wallGait){
-    if(!spiderWallCrawlGait.restoreState(snapshot.wallGait))return false;
-  }else{
-    spiderWallCrawlGait?.reset();
-  }
-  spiderEntity.position.set(snapshot.x,snapshot.y,snapshot.z);
-  spiderEntity.rotation.set(snapshot.rotationX,snapshot.rotationY,snapshot.rotationZ);
-  spiderEntity.scale.setScalar(snapshot.scale);
+  // Never restore legacy wall/ceiling traversal snapshots into the ground-only
+  // spider behavior used by this build.
+  spiderSurfaceController.reset();
+  spiderWallCrawlGait?.reset();
+  spiderSurfaceGait?.reset();
+  const legacySurfacePose=["climbing","ceiling-stalk","retreat-climb","retreat-ceiling","pounce","retreating"].includes(snapshot.behavior);
+  spiderEntity.position.set(snapshot.x,SPIDER_GROUND_OFFSET,snapshot.z);
+  spiderEntity.rotation.set(0,snapshot.rotationY,0);
+  spiderEntity.scale.setScalar(1);
   spiderEntity.visible=true;
   spiderActive=true;
-  spiderBehaviorState=snapshot.caught&&!snapshot.remoteCatch
+  spiderBehaviorState=legacySurfacePose
     ? (snapshot.hunter.mode==="hidden"?"idle":"chase")
-    : snapshot.behavior;
-  spiderWantedState=snapshot.animation;
+    : snapshot.caught&&!snapshot.remoteCatch
+      ? (snapshot.hunter.mode==="hidden"?"idle":"chase")
+      : snapshot.behavior;
+  spiderWantedState=legacySurfacePose?"chase":snapshot.animation;
   spiderAnimationSequence=snapshot.animationSequence;
   spiderBehaviorTime=snapshot.behaviorTime;
   spiderEncounterWasTriggered=snapshot.encounterWasTriggered;
-  spiderAmbushAttempted=snapshot.ambushAttempted;
+  spiderAmbushAttempted=false;
   spiderChaseStartedAt=null;
-  spiderAfterDodge=snapshot.afterDodge;
+  spiderAfterDodge=legacySurfacePose?false:snapshot.afterDodge;
   spiderChaseDuration=Math.max(SPIDER_CHASE_MIN_TIME,snapshot.chaseDuration||SPIDER_CHASE_MIN_TIME);
   spiderSelectedTargetId=snapshot.targetId;
-  spiderPounceTargetId=snapshot.pounceTargetId;
+  spiderPounceTargetId=legacySurfacePose?null:snapshot.pounceTargetId;
   const migratedCatchElapsed=snapshot.remoteCatch?Math.min(
     SPIDER_CAUGHT_FREEZE_TIME,
     snapshot.remoteCatch.elapsed+
@@ -10859,10 +10988,10 @@ function restoreSpiderAuthoritySnapshot(snapshot){
     spiderCaughtElapsed=0;
     spiderCaughtFreezeTimer=0;
   }
-  spiderPounceTargetId=snapshot.pounceTargetId;
+  spiderPounceTargetId=legacySurfacePose?null:snapshot.pounceTargetId;
   spiderTargetRefreshElapsed=0;
   spiderSyncNeedsInitial=true;
-  setSpiderAnimation(snapshot.animation,true);
+  setSpiderAnimation(legacySurfacePose?"chase":snapshot.animation,true);
   return true;
 }
 
@@ -11012,48 +11141,47 @@ function applyRemoteSpiderSnapshot(dt){
   }
 
   spiderActive=true;
-  spiderBehaviorState=snapshot.behavior;
-  spiderJumpscareTimer=snapshot.jumpscareTimer;
+  const legacySurfacePose=["climbing","ceiling-stalk","retreat-climb","retreat-ceiling","pounce","retreating"].includes(snapshot.behavior);
+  spiderBehaviorState=legacySurfacePose?"chase":snapshot.behavior;
+  spiderJumpscareTimer=legacySurfacePose?0:snapshot.jumpscareTimer;
   spiderCaughtFreezeTimer=0;
   if(!localSpiderCatchState)player.movementFrozen=false;
 
   if(!remoteSpiderPositionInitialized){
-    spiderEntity.position.set(snapshot.x,snapshot.y,snapshot.z);
-    spiderEntity.rotation.set(snapshot.rotationX,snapshot.rotationY,snapshot.rotationZ||0);
+    spiderEntity.position.set(snapshot.x,SPIDER_GROUND_OFFSET,snapshot.z);
+    spiderEntity.rotation.set(0,snapshot.rotationY,0);
     remoteSpiderPositionInitialized=true;
   }else{
     const alpha=1-Math.exp(-20*Math.max(0,dt));
-    spiderEntity.position.lerp(new THREE.Vector3(snapshot.x,snapshot.y,snapshot.z),alpha);
+    spiderEntity.position.lerp(new THREE.Vector3(snapshot.x,SPIDER_GROUND_OFFSET,snapshot.z),alpha);
     const deltaYaw=THREE.MathUtils.euclideanModulo(
       snapshot.rotationY-spiderEntity.rotation.y+Math.PI,
       Math.PI*2
     )-Math.PI;
     spiderEntity.rotation.y+=deltaYaw*alpha;
-    spiderEntity.rotation.x=THREE.MathUtils.lerp(spiderEntity.rotation.x,snapshot.rotationX,alpha);
-    spiderEntity.rotation.z=THREE.MathUtils.lerp(spiderEntity.rotation.z,snapshot.rotationZ||0,alpha);
+    spiderEntity.rotation.x=THREE.MathUtils.lerp(spiderEntity.rotation.x,0,alpha);
+    spiderEntity.rotation.z=THREE.MathUtils.lerp(spiderEntity.rotation.z,0,alpha);
   }
-  spiderEntity.scale.setScalar(snapshot.scale);
+  spiderEntity.scale.setScalar(1);
   spiderEntity.visible=true;
   const snapshotIsNew=remoteSpiderSnapshotReceivedAt!==remoteSpiderAnimationSyncAt;
   if(snapshotIsNew){
     remoteSpiderAnimationSyncAt=remoteSpiderSnapshotReceivedAt;
-    if(spiderWallCrawlGait&&snapshot.wallGait){
-      spiderWallCrawlGait.restoreState(snapshot.wallGait);
-    }else{
-      spiderWallCrawlGait?.reset();
-    }
+    spiderWallCrawlGait?.reset();
+    spiderSurfaceGait?.reset();
+    const remoteAnimation=legacySurfacePose?"chase":snapshot.animation;
     const sequenceChanged=snapshot.animationSequence!==remoteSpiderAnimationSequence;
-    if(snapshot.animation==="static"){
+    if(remoteAnimation==="static"){
       if(spiderAnimationState || spiderWantedState!=="stalk"){
         spiderMixer?.stopAllAction();
         spiderAnimationState="";
         spiderWantedState="stalk";
       }
     }else{
-      if(sequenceChanged || spiderWantedState!==snapshot.animation || !spiderAnimationState){
-        setSpiderAnimation(snapshot.animation,sequenceChanged);
+      if(sequenceChanged || spiderWantedState!==remoteAnimation || !spiderAnimationState){
+        setSpiderAnimation(remoteAnimation,sequenceChanged);
       }
-      const clipName=SPIDER_ANIMATION_ALIAS[snapshot.animation]||snapshot.animation;
+      const clipName=SPIDER_ANIMATION_ALIAS[remoteAnimation]||remoteAnimation;
       const action=spiderActions.get(clipName);
       if(action && Number.isFinite(snapshot.animationTime)){
         const targetTime=THREE.MathUtils.clamp(
@@ -11392,7 +11520,8 @@ function animate(){
       : Infinity
   });
 
-  drawHandheldRadioRadar();
+  updateGeneratorRepairMinigame(dt);
+  updatePocketCompass();
   if(flashlightOn && battery>0){
     battery=Math.max(0,battery-dt*.30);
   }else{
@@ -11458,7 +11587,7 @@ function animate(){
   if(spiderCaughtFlashlightOverride){
     player.proceduralArmFlashlight.visible=true;
     setFirstPersonArmsVisible(true);
-    radioViewmodel.visible=false;
+    compassViewmodel.visible=false;
   }
   // The beam now follows the hand-held torch rather than a camera-center fill.
   // Keep beam range and aim stable. Wall-hit occlusion was changing the
@@ -11771,6 +11900,16 @@ function animate(){
               let normal=spiderSurfaceController.wallNormal.clone().normalize();
               let forward=new THREE.Vector3(0,1,0);
               let planePoint=spiderSurfaceController.wallSurfacePoint;
+              if(surfacePhase==="wall"){
+                // Step the feet along the pursuit direction so the climb reads
+                // as continuous movement toward the player, not a fixed climb.
+                const pursuit=spiderSurfaceController.wallPursuitDir;
+                if(pursuit.lengthSq()>1e-6){
+                  forward.copy(pursuit).addScaledVector(normal,-pursuit.dot(normal));
+                  if(forward.lengthSq()<1e-8)forward.set(0,1,0);
+                  forward.normalize();
+                }
+              }
               if(surfacePhase==="corner"){
                 const t=THREE.MathUtils.clamp(
                   spiderSurfaceController.elapsed/spiderSurfaceController.cornerDuration,0,1
@@ -11899,31 +12038,6 @@ function animate(){
             }
             if(normalSpiderHunter.mode==="hunt"||normalSpiderHunter.mode==="enrage"){
               spiderEncounterWasTriggered=true;
-              if(!Number.isFinite(spiderChaseStartedAt))spiderChaseStartedAt=t;
-              const chaseElapsed=Math.max(0,t-spiderChaseStartedAt);
-              if(shouldStartSpiderSurfaceAmbush({
-                mode:normalSpiderHunter.mode,
-                elapsed:chaseElapsed,
-                delay:SPIDER_SURFACE_AMBUSH_DELAY,
-                alreadyAttempted:spiderAmbushAttempted
-              })){
-                if(spiderSurfaceController.startAmbush()){
-                  spiderAmbushAttempted=true;
-                  spiderBehaviorTime=0;spiderBehaviorState="climbing";
-                  spiderRevealLight.visible=false;spiderRevealLight.intensity=0;setSpiderAnimation("walk");
-                }else{
-                  // No wall is currently within reach. Keep the actual hunter
-                  // chase active and retry shortly instead of falling back to
-                  // an endless floor-level "climb".
-                  spiderAmbushAttempted=false;
-                  spiderChaseStartedAt=t-SPIDER_SURFACE_AMBUSH_DELAY+
-                    SPIDER_SURFACE_AMBUSH_RETRY_DELAY;
-                }
-              }
-            }else if(!spiderAmbushAttempted){
-              // Losing sight breaks the continuous chase; start the delay afresh
-              // when the hunter reacquires the player.
-              spiderChaseStartedAt=null;
             }
             const caughtX=huntInfo.target.pos.x,caughtZ=huntInfo.target.pos.z;
             const caughtDistance=normalSpiderHunter.distanceToHitbox(caughtX,caughtZ);
@@ -11996,7 +12110,9 @@ function animate(){
       // Clients only interpolate the authority's snapshot; AI stays host-owned.
       normalSpiderHunter.visualRig.root.visible=false;
       normalSpiderHunter.step(dt);
-      const remoteSurface=remoteSpiderSnapshot?.surface;
+      // The remote spider is ground-bound in this build; ignore legacy
+      // wall/ceiling snapshot phases from older clients.
+      const remoteSurface=null;
       const remotePhase=remoteSurface?.phase;
       if((remotePhase==="wall"||remotePhase==="corner")&&!arachnophobiaMode){
         spiderMixer?.stopAllAction();
