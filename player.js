@@ -414,6 +414,12 @@ export class Player {
     updateLens(this.characterFlashlightLens);
     updateLens(this.proceduralArmFlashlightLens);
 
+    const emitter=this.proceduralArmFlashlight?.userData?.emitter;
+    if(emitter?.material){
+      emitter.material.emissive.set(on?0x9b7b42:0x000000);
+      emitter.material.emissiveIntensity=on?.42:0;
+    }
+
     // The hidden world-space rig never supplies first-person rendering.
     if(this.characterFlashlight) this.characterFlashlight.visible=false;
   }
