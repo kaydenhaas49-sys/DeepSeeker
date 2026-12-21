@@ -30,7 +30,7 @@ import {
 import { normalizeSpiderSnapshot } from "./spiderSnapshot.js";
 import { isTextEntryTarget, shouldCancelPendingCaveLoad } from "./keyboardInput.js?v=20261203-admin-keyboard-routing";
 import { ADMIN_CAVE_TEST_MAP_FBX_URL, AdminCaveTestMapCollision, applyAdminCaveTextures, findAdminCaveBridgePlacement, prepareAdminCaveTestMapScene } from "./adminCaveTestMap.js?v=20261209-bvh-groups-fix";
-import { StoryMissionWorld, createPocketCompassModel } from "./storyMission.js?v=20261220-aircad-compass";
+import { StoryMissionWorld, createPocketCompassModel } from "./storyMission.js?v=20261221-physical-pocket-compass-aircad";
 import { evaluateGeneratorSkillCheck, createGeneratorSkillZone, GENERATOR_SKILL_CHECK_CONFIG } from "./generatorSkillCheck.js?v=20261220-generator-check";
 
 let arachnophobiaMode=getArachnophobiaMode();
