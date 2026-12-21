@@ -310,7 +310,7 @@ export function createPocketCompassModel() {
   roseGroup.add(dial);
 
   // Raised brass retaining bezel and individual fasteners.
-  addHorizontalRing("CompassBrassBezel", 0.164, 0.009, 0.076, agedBrass);
+  addHorizontalRing("PocketCompassBrassBezel", 0.164, 0.009, 0.076, agedBrass);
   addHorizontalRing("CompassInnerBead", 0.153, 0.0018, 0.079, brightBrass);
   for (let i = 0; i < 8; i++) {
     const angle = (i / 8) * Math.PI * 2;
