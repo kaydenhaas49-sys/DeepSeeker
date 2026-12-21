@@ -1896,85 +1896,52 @@ function ensureGeneratorRepairUi(){
   if(generatorRepairUi)return generatorRepairUi;
   const overlay=document.createElement("div");
   overlay.id="generatorRepairMinigame";
+  overlay.setAttribute("aria-label","Generator timing check");
   overlay.style.cssText=[
     "position:fixed","inset:0","z-index:99970","display:none",
-    "align-items:center","justify-content:center","padding:20px",
-    "background:rgba(3,7,5,.80)","backdrop-filter:blur(6px)",
-    "pointer-events:auto","font-family:system-ui,sans-serif"
+    "align-items:center","justify-content:center",
+    "background:rgba(0,0,0,.58)","pointer-events:auto"
   ].join(";");
-  const panel=document.createElement("section");
-  panel.style.cssText=[
-    "width:min(440px,calc(100vw - 32px))","box-sizing:border-box",
-    "padding:22px","border:1px solid rgba(165,190,151,.42)",
-    "background:linear-gradient(160deg,rgba(20,27,21,.98),rgba(5,9,6,.98))",
-    "color:#e1e6d6","box-shadow:0 22px 90px rgba(0,0,0,.72)",
-    "border-radius:10px","text-align:center"
-  ].join(";");
-  const eyebrow=document.createElement("div");
-  eyebrow.textContent="FIELD MAINTENANCE · LIVE CONTACT";
-  eyebrow.style.cssText="font:11px/1.4 monospace;letter-spacing:2px;color:#9db28e;";
-  const title=document.createElement("h2");
-  title.textContent="REPAIR GENERATOR";
-  title.style.cssText="margin:7px 0 4px;font:700 23px/1.15 monospace;letter-spacing:1px;color:#edf0df;";
-  const subtitle=document.createElement("p");
-  subtitle.textContent="Tap SPACE when the needle crosses the green contact arc.";
-  subtitle.style.cssText="margin:0 auto 14px;max-width:340px;color:#aeb8a6;font:13px/1.45 system-ui,sans-serif;";
-  const progress=document.createElement("div");
-  progress.style.cssText="margin:0 0 13px;color:#d5c79c;font:700 12px/1.4 monospace;letter-spacing:1.5px;";
   const dial=document.createElement("div");
+  dial.setAttribute("role","button");
+  dial.setAttribute("tabindex","0");
+  dial.setAttribute("aria-label","Timing check. Press Space or tap when the needle crosses the highlighted arc.");
   dial.style.cssText=[
-    "position:relative","width:206px","height:206px","margin:0 auto 14px",
-    "border-radius:50%","border:2px solid #64715c",
-    "background:radial-gradient(circle,#18221a 0 53%,#0a100c 54% 69%,#253329 70% 72%,#080d09 73%)",
-    "box-shadow:inset 0 0 22px rgba(0,0,0,.8),0 0 24px rgba(94,127,87,.12)"
+    "position:relative","width:min(224px,58vw)","height:min(224px,58vw)",
+    "border-radius:50%","border:3px solid #536052",
+    "background:radial-gradient(circle,#111913 0 61%,#090e0b 62% 100%)",
+    "box-shadow:0 10px 42px rgba(0,0,0,.72),inset 0 0 18px rgba(0,0,0,.9)",
+    "cursor:pointer","touch-action:manipulation","outline:none"
   ].join(";");
-  const ticks=document.createElement("div");
-  ticks.style.cssText="position:absolute;inset:7px;border-radius:50%;border:1px dashed rgba(173,190,152,.35);";
   const zone=document.createElement("div");
-  zone.style.cssText="position:absolute;inset:0;border-radius:50%;pointer-events:none;";
+  zone.style.cssText=[
+    "position:absolute","inset:0","border-radius:50%",
+    "pointer-events:none",
+    "mask:radial-gradient(circle,transparent 0 65%,#000 67% 79%,transparent 81%)",
+    "-webkit-mask:radial-gradient(circle,transparent 0 65%,#000 67% 79%,transparent 81%)"
+  ].join(";");
   const needle=document.createElement("div");
   needle.style.cssText=[
-    "position:absolute","left:50%","top:50%","width:4px","height:83px",
-    "border-radius:4px","background:linear-gradient(180deg,#f3dd9a,#e39a51 70%,#8d4f32)",
-    "box-shadow:0 0 9px rgba(242,184,109,.5)",
-    "transform-origin:50% 100%","transform:translate(-50%,-100%) rotate(0deg)"
+    "position:absolute","left:50%","top:50%","width:3px","height:88px",
+    "border-radius:3px","background:linear-gradient(180deg,#f4edcf,#c9cbbd)",
+    "box-shadow:0 0 8px rgba(230,235,214,.45)",
+    "transform-origin:50% 100%",
+    "transform:translate(-50%,-100%) rotate(0deg)"
   ].join(";");
   const hub=document.createElement("div");
-  hub.style.cssText="position:absolute;left:50%;top:50%;width:17px;height:17px;transform:translate(-50%,-50%);border:2px solid #b9c39f;border-radius:50%;background:#263327;box-shadow:0 0 9px #000;";
-  const north=document.createElement("div");
-  north.textContent="N";
-  north.style.cssText="position:absolute;top:12px;left:50%;transform:translateX(-50%);font:700 12px monospace;color:#d4d9b3;";
-  dial.append(ticks,zone,needle,hub,north);
-  const status=document.createElement("div");
-  status.style.cssText="min-height:21px;margin:5px 0 13px;color:#b6c8a8;font:700 12px/1.5 monospace;letter-spacing:1px;";
-  const controls=document.createElement("div");
-  controls.style.cssText="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;";
-  const hitButton=document.createElement("button");
-  hitButton.type="button";
-  hitButton.textContent="SPACE · MAKE CONTACT";
-  hitButton.style.cssText=[
-    "min-height:42px","padding:0 18px","border:1px solid #9aab84",
-    "border-radius:6px","background:#71865f","color:#10170f",
-    "font:700 12px monospace","letter-spacing:1px","cursor:pointer"
+  hub.style.cssText=[
+    "position:absolute","left:50%","top:50%","width:11px","height:11px",
+    "transform:translate(-50%,-50%)","border:2px solid #d7dcc8",
+    "border-radius:50%","background:#303a32",
+    "box-shadow:0 0 8px rgba(0,0,0,.9)"
   ].join(";");
-  const cancelButton=document.createElement("button");
-  cancelButton.type="button";
-  cancelButton.textContent="CANCEL";
-  cancelButton.style.cssText=[
-    "min-height:42px","padding:0 16px","border:1px solid rgba(180,190,170,.35)",
-    "border-radius:6px","background:#171f19","color:#c5cdbd",
-    "font:700 12px monospace","letter-spacing:1px","cursor:pointer"
-  ].join(";");
-  hitButton.addEventListener("click",submitGeneratorSkillCheck);
-  cancelButton.addEventListener("click",closeGeneratorRepair);
-  controls.append(hitButton,cancelButton);
-  panel.append(eyebrow,title,subtitle,progress,dial,status,controls);
-  overlay.append(panel);
+  dial.append(zone,needle,hub);
+  dial.addEventListener("click",submitGeneratorSkillCheck);
+  overlay.append(dial);
   document.body.appendChild(overlay);
-  generatorRepairUi={overlay,title,progress,dial,zone,needle,status,hitButton,cancelButton};
+  generatorRepairUi={overlay,dial,zone,needle,hub};
   return generatorRepairUi;
 }
-
 function setNextGeneratorSkillZone(state){
   state.zoneCenter=createGeneratorSkillZone();
   state.pointerAngle=0;
