@@ -1,8 +1,7 @@
 // world.js — seeded RNG, chunk layout generation, chunk meshes, chunk manager.
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { createTextures } from "./textures.js?v=20261220-ruined-world-surfaces";
-import { generateRuinLayout } from "./worldRuin.js?v=20261220-ruin-layout";
+import { createTextures } from "./textures.js?v=20261030-finish-pass6";
 import { FINAL_HALLWAY_LAYOUT, canReleaseFinalHallway, isInsideFinalHallway, hasCrossedFinalHallwayExit } from "./finalHallway.js?v=20261130-ruined-metal-bridge";
 
 export const CELL = 4; // meters per grid cell
@@ -299,29 +298,6 @@ export class World {
         side: THREE.DoubleSide,
       }),
     };
-
-    // Shared, low-cost materials for deterministic ruined-world decoration.
-    // These meshes are visual only: they never enter wall collision or AI occlusion.
-    this.ruinUndercoatMaterial = new THREE.MeshStandardMaterial({
-      color: 0x34352f, roughness: 1, side: THREE.DoubleSide,
-    });
-    this.ruinPlasterMaterial = new THREE.MeshStandardMaterial({
-      color: 0x77766b, roughness: 1, side: THREE.DoubleSide,
-    });
-    this.ruinPaperMaterial = new THREE.MeshStandardMaterial({
-      color: 0x8c7c4d, roughness: 1, side: THREE.DoubleSide,
-    });
-    this.ruinVoidMaterial = new THREE.MeshStandardMaterial({
-      color: 0x11120f, roughness: 1, side: THREE.DoubleSide,
-    });
-    this.ruinCableMaterial = new THREE.MeshStandardMaterial({
-      color: 0x242620, roughness: 0.96, metalness: 0.12,
-    });
-    this.ruinRubbleMaterials = [
-      new THREE.MeshStandardMaterial({ color: 0x65645b, roughness: 1 }),
-      new THREE.MeshStandardMaterial({ color: 0x4b4b45, roughness: 1 }),
-      new THREE.MeshStandardMaterial({ color: 0x888477, roughness: 1 }),
-    ];
 
     // Shared fluorescent materials. Fixture meshes are per-chunk so they are
     // disposed with the chunk, while these materials are reused everywhere.
@@ -1273,148 +1249,10 @@ export class World {
       this.wallOccluders.push(wallMesh);
     }
 
-    this.buildRuinDressing(group,data,cx,cz);
     for(const room of (data.rooms||[])) this.buildProceduralRoom(group,room,cx,cz);
     group.userData.roomDoorStates=this.roomDoors.filter(door=>door.ownerChunk===group);
     this.buildCeilingFixtures(group,cx,cz);
     return group;
-  }
-
-  buildRuinDressing(group,data,cx,cz) {
-    const layout=generateRuinLayout({
-      cx,cz,seed:this.seed,walls:data.walls,cells:data.cells,
-    });
-    group.userData.ruinDecorative=true;
-    group.userData.ruinDecorationCount={
-      wallPatches:layout.wallDamage.length,
-      rubblePiles:layout.debris.length,
-      ceilingBreaks:layout.ceilingDamage.length,
-    };
-
-    const backingGeos=[],plasterGeos=[],paperGeos=[];
-    const rubbleGeos=[[],[],[]];
-    const ceilingVoidGeos=[],ceilingFragmentGeos=[],cableGeos=[];
-
-    const createRaggedPatch=(width,height,seed)=>{
-      const rng=mulberry32(seed>>>0);
-      const pointCount=8+Math.floor(rng()*4);
-      const shape=new THREE.Shape();
-      for(let i=0;i<pointCount;i++){
-        const angle=-Math.PI/2+(i/pointCount)*Math.PI*2;
-        const radius=.76+rng()*.36;
-        const x=Math.cos(angle)*width*.5*radius;
-        const y=Math.sin(angle)*height*.5*radius;
-        if(i===0)shape.moveTo(x,y);else shape.lineTo(x,y);
-      }
-      shape.closePath();
-      return new THREE.ShapeGeometry(shape,1);
-    };
-    const placeWallLayer=(geometry,damage,offsetX,offsetY,offsetNormal)=>{
-      geometry.translate(offsetX,offsetY,offsetNormal);
-      geometry.rotateY(damage.rotationY);
-      geometry.translate(damage.x,damage.y,damage.z);
-      return geometry;
-    };
-
-    for(const damage of layout.wallDamage){
-      const dark=createRaggedPatch(
-        damage.width*1.14,damage.height*1.12,damage.seed^0x51a7
-      );
-      backingGeos.push(placeWallLayer(dark,damage,0,0,.010));
-
-      const plaster=createRaggedPatch(
-        damage.width*.91,damage.height*.89,damage.seed^0x9a31
-      );
-      plasterGeos.push(placeWallLayer(plaster,damage,0,0,.022));
-
-      if(damage.paperFlake){
-        const rng=mulberry32(damage.seed^0x34d9);
-        const flakeWidth=damage.width*(.20+rng()*.17);
-        const flakeHeight=damage.height*(.11+rng()*.12);
-        const flake=createRaggedPatch(
-          flakeWidth,flakeHeight,damage.seed^0x71c3
-        );
-        paperGeos.push(placeWallLayer(
-          flake,damage,
-          (rng()-.5)*damage.width*.42,
-          (rng()-.5)*damage.height*.46,
-          .034
-        ));
-      }
-    }
-
-    for(const cluster of layout.debris){
-      for(const rock of cluster.rocks){
-        const geometry=new THREE.DodecahedronGeometry(1,0);
-        geometry.scale(rock.sx,rock.sy,rock.sz);
-        geometry.rotateX(rock.rx);
-        geometry.rotateY(rock.ry);
-        geometry.rotateZ(rock.rz);
-        geometry.translate(
-          cluster.x+rock.x,
-          rock.sy*.88,
-          cluster.z+rock.z
-        );
-        rubbleGeos[rock.material].push(geometry);
-      }
-    }
-
-    for(const damage of layout.ceilingDamage){
-      const opening=new THREE.BoxGeometry(damage.width,.085,damage.depth);
-      opening.rotateY(damage.rotationY);
-      opening.translate(damage.x,WALL_H-.008,damage.z);
-      ceilingVoidGeos.push(opening);
-
-      const rng=mulberry32(damage.seed^0x5c91);
-      for(let i=0;i<3;i++){
-        const width=.22+rng()*.38;
-        const depth=.12+rng()*.30;
-        const fragment=new THREE.BoxGeometry(width,.055,depth);
-        fragment.rotateY(damage.rotationY+(rng()-.5)*.35);
-        fragment.rotateZ((rng()-.5)*.12);
-        fragment.translate(
-          damage.x+(rng()-.5)*damage.width*1.08,
-          WALL_H-.095,
-          damage.z+(rng()-.5)*damage.depth*1.08
-        );
-        ceilingFragmentGeos.push(fragment);
-      }
-
-      if(damage.cableLength>0){
-        const cable=new THREE.CylinderGeometry(.018,.028,damage.cableLength,5);
-        cable.rotateX((rng()-.5)*.10);
-        cable.rotateZ((rng()-.5)*.10);
-        cable.translate(
-          damage.x+damage.cableOffsetX,
-          WALL_H-.13-damage.cableLength*.5,
-          damage.z+damage.cableOffsetZ
-        );
-        cableGeos.push(cable);
-      }
-    }
-
-    const mergeDecoration=(geometries,material,name)=>{
-      if(!geometries.length)return;
-      const merged=mergeGeometries(geometries,false);
-      for(const geometry of geometries)geometry.dispose();
-      if(!merged)return;
-      const mesh=new THREE.Mesh(merged,material);
-      mesh.name=name;
-      mesh.userData.decorativeRuin=true;
-      mesh.castShadow=false;
-      mesh.receiveShadow=true;
-      group.add(mesh);
-    };
-
-    mergeDecoration(backingGeos,this.ruinUndercoatMaterial,"ExposedWallUndercoat");
-    mergeDecoration(plasterGeos,this.ruinPlasterMaterial,"BrokenPlasterPatches");
-    mergeDecoration(paperGeos,this.ruinPaperMaterial,"PeeledWallpaperFragments");
-    for(let i=0;i<rubbleGeos.length;i++){
-      mergeDecoration(rubbleGeos[i],this.ruinRubbleMaterials[i],"CollapsedWallRubble");
-    }
-    mergeDecoration(ceilingVoidGeos,this.ruinVoidMaterial,"MissingCeilingPanels");
-    mergeDecoration(ceilingFragmentGeos,this.ruinPlasterMaterial,"BrokenCeilingFragments");
-    mergeDecoration(cableGeos,this.ruinCableMaterial,"ExposedHangingCables");
   }
 
   buildCeilingFixtures(group, cx, cz) {
