@@ -441,7 +441,7 @@ function buildRelayDevice(station, relay, baseMaterial) {
   const caution=new THREE.MeshStandardMaterial({
     color:0x98722e,roughness:.72,metalness:.12
   });
-  const screenTexture=makeRelayDisplayTexture(relay,false,0);
+  let screenTexture=makeRelayDisplayTexture(relay,false,0);
   const screenMat=screenTexture
     ?new THREE.MeshBasicMaterial({map:screenTexture,toneMapped:false})
     :panelMat;
@@ -487,7 +487,7 @@ function buildRelayDevice(station, relay, baseMaterial) {
     addDeviceMesh(root,"GeneratorFuelGaugeBezel",new THREE.CylinderGeometry(.078,.078,.025,18),
       edgeMetal,.10,.59,.49,[Math.PI/2,0,0]);
     addDeviceMesh(root,"GeneratorFuelGaugeFace",new THREE.CircleGeometry(.061,18),
-      panelMat,.10,.59,.508,[Math.PI/2,0,0]);
+      panelMat,.10,.59,.508);
     addDeviceMesh(root,"GeneratorStartButton",new THREE.CylinderGeometry(.045,.05,.035,16),
       amberLed,-.43,.38,.49,[Math.PI/2,0,0]);
     addDeviceMesh(root,"GeneratorStopButton",new THREE.CylinderGeometry(.045,.05,.035,16),
@@ -615,8 +615,8 @@ function buildRelayDevice(station, relay, baseMaterial) {
         root.userData.progress=repaired;
         if(screenTexture){
           screenTexture.dispose();
-          const nextTexture=makeRelayDisplayTexture(relay,online,repaired);
-          screenMat.map=nextTexture;
+          screenTexture=makeRelayDisplayTexture(relay,online,repaired);
+          screenMat.map=screenTexture;
           screenMat.needsUpdate=true;
         }
       }
