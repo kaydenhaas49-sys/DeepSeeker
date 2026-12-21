@@ -1920,6 +1920,13 @@ function ensureGeneratorRepairUi(){
     "mask:radial-gradient(circle,transparent 0 65%,#000 67% 79%,transparent 81%)",
     "-webkit-mask:radial-gradient(circle,transparent 0 65%,#000 67% 79%,transparent 81%)"
   ].join(";");
+  const greatZone=document.createElement("div");
+  greatZone.style.cssText=[
+    "position:absolute","inset:0","border-radius:50%",
+    "pointer-events:none",
+    "mask:radial-gradient(circle,transparent 0 65%,#000 67% 79%,transparent 81%)",
+    "-webkit-mask:radial-gradient(circle,transparent 0 65%,#000 67% 79%,transparent 81%)"
+  ].join(";");
   const needle=document.createElement("div");
   needle.style.cssText=[
     "position:absolute","left:50%","top:50%","width:3px","height:88px",
@@ -1935,11 +1942,11 @@ function ensureGeneratorRepairUi(){
     "border-radius:50%","background:#303a32",
     "box-shadow:0 0 8px rgba(0,0,0,.9)"
   ].join(";");
-  dial.append(zone,needle,hub);
+  dial.append(zone,greatZone,needle,hub);
   dial.addEventListener("click",submitGeneratorSkillCheck);
   overlay.append(dial);
   document.body.appendChild(overlay);
-  generatorRepairUi={overlay,dial,zone,needle,hub};
+  generatorRepairUi={overlay,dial,zone,greatZone,needle,hub};
   return generatorRepairUi;
 }
 function setNextGeneratorSkillZone(state){
@@ -2061,8 +2068,13 @@ function updateGeneratorRepairMinigame(dt){
   const start=state.zoneCenter-GENERATOR_SKILL_CHECK_CONFIG.successWindowDegrees;
   const width=GENERATOR_SKILL_CHECK_CONFIG.successWindowDegrees*2;
   ui.zone.style.background=
-    "conic-gradient(from "+start+"deg,transparent 0deg,rgba(103,177,112,.94) 0deg,"+
-    "rgba(103,177,112,.94) "+width+"deg,transparent "+width+"deg 360deg)";
+    "conic-gradient(from "+start+"deg,transparent 0deg,rgba(91,158,99,.90) 0deg,"+
+    "rgba(91,158,99,.90) "+width+"deg,transparent "+width+"deg 360deg)";
+  const greatStart=state.zoneCenter-GENERATOR_SKILL_CHECK_CONFIG.greatWindowDegrees;
+  const greatWidth=GENERATOR_SKILL_CHECK_CONFIG.greatWindowDegrees*2;
+  ui.greatZone.style.background=
+    "conic-gradient(from "+greatStart+"deg,transparent 0deg,rgba(223,213,151,.98) 0deg,"+
+    "rgba(223,213,151,.98) "+greatWidth+"deg,transparent "+greatWidth+"deg 360deg)";
   ui.needle.style.transform="translate(-50%,-100%) rotate("+state.pointerAngle+"deg)";
 }
 document.addEventListener("keydown",event=>{
