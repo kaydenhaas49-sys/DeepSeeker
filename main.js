@@ -1963,16 +1963,15 @@ function openGeneratorRepair(index){
     awaitingSince:0,
     retryAt:0,
     finishAt:0,
+    missedUntil:0,
     previousMovementFrozen:Boolean(player.movementFrozen)
   };
   player.movementFrozen=true;
   player.keys?.clear?.();
   interaction?.clear?.();
-  ui.title.textContent="REPAIR GENERATOR 0"+index;
-  ui.progress.textContent="REPAIR PROGRESS · "+progress+"/3";
-  ui.status.textContent="WAIT FOR THE NEEDLE · SPACE TO CONTACT";
-  ui.hitButton.disabled=false;
-  ui.hitButton.style.opacity="1";
+  ui.dial.style.borderColor="#536052";
+  ui.dial.style.opacity="1";
+  ui.zone.style.filter="none";
   ui.overlay.style.display="flex";
   return true;
 }
@@ -1990,18 +1989,18 @@ function submitGeneratorSkillCheck(){
   const state=generatorRepairState;
   if(!state||state.awaitingSync||state.finishAt)return false;
   const grade=evaluateGeneratorSkillCheck(state.pointerAngle,state.zoneCenter);
+  const ui=generatorRepairUi;
   if(grade==="miss"){
     state.retryAt=performance.now()+720;
-    state.awaitingSync=false;
-    if(generatorRepairUi)generatorRepairUi.status.textContent="MISSED CONTACT · RESETTING";
+    state.missedUntil=performance.now()+260;
+    if(ui)ui.dial.style.borderColor="#a34b40";
     return false;
   }
   state.awaitingSync=true;
   state.awaitingSince=performance.now();
-  if(generatorRepairUi){
-    generatorRepairUi.status.textContent=grade==="great"?"CLEAN CONTACT · SYNCHRONIZING":"STABLE CONTACT · SYNCHRONIZING";
-    generatorRepairUi.hitButton.disabled=true;
-    generatorRepairUi.hitButton.style.opacity=".48";
+  if(ui){
+    ui.dial.style.opacity=".58";
+    ui.dial.style.borderColor=grade==="great"?"#e0ce98":"#a8c697";
   }
   if(multiplayer.isWorldAuthority()){
     completeMissionGeneratorSkillCheck(state.index,{broadcast:true});
@@ -2015,50 +2014,57 @@ function updateGeneratorRepairMinigame(dt){
   const state=generatorRepairState;
   const ui=generatorRepairUi;
   if(!state||!ui)return;
+  const now=performance.now();
   const progress=Math.max(0,Math.min(3,Number(missionState.generatorProgress?.[state.index-1])||0));
-  ui.progress.textContent="REPAIR PROGRESS · "+progress+"/3";
+
   if(progress>state.lastProgress){
     state.lastProgress=progress;
     state.awaitingSync=false;
-    ui.hitButton.disabled=false;
-    ui.hitButton.style.opacity="1";
+    ui.dial.style.opacity="1";
     if(progress>=GENERATOR_SKILL_CHECK_CONFIG.requiredHits){
-      ui.status.textContent="GENERATOR ONLINE · CIRCUIT STABLE";
-      ui.hitButton.textContent="GENERATOR RESTORED";
-      ui.hitButton.disabled=true;
-      state.finishAt=performance.now()+1250;
+      ui.dial.style.borderColor="#a8c697";
+      ui.zone.style.filter="brightness(1.45)";
+      state.finishAt=now+450;
     }else{
-      ui.status.textContent="CONTACT HELD · NEXT CALIBRATION";
-      ui.hitButton.textContent="SPACE · MAKE CONTACT";
-      state.retryAt=performance.now()+420;
+      state.retryAt=now+360;
       setNextGeneratorSkillZone(state);
+      state.retryAt=now+360;
     }
   }
+
   if(progress>=GENERATOR_SKILL_CHECK_CONFIG.requiredHits){
-    if(state.finishAt&&performance.now()>=state.finishAt)closeGeneratorRepair();
+    if(state.finishAt&&now>=state.finishAt)closeGeneratorRepair();
     return;
   }
-  const now=performance.now();
+
   if(state.awaitingSync&&now-state.awaitingSince>2800){
     state.awaitingSync=false;
     state.retryAt=now+250;
-    ui.hitButton.disabled=false;
-    ui.hitButton.style.opacity="1";
-    ui.status.textContent="NO CONFIRMATION · TRY THE NEXT CONTACT";
+    ui.dial.style.opacity="1";
+    ui.dial.style.borderColor="#536052";
   }
+
+  if(state.missedUntil&&now>=state.missedUntil){
+    state.missedUntil=0;
+    ui.dial.style.borderColor="#536052";
+  }
+
   if(state.retryAt&&now>=state.retryAt&&!state.awaitingSync){
     setNextGeneratorSkillZone(state);
-    ui.status.textContent="WAIT FOR THE NEEDLE · SPACE TO CONTACT";
+    state.retryAt=0;
+    ui.dial.style.borderColor="#536052";
   }
-  state.pointerAngle=(state.pointerAngle+Math.max(0,dt)*GENERATOR_SKILL_CHECK_CONFIG.rotationSpeedDegrees)%360;
+
+  state.pointerAngle=(
+    state.pointerAngle+Math.max(0,dt)*GENERATOR_SKILL_CHECK_CONFIG.rotationSpeedDegrees
+  )%360;
   const start=state.zoneCenter-GENERATOR_SKILL_CHECK_CONFIG.successWindowDegrees;
   const width=GENERATOR_SKILL_CHECK_CONFIG.successWindowDegrees*2;
   ui.zone.style.background=
-    "conic-gradient(from "+start+"deg,transparent 0deg,rgba(113,171,105,.08) 0deg,rgba(113,171,105,.76) "+
-    width+"deg,transparent "+width+"deg 360deg)";
+    "conic-gradient(from "+start+"deg,transparent 0deg,rgba(103,177,112,.94) 0deg,"+
+    "rgba(103,177,112,.94) "+width+"deg,transparent "+width+"deg 360deg)";
   ui.needle.style.transform="translate(-50%,-100%) rotate("+state.pointerAngle+"deg)";
 }
-
 document.addEventListener("keydown",event=>{
   if(!generatorRepairState)return;
   if(event.code==="Space"||event.code==="Enter"){
