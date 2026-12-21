@@ -44,58 +44,57 @@ function addDeviceTube(parent, name, points, radius, material) {
 }
 
 function makeRelayDisplayTexture(relay, active=false, progress=0) {
-  const canvas = document.createElement("canvas");
-  canvas.width = 384;
-  canvas.height = 192;
-  const ctx = canvas.getContext("2d");
+  const canvas=document.createElement("canvas");
+  canvas.width=384;
+  canvas.height=192;
+  const ctx=canvas.getContext("2d");
   const isGenerator=relay.device==="generator";
   const completed=Math.max(0,Math.min(3,Number(progress)||0));
-  ctx.fillStyle = "#06100d";
+  ctx.fillStyle="#06100d";
   ctx.fillRect(0,0,canvas.width,canvas.height);
-  ctx.strokeStyle = isGenerator ? "#776244" : "#436957";
-  ctx.lineWidth = 5;
+  ctx.strokeStyle=isGenerator?"#38463a":"#436957";
+  ctx.lineWidth=5;
   ctx.strokeRect(7,7,370,178);
-  ctx.fillStyle = "#a7c99f";
-  ctx.font = "bold 24px monospace";
-  ctx.fillText(
-    relay.device === "compass" ? "POCKET COMPASS" :
-      isGenerator ? "DIESEL GENERATOR" : "RF TRANSMITTER",
-    20,38
-  );
-  ctx.fillStyle = "#d5ddc2";
-  ctx.font = "bold 34px monospace";
-  ctx.fillText(isGenerator ? "UNIT 0"+relay.id : "CH 0"+(relay.id+1),20,91);
-  ctx.fillStyle = active ? "#8bd39c" : (isGenerator ? "#e3b16e" : "#df9a54");
-  ctx.font = "bold 22px monospace";
-  ctx.fillText(
-    active ? (isGenerator ? "POWER ONLINE" : "SIGNAL LOCKED")
-      : (isGenerator ? "REPAIR "+completed+"/3" : "NO CARRIER"),
-    20,127
-  );
+
   if(isGenerator){
+    // No labels or decoration: three illuminated repair-state bars only.
+    const segmentWidth=82;
+    const gap=25;
+    const totalWidth=segmentWidth*3+gap*2;
+    const left=(canvas.width-totalWidth)/2;
     for(let i=0;i<3;i++){
-      ctx.fillStyle=i<completed?"#83c58d":"#344338";
-      ctx.fillRect(20+i*112,148,94,17);
-      ctx.strokeStyle="#809078";
-      ctx.lineWidth=1;
-      ctx.strokeRect(20+i*112,148,94,17);
+      const x=left+i*(segmentWidth+gap);
+      ctx.fillStyle=(active||i<completed)?"#83c58d":"#263329";
+      ctx.fillRect(x,76,segmentWidth,40);
+      ctx.strokeStyle="#53634f";
+      ctx.lineWidth=2;
+      ctx.strokeRect(x,76,segmentWidth,40);
     }
-    ctx.fillStyle="#60755e";
-    ctx.font="bold 12px monospace";
-    ctx.fillText(active?"OUTPUT STABLE":"CONTACT CALIBRATION",20,179);
+    ctx.beginPath();
+    ctx.arc(344,38,9,0,Math.PI*2);
+    ctx.fillStyle=active?"#83c58d":"#b46e3d";
+    ctx.fill();
   }else{
-    ctx.fillStyle = "#345a45";
+    ctx.fillStyle="#a7c99f";
+    ctx.font="bold 24px monospace";
+    ctx.fillText(relay.device==="compass"?"POCKET COMPASS":"RF TRANSMITTER",20,38);
+    ctx.fillStyle="#d5ddc2";
+    ctx.font="bold 34px monospace";
+    ctx.fillText("CH 0"+(relay.id+1),20,91);
+    ctx.fillStyle=active?"#8bd39c":"#df9a54";
+    ctx.font="bold 22px monospace";
+    ctx.fillText(active?"SIGNAL LOCKED":"NO CARRIER",20,127);
+    ctx.fillStyle="#345a45";
     for(let i=0;i<14;i++){
       const h=8+((i*17+relay.id*11)%30);
       ctx.fillRect(20+i*24,164-h,12,h);
     }
   }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
+  const texture=new THREE.CanvasTexture(canvas);
+  texture.colorSpace=THREE.SRGBColorSpace;
+  texture.anisotropy=4;
   return texture;
 }
-
 function makeDishGeometry(radius=0.23, depth=0.12, radialSegments=12, segments=28) {
   const positions=[];
   const indices=[];
@@ -409,163 +408,200 @@ export function createPocketCompassModel() {
 
 function buildRelayDevice(station, relay, baseMaterial) {
   const root=new THREE.Group();
-  root.name=relay.device==="compass" ? "PocketCompassPickup" : relay.device==="generator" ? "ProceduralBackupGenerator" : "DetailedSignalTransmitter";
+  root.name=relay.device==="compass"?"PocketCompassPickup":
+    relay.device==="generator"?"ProceduralBackupGenerator":"DetailedSignalTransmitter";
   station.add(root);
 
   if(relay.device==="compass"){
-    const compass = createPocketCompassModel();
+    const compass=createPocketCompassModel();
     root.add(compass.root);
     return {
       root,
-      roseGroup: compass.roseGroup,
-      needleGroup: compass.needleGroup,
-      setActive(active){
-        root.userData.collected = Boolean(active);
-      }
+      roseGroup:compass.roseGroup,
+      needleGroup:compass.needleGroup,
+      setActive(active){root.userData.collected=Boolean(active);}
     };
   }
 
   const housing=new THREE.MeshStandardMaterial({
-    color:(relay.id===1?0x434a43:0x45433a),
-    roughness:0.76,metalness:0.22
+    color:0x3d493d,roughness:.78,metalness:.18
   });
-  const trim=new THREE.MeshStandardMaterial({color:0x252c28,roughness:0.54,metalness:0.52});
-  const edgeMetal=new THREE.MeshStandardMaterial({color:0x73776b,roughness:0.42,metalness:0.66});
-  const panelMat=new THREE.MeshStandardMaterial({color:0x171c19,roughness:0.48,metalness:0.32});
-  const rubber=new THREE.MeshStandardMaterial({color:0x101512,roughness:0.94,metalness:0.02});
-  let screenTexture=makeRelayDisplayTexture(relay,false,0);
-  const screenMat=screenTexture ? new THREE.MeshBasicMaterial({map:screenTexture,toneMapped:false}) : null;
-  const redLed=new THREE.MeshStandardMaterial({color:0xb33a27,emissive:0x601005,emissiveIntensity:0.8,roughness:0.3});
-  const greenLed=new THREE.MeshStandardMaterial({color:0x58b87e,emissive:0x087432,emissiveIntensity:1.05,roughness:0.24});
-  const amberLed=new THREE.MeshStandardMaterial({color:0xe5a64d,emissive:0x82440b,emissiveIntensity:0.72,roughness:0.28});
-
-  addDeviceMesh(station,"SignalRelayPedestal",
-    new RoundedBoxGeometry(1.72,0.16,1.32,4,0.045),baseMaterial,0,0.08,0);
-  for(const x of [-0.72,0.72]){
-    for(const z of [-0.52,0.52]){
-      addDeviceMesh(root,"PedestalBolt",new THREE.CylinderGeometry(0.025,0.025,0.018,10),edgeMetal,x,0.165,z);
-    }
-  }
+  const trim=new THREE.MeshStandardMaterial({
+    color:0x202824,roughness:.58,metalness:.54
+  });
+  const edgeMetal=new THREE.MeshStandardMaterial({
+    color:0x77796d,roughness:.45,metalness:.64
+  });
+  const panelMat=new THREE.MeshStandardMaterial({
+    color:0x121916,roughness:.52,metalness:.26
+  });
+  const rubber=new THREE.MeshStandardMaterial({
+    color:0x101512,roughness:.94,metalness:.02
+  });
+  const caution=new THREE.MeshStandardMaterial({
+    color:0x98722e,roughness:.72,metalness:.12
+  });
+  const screenTexture=makeRelayDisplayTexture(relay,false,0);
+  const screenMat=screenTexture
+    ?new THREE.MeshBasicMaterial({map:screenTexture,toneMapped:false})
+    :panelMat;
+  const redLed=new THREE.MeshStandardMaterial({
+    color:0xb33a27,emissive:0x601005,emissiveIntensity:.7,roughness:.32
+  });
+  const greenLed=new THREE.MeshStandardMaterial({
+    color:0x58b87e,emissive:0x087432,emissiveIntensity:1.05,roughness:.24
+  });
+  const amberLed=new THREE.MeshStandardMaterial({
+    color:0xe5a64d,emissive:0x82440b,emissiveIntensity:.72,roughness:.28
+  });
 
   let statusLed;
   if(relay.device==="generator"){
-    // Original industrial backup generator: exposed engine, flywheel, cooling
-    // fins, cable runs and a front calibration display.
-    addDeviceMesh(root,"GeneratorLowerFrame",new RoundedBoxGeometry(1.48,0.16,1.12,5,0.035),
-      trim,0,0.20,0);
-    for(const x of [-0.62,0.62]){
-      for(const z of [-0.43,0.43]){
-        addDeviceMesh(root,"GeneratorRubberMount",new THREE.CylinderGeometry(0.07,0.08,0.12,12),
-          rubber,x,0.12,z);
+    // Enclosed diesel generator scaled to match the simple CAD prop.
+    addDeviceMesh(root,"GeneratorSkid",new RoundedBoxGeometry(1.56,.14,1.08,4,.035),
+      trim,0,.16,0);
+    for(const x of [-.62,.62]){
+      for(const z of [-.42,.42]){
+        addDeviceMesh(root,"GeneratorRubberFoot",new THREE.CylinderGeometry(.075,.085,.10,12),
+          rubber,x,.07,z);
+        addDeviceMesh(root,"GeneratorFootBolt",new THREE.CylinderGeometry(.018,.018,.012,10),
+          edgeMetal,x,.022,z);
       }
     }
-    addDeviceMesh(root,"GeneratorEngineHousing",new RoundedBoxGeometry(0.88,0.78,0.76,6,0.045),
-      housing,-0.10,0.70,-0.01);
-    addDeviceMesh(root,"GeneratorFrontPanel",new RoundedBoxGeometry(0.69,0.57,0.045,5,0.018),
-      panelMat,-0.10,0.72,0.395);
-    addDeviceMesh(root,"GeneratorControlBezel",new RoundedBoxGeometry(0.48,0.205,0.024,4,0.008),
-      edgeMetal,-0.14,0.94,0.429);
-    addDeviceMesh(root,"GeneratorControlGasket",new RoundedBoxGeometry(0.44,0.17,0.012,3,0.004),
-      rubber,-0.14,0.94,0.448);
-    addDeviceMesh(root,"GeneratorControlScreen",new THREE.PlaneGeometry(0.416,0.148),
-      screenMat,-0.14,0.94,0.456);
-    statusLed=addDeviceMesh(root,"GeneratorStatusLED",new THREE.SphereGeometry(0.035,12,10),
-      redLed,0.36,0.96,0.444);
-    addDeviceMesh(root,"GeneratorStartButton",new THREE.CylinderGeometry(0.052,0.055,0.045,16),
-      amberLed,0.36,0.78,0.45,[Math.PI/2,0,0]);
-    addDeviceMesh(root,"GeneratorFuelTank",new RoundedBoxGeometry(0.80,0.19,0.56,5,0.04),
-      edgeMetal,-0.12,1.19,-0.015);
-    addDeviceMesh(root,"GeneratorFuelCap",new THREE.CylinderGeometry(0.065,0.07,0.035,16),
-      trim,-0.12,1.30,-0.015);
-    addDeviceMesh(root,"GeneratorFuelCapGrip",new THREE.BoxGeometry(0.11,0.012,0.018),
-      edgeMetal,-0.12,1.322,-0.015);
-    for(let i=0;i<9;i++){
-      addDeviceMesh(root,"GeneratorCoolingFin",new RoundedBoxGeometry(0.018,0.48,0.42,2,0.004),
-        edgeMetal,0.377,0.67,-0.02+(i-4)*0.048);
+    addDeviceMesh(root,"GeneratorEnclosure",new RoundedBoxGeometry(1.44,.88,.90,5,.055),
+      housing,0,.66,0);
+    addDeviceMesh(root,"GeneratorTopSeam",new RoundedBoxGeometry(1.48,.035,.93,4,.012),
+      trim,0,1.115,0);
+    addDeviceMesh(root,"GeneratorTopCover",new RoundedBoxGeometry(1.38,.09,.83,4,.025),
+      housing,0,1.17,0);
+
+    // Front control panel: one progress screen, one gauge and two controls.
+    addDeviceMesh(root,"GeneratorPanelBezel",new RoundedBoxGeometry(.61,.43,.035,4,.012),
+      edgeMetal,-.34,.69,.468);
+    addDeviceMesh(root,"GeneratorPanelInset",new RoundedBoxGeometry(.56,.38,.018,4,.008),
+      panelMat,-.34,.69,.494);
+    addDeviceMesh(root,"GeneratorProgressScreen",new THREE.PlaneGeometry(.49,.29),
+      screenMat,-.34,.69,.506);
+    statusLed=addDeviceMesh(root,"GeneratorStatusLED",new THREE.SphereGeometry(.025,12,10),
+      redLed,.02,.91,.49);
+    addDeviceMesh(root,"GeneratorFuelGaugeBezel",new THREE.CylinderGeometry(.078,.078,.025,18),
+      edgeMetal,.10,.59,.49,[Math.PI/2,0,0]);
+    addDeviceMesh(root,"GeneratorFuelGaugeFace",new THREE.CircleGeometry(.061,18),
+      panelMat,.10,.59,.508,[Math.PI/2,0,0]);
+    addDeviceMesh(root,"GeneratorStartButton",new THREE.CylinderGeometry(.045,.05,.035,16),
+      amberLed,-.43,.38,.49,[Math.PI/2,0,0]);
+    addDeviceMesh(root,"GeneratorStopButton",new THREE.CylinderGeometry(.045,.05,.035,16),
+      redLed,-.25,.38,.49,[Math.PI/2,0,0]);
+
+    // Wide front vent grille with simple horizontal slats.
+    addDeviceMesh(root,"GeneratorVentFrame",new RoundedBoxGeometry(.55,.45,.028,3,.012),
+      trim,.405,.69,.465);
+    for(let i=0;i<7;i++){
+      addDeviceMesh(root,"GeneratorVentSlat",new RoundedBoxGeometry(.47,.018,.016,2,.006),
+        edgeMetal,.405,.51+i*.06,.487);
     }
-    addDeviceMesh(root,"GeneratorFlywheel",new THREE.TorusGeometry(0.245,0.032,8,28),
-      edgeMetal,0.58,0.70,-0.025,[0,Math.PI/2,0]);
-    addDeviceMesh(root,"GeneratorFlywheelHub",new THREE.CylinderGeometry(0.075,0.075,0.11,16),
-      trim,0.58,0.70,-0.025,[0,0,Math.PI/2]);
+    // A short caution strip along the lower front edge.
+    addDeviceMesh(root,"GeneratorLowerCautionStripe",new THREE.BoxGeometry(1.20,.018,.012),
+      caution,0,.27,.462);
+
+    // Raised engine/service cover and fuel cap.
+    addDeviceMesh(root,"GeneratorEngineCover",new RoundedBoxGeometry(.73,.15,.52,4,.035),
+      trim,-.16,1.295,-.08);
+    addDeviceMesh(root,"GeneratorFuelCap",new THREE.CylinderGeometry(.065,.07,.025,16),
+      edgeMetal,-.16,1.385,-.08);
+    addDeviceMesh(root,"GeneratorFuelCapGrip",new THREE.BoxGeometry(.12,.012,.018),
+      trim,-.16,1.403,-.08);
+
+    // Compact vertical exhaust and protective cap.
+    addDeviceMesh(root,"GeneratorExhaustPipe",new THREE.CylinderGeometry(.035,.04,.30,14),
+      edgeMetal,.48,1.335,-.28);
+    addDeviceMesh(root,"GeneratorExhaustTip",new THREE.CylinderGeometry(.05,.04,.025,14),
+      trim,.48,1.49,-.28);
+    addDeviceMesh(root,"GeneratorExhaustRainCap",new THREE.CylinderGeometry(.075,.075,.014,16),
+      edgeMetal,.48,1.51,-.28);
+
+    // Side cooling fan and its four-spoke guard.
+    addDeviceMesh(root,"GeneratorSideFanRing",new THREE.TorusGeometry(.205,.012,7,24),
+      edgeMetal,.724,.68,-.08,[0,Math.PI/2,0]);
+    addDeviceMesh(root,"GeneratorSideFanHub",new THREE.CylinderGeometry(.045,.045,.025,14),
+      trim,.738,.68,-.08,[0,0,Math.PI/2]);
     for(let i=0;i<4;i++){
-      const spoke=new THREE.Mesh(new RoundedBoxGeometry(0.025,0.18,0.025,2,0.004),edgeMetal);
-      spoke.name="GeneratorFlywheelSpoke";
-      spoke.position.set(0.615,0.70,-0.025);
-      spoke.rotation.x=i*Math.PI/2;
+      const angle=i*Math.PI/2;
+      const spoke=new THREE.Mesh(new RoundedBoxGeometry(.012,.17,.012,2,.003),edgeMetal);
+      spoke.name="GeneratorSideFanSpoke";
+      spoke.position.set(.742,.68+Math.cos(angle)*.09,-.08+Math.sin(angle)*.09);
+      spoke.rotation.x=angle;
       root.add(spoke);
     }
-    addDeviceTube(root,"GeneratorExhaust",
-      [[-0.35,1.08,-0.24],[-0.45,1.20,-0.27],[-0.45,1.42,-0.27],[-0.34,1.48,-0.27]],
-      0.035,edgeMetal);
-    addDeviceMesh(root,"GeneratorExhaustTip",new THREE.CylinderGeometry(0.045,0.035,0.10,12),
-      rubber,-0.34,1.50,-0.27,[0,0,Math.PI/2]);
-    addDeviceTube(root,"GeneratorCopperCable",
-      [[0.32,0.42,0.40],[0.54,0.36,0.38],[0.70,0.30,0.20],[0.62,0.24,-0.20]],
-      0.025,amberLed);
-    addDeviceTube(root,"GeneratorGroundCable",
-      [[-0.45,0.39,0.40],[-0.62,0.29,0.35],[-0.68,0.23,0.10],[-0.61,0.20,-0.33]],
-      0.025,rubber);
-    for(let i=0;i<3;i++){
-      addDeviceMesh(root,"GeneratorTerminal",new THREE.CylinderGeometry(0.028,0.028,0.07,10),
-        i===0?redLed:(i===1?amberLed:greenLed),0.25+i*0.12,1.15,0.28);
-    }
-    addDeviceMesh(root,"GeneratorLiftHandle",new THREE.TorusGeometry(0.22,0.018,6,20),
-      trim,-0.47,1.25,0.18,[Math.PI/2,0,0]);
-    addDeviceMesh(root,"GeneratorBreakerLever",new THREE.CylinderGeometry(0.018,0.024,0.18,10),
-      edgeMetal,0.39,0.53,0.48,[0.42,0,0]);
+
+    // Side service hatch and carrying handle.
+    addDeviceMesh(root,"GeneratorSideHatch",new RoundedBoxGeometry(.028,.34,.43,3,.012),
+      trim,-.724,.68,-.04);
+    addDeviceMesh(root,"GeneratorSideHatchInset",new THREE.BoxGeometry(.012,.27,.35),
+      housing,-.744,.68,-.04);
+    addDeviceMesh(root,"GeneratorCarryHandle",new THREE.TorusGeometry(.14,.014,6,18),
+      edgeMetal,-.47,1.28,.22,[Math.PI/2,0,0]);
   }else{
-    addDeviceMesh(root,"TransmitterCabinet",new RoundedBoxGeometry(0.91,1.10,0.49,5,0.045),
-      housing,0,0.76,0);
-    addDeviceMesh(root,"TransmitterFrontPlate",new RoundedBoxGeometry(0.73,0.84,0.035,4,0.012),
-      panelMat,0,0.76,0.258);
-    addDeviceMesh(root,"TransmitterScreenFrame",new RoundedBoxGeometry(0.43,0.19,0.018,3,0.008),
-      edgeMetal,-0.04,1.075,0.283);
-    addDeviceMesh(root,"TransmitterSignalScreen",new THREE.PlaneGeometry(0.38,0.14),
-      screenMat,-0.04,1.075,0.295);
-    for(const x of [-0.49,0.49]){
-      addDeviceMesh(root,"CabinetSideRail",new RoundedBoxGeometry(0.055,0.74,0.13,3,0.014),
-        trim,x,0.78,-0.055);
+    // The unused signal-transmitter model keeps its own pedestal.
+    addDeviceMesh(station,"SignalRelayPedestal",
+      new RoundedBoxGeometry(1.72,.16,1.32,4,.045),baseMaterial,0,.08,0);
+    for(const x of [-.72,.72]){
+      for(const z of [-.52,.52]){
+        addDeviceMesh(root,"PedestalBolt",new THREE.CylinderGeometry(.025,.025,.018,10),
+          edgeMetal,x,.165,z);
+      }
+    }
+    addDeviceMesh(root,"TransmitterCabinet",new RoundedBoxGeometry(.91,1.10,.49,5,.045),
+      housing,0,.76,0);
+    addDeviceMesh(root,"TransmitterFrontPlate",new RoundedBoxGeometry(.73,.84,.035,4,.012),
+      panelMat,0,.76,.258);
+    addDeviceMesh(root,"TransmitterScreenFrame",new RoundedBoxGeometry(.43,.19,.018,3,.008),
+      edgeMetal,-.04,1.075,.283);
+    addDeviceMesh(root,"TransmitterSignalScreen",new THREE.PlaneGeometry(.38,.14),
+      screenMat,-.04,1.075,.295);
+    for(const x of [-.49,.49]){
+      addDeviceMesh(root,"CabinetSideRail",new RoundedBoxGeometry(.055,.74,.13,3,.014),
+        trim,x,.78,-.055);
     }
     for(let i=0;i<8;i++){
-      addDeviceMesh(root,"TransmitterVent",new RoundedBoxGeometry(0.045,0.012,0.012,2,0.004),
-        rubber,-0.24+i*0.068,0.47,0.284);
+      addDeviceMesh(root,"TransmitterVent",new RoundedBoxGeometry(.045,.012,.012,2,.004),
+        rubber,-.24+i*.068,.47,.284);
     }
     for(let i=0;i<3;i++){
-      addDeviceMesh(root,"SignalStrengthLED",new THREE.SphereGeometry(0.025,12,8),
-        i===0?redLed:(i===1?amberLed:greenLed),0.22+i*0.075,0.91,0.286);
+      addDeviceMesh(root,"SignalStrengthLED",new THREE.SphereGeometry(.025,12,8),
+        i===0?redLed:(i===1?amberLed:greenLed),.22+i*.075,.91,.286);
     }
-    statusLed=addDeviceMesh(root,"RelayOnlineLED",new THREE.SphereGeometry(0.034,14,10),
-      redLed,0.25,0.67,0.288);
-
-    addDeviceMesh(root,"DishMastBase",new THREE.CylinderGeometry(0.065,0.078,0.13,16),
-      edgeMetal,-0.27,1.385,-0.08);
-    addDeviceMesh(root,"DishAntennaMast",new THREE.CylinderGeometry(0.012,0.022,0.60,12),
-      edgeMetal,-0.27,1.73,-0.08);
+    statusLed=addDeviceMesh(root,"RelayOnlineLED",new THREE.SphereGeometry(.034,14,10),
+      redLed,.25,.67,.288);
+    addDeviceMesh(root,"DishMastBase",new THREE.CylinderGeometry(.065,.078,.13,16),
+      edgeMetal,-.27,1.385,-.08);
+    addDeviceMesh(root,"DishAntennaMast",new THREE.CylinderGeometry(.012,.022,.60,12),
+      edgeMetal,-.27,1.73,-.08);
     for(let i=0;i<5;i++){
-      const y=1.49+i*0.035;
-      addDeviceMesh(root,"MastTunerCoil",new THREE.TorusGeometry(0.035,0.008,6,16),
-        amberLed,-0.27,y,-0.08,[Math.PI/2,0,0]);
+      const y=1.49+i*.035;
+      addDeviceMesh(root,"MastTunerCoil",new THREE.TorusGeometry(.035,.008,6,16),
+        amberLed,-.27,y,-.08,[Math.PI/2,0,0]);
     }
     addDeviceTube(root,"DishSupportArm",
-      [[-0.17,1.39,-0.02],[-0.05,1.49,0.12],[0.08,1.59,0.27],[0.15,1.66,0.32]],
-      0.022,edgeMetal);
+      [[-.17,1.39,-.02],[-.05,1.49,.12],[.08,1.59,.27],[.15,1.66,.32]],
+      .022,edgeMetal);
     const dishMat=new THREE.MeshStandardMaterial({
-      color:0x7d8578,roughness:0.5,metalness:0.58,side:THREE.DoubleSide
+      color:0x7d8578,roughness:.5,metalness:.58,side:THREE.DoubleSide
     });
-    addDeviceMesh(root,"ParabolicSignalDish",makeDishGeometry(),dishMat,0.15,1.70,0.43);
-    addDeviceMesh(root,"DishOuterRim",new THREE.TorusGeometry(0.23,0.016,8,32),
-      edgeMetal,0.15,1.70,0.43);
-    addDeviceMesh(root,"DishFeedArm",new THREE.CylinderGeometry(0.010,0.018,0.17,10),
-      edgeMetal,0.15,1.70,0.365,[Math.PI/2,0,0]);
-    addDeviceMesh(root,"DishFeedHorn",new THREE.SphereGeometry(0.035,14,10),
-      amberLed,0.15,1.70,0.465);
-    addDeviceMesh(root,"AuxAntennaFoot",new THREE.CylinderGeometry(0.035,0.045,0.07,12),
-      edgeMetal,0.31,1.35,-0.12);
-    addDeviceMesh(root,"AuxAntenna",new THREE.CylinderGeometry(0.007,0.014,0.51,10),
-      edgeMetal,0.31,1.64,-0.12);
+    addDeviceMesh(root,"ParabolicSignalDish",makeDishGeometry(),dishMat,.15,1.70,.43);
+    addDeviceMesh(root,"DishOuterRim",new THREE.TorusGeometry(.23,.016,8,32),
+      edgeMetal,.15,1.70,.43);
+    addDeviceMesh(root,"DishFeedArm",new THREE.CylinderGeometry(.010,.018,.17,10),
+      edgeMetal,.15,1.70,.365,[Math.PI/2,0,0]);
+    addDeviceMesh(root,"DishFeedHorn",new THREE.SphereGeometry(.035,14,10),
+      amberLed,.15,1.70,.465);
+    addDeviceMesh(root,"AuxAntennaFoot",new THREE.CylinderGeometry(.035,.045,.07,12),
+      edgeMetal,.31,1.35,-.12);
+    addDeviceMesh(root,"AuxAntenna",new THREE.CylinderGeometry(.007,.014,.51,10),
+      edgeMetal,.31,1.64,-.12);
     addDeviceTube(root,"TransmitterCable",
-      [[0.47,0.56,-0.08],[0.56,0.47,-0.11],[0.53,0.27,-0.20],[0.34,0.22,-0.30]],
-      0.022,rubber);
+      [[.47,.56,-.08],[.56,.47,-.11],[.53,.27,-.20],[.34,.22,-.30]],
+      .022,rubber);
   }
 
   return {
@@ -573,14 +609,14 @@ function buildRelayDevice(station, relay, baseMaterial) {
     setActive(active,progress=0){
       const online=Boolean(active);
       const repaired=Math.max(0,Math.min(3,Number(progress)||0));
-      statusLed.material=online?greenLed:redLed;
+      if(statusLed)statusLed.material=online?greenLed:redLed;
       if(root.userData.online!==online||root.userData.progress!==repaired){
         root.userData.online=online;
         root.userData.progress=repaired;
-        if(screenTexture && screenMat){
+        if(screenTexture){
           screenTexture.dispose();
-          screenTexture=makeRelayDisplayTexture(relay,online,repaired);
-          screenMat.map=screenTexture;
+          const nextTexture=makeRelayDisplayTexture(relay,online,repaired);
+          screenMat.map=nextTexture;
           screenMat.needsUpdate=true;
         }
       }
