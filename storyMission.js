@@ -122,28 +122,28 @@ function makeDishGeometry(radius=0.23, depth=0.12, radialSegments=12, segments=2
   return geometry;
 }
 
-export function createPocketCompassModel() {
+export function createPocketCompassModel() {\n  // CAD-matched field instrument: graphite housing, warm ivory dial, satin brass trim, and a separate animated two-colour needle.
   const root = new THREE.Group();
   root.name = "PocketCompassPhysicalModel";
 
   const caseMetal = new THREE.MeshStandardMaterial({
-    color: 0x30372f, roughness: 0.38, metalness: 0.82
+    color: 0x1a2429, roughness: 0.34, metalness: 0.86
   });
   const darkSteel = new THREE.MeshStandardMaterial({
-    color: 0x171d19, roughness: 0.52, metalness: 0.72
+    color: 0x101619, roughness: 0.48, metalness: 0.78
   });
   const agedBrass = new THREE.MeshStandardMaterial({
-    color: 0xa9854d, roughness: 0.34, metalness: 0.82
+    color: 0xc18a40, roughness: 0.31, metalness: 0.78
   });
   const brightBrass = new THREE.MeshStandardMaterial({
-    color: 0xc3a46a, roughness: 0.28, metalness: 0.86
+    color: 0xd3a45f, roughness: 0.25, metalness: 0.82
   });
   const redNeedle = new THREE.MeshStandardMaterial({
-    color: 0xa92720, roughness: 0.3, metalness: 0.48,
+    color: 0xc71912, roughness: 0.28, metalness: 0.48,
     side: THREE.DoubleSide
   });
   const paleNeedle = new THREE.MeshStandardMaterial({
-    color: 0xd8d1b8, roughness: 0.38, metalness: 0.38,
+    color: 0xebe7d8, roughness: 0.32, metalness: 0.34,
     side: THREE.DoubleSide
   });
 
@@ -209,10 +209,10 @@ export function createPocketCompassModel() {
   ctx.lineWidth = 3;
   ctx.stroke();
 
-  for (let tick = 0; tick < 72; tick++) {
-    const angle = -Math.PI / 2 + tick * Math.PI / 36;
-    const major = tick % 6 === 0;
-    const medium = tick % 3 === 0;
+  for (let tick = 0; tick < 60; tick++) {
+    const angle = -Math.PI / 2 + tick * Math.PI / 30;
+    const major = tick % 5 === 0;
+    const medium = tick % 2 === 0;
     const inner = major ? 365 : medium ? 390 : 414;
     const outer = 461;
     ctx.beginPath();
@@ -225,21 +225,11 @@ export function createPocketCompassModel() {
 
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  for (let degree = 0; degree < 360; degree += 30) {
-    const angle = (-90 + degree) * Math.PI / 180;
-    const radius = 326;
-    ctx.fillStyle = "#726a56";
-    ctx.font = "22px Georgia, serif";
-    ctx.fillText(String(degree).padStart(3, "0"),
-      center + Math.cos(angle) * radius,
-      center + Math.sin(angle) * radius);
-  }
-
   const directions = [
-    ["N", 0, "#a83229", 58], ["NE", 45, "#555446", 25],
-    ["E", 90, "#343a32", 48], ["SE", 135, "#555446", 25],
-    ["S", 180, "#343a32", 48], ["SW", 225, "#555446", 25],
-    ["W", 270, "#343a32", 48], ["NW", 315, "#555446", 25]
+    ["N", 0, "#c71912", 60],
+    ["E", 90, "#303a3e", 48],
+    ["S", 180, "#303a3e", 48],
+    ["W", 270, "#303a3e", 48]
   ];
   for (const [label, degrees, color, size] of directions) {
     const angle = (-90 + degrees) * Math.PI / 180;
@@ -279,7 +269,7 @@ export function createPocketCompassModel() {
   }
   ctx.fillStyle = "#655a43";
   ctx.font = "italic 22px Georgia, serif";
-  ctx.fillText("FIELD COMPASS  ·  07", center, 710);
+  ctx.fillText("DS  /  FIELD COMPASS", center, 710);
 
   const faceTexture = new THREE.CanvasTexture(faceCanvas);
   faceTexture.colorSpace = THREE.SRGBColorSpace;
